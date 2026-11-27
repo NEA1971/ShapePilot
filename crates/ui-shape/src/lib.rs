@@ -1,19 +1,30 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
-//! The ShapePilot interface: a window in the style of classic Visio (version 4 / 2000) with menu
-//! bar, toolbar, stencil panel, drawing page, page tabs and status bar.
+//! The ShapePilot interface: a ribbon (classic or simplified, or the Visio-2000 menu bar instead),
+//! Quick Access Toolbar, command search, a Datei (File) page, stencil panel, drawing page, page
+//! tabs and status bar.
 //!
-//! Version 0.2 is the frame only: Exit, About, Language and "Open CAD Interface" work; the other
-//! entries are shown greyed out until later versions fill them in. The host (the desktop app)
-//! owns the window and reads [`ShapeApp::requests`] after each frame.
+//! Version 0.3 is the frame: every command has its place, but only Exit, About, Language, "Open
+//! CAD Interface" and the display switches work; the others are greyed out until later versions
+//! fill them in. The host (the desktop app) owns the window and reads [`ShapeApp::requests`] after
+//! each frame.
 
+pub mod commands;
 pub mod i18n;
+pub mod icons;
+mod widgets;
 
 pub use i18n::{Lang, tr};
 
-use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, vec2};
+use egui::{Align, Align2, Color32, FontId, Key, Layout, Modifiers, Pos2, Rect, Sense, Stroke, StrokeKind, vec2};
+
+use commands::{Item, MenuEntry};
+use widgets::{Look, accent, cmd_button};
 
 /// Storage key of the interface language.
 pub const LANG_KEY: &str = "shapepilot.lang";
+
+/// Storage key of the other interface settings ([`ShapeApp::settings`]).
+pub const UI_KEY: &str = "shapepilot.ui";
 
 /// Page size of the empty drawing page in millimetres (A4 landscape).
 pub const PAGE_MM: (f32, f32) = (297.0, 210.0);
@@ -21,10 +32,40 @@ pub const PAGE_MM: (f32, f32) = (297.0, 210.0);
 /// What the host should do after a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Requests {
-    /// Close the window (File ▸ Exit).
+    /// Close the window (Exit).
     pub quit: bool,
-    /// Start the CAD interface and close this window (Tools ▸ Open CAD Interface).
+    /// Start the CAD interface and close this window (Open CAD Interface).
     pub open_cad: bool,
+}
+
+/// How commands are offered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// Ribbon with large and small buttons in titled groups (default).
+    #[default]
+    RibbonFull,
+    /// Ribbon with one slim row of buttons.
+    RibbonSimple,
+    /// The classic Visio-2000 menu bar with a toolbar.
+    ClassicMenu,
+}
+
+impl Mode {
+    fn code(self) -> &'static str {
+        match self {
+            Mode::RibbonFull => "full",
+            Mode::RibbonSimple => "simple",
+            Mode::ClassicMenu => "menu",
+        }
+    }
+
+    fn from_code(code: &str) -> Mode {
+        match code {
+            "simple" => Mode::RibbonSimple,
+            "menu" => Mode::ClassicMenu,
+            _ => Mode::RibbonFull,
+        }
+    }
 }
 
 /// State of the ShapePilot interface.
@@ -33,8 +74,19 @@ pub struct ShapeApp {
     pub lang: Lang,
     /// Requests for the host; the host clears them after acting.
     pub requests: Requests,
+    /// Ribbon, simplified ribbon or classic menu.
+    pub mode: Mode,
+    /// The ribbon shows only its tabs.
+    pub collapsed: bool,
+    /// Quick Access Toolbar commands.
+    pub qat: Vec<String>,
     version: String,
+    /// Selected ribbon tab (index into [`commands::TABS`]).
+    tab: usize,
+    /// The Datei (File) page is open instead of the drawing.
+    backstage: bool,
     show_about: bool,
+    search: String,
     /// A message for the status bar (replaces "Ready" until the next one).
     status: Option<String>,
     /// Pointer position on the page in millimetres (origin bottom left), while over the page.
@@ -44,7 +96,25 @@ pub struct ShapeApp {
 impl ShapeApp {
     /// A new interface showing `version` in the About window.
     pub fn new(version: impl Into<String>, lang: Lang) -> Self {
-        Self { lang, requests: Requests::default(), version: version.into(), show_about: false, status: None, cursor_mm: None }
+        Self {
+            lang,
+            requests: Requests::default(),
+            mode: Mode::default(),
+            collapsed: false,
+            qat: commands::QAT_DEFAULT.iter().map(|s| s.to_string()).collect(),
+            version: version.into(),
+            tab: 0,
+            backstage: false,
+            show_about: false,
+            search: String::new(),
+            status: None,
+            cursor_mm: None,
+        }
+    }
+
+    /// One-time setup of the egui context: light colours.
+    pub fn setup(ctx: &egui::Context) {
+        ctx.set_theme(egui::ThemePreference::Light);
     }
 
     /// Show `message` in the status bar instead of "Ready".
@@ -52,9 +122,24 @@ impl ShapeApp {
         self.status = Some(message.into());
     }
 
-    /// One-time setup of the egui context: light colours, as classic Visio.
-    pub fn setup(ctx: &egui::Context) {
-        ctx.set_theme(egui::ThemePreference::Light);
+    /// The settings to store (mode, collapsed ribbon, Quick Access Toolbar), as one line.
+    pub fn settings(&self) -> String {
+        format!("mode={};collapsed={};qat={}", self.mode.code(), u8::from(self.collapsed), self.qat.join(","))
+    }
+
+    /// Apply stored [`Self::settings`]; unknown parts and commands are ignored.
+    pub fn apply_settings(&mut self, text: &str) {
+        for part in text.split(';') {
+            let Some((k, v)) = part.split_once('=') else { continue };
+            match k.trim() {
+                "mode" => self.mode = Mode::from_code(v.trim()),
+                "collapsed" => self.collapsed = v.trim() == "1",
+                "qat" => {
+                    self.qat = v.split(',').map(str::trim).filter(|id| commands::find(id).is_some()).take(20).map(String::from).collect();
+                }
+                _ => {}
+            }
+        }
     }
 
     fn t(&self, id: &str) -> String {
@@ -63,128 +148,397 @@ impl ShapeApp {
 
     /// Draw the whole window for one frame.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
-        self.menu_bar(ui);
-        self.toolbar(ui);
+        let mut clicked: Option<String> = None;
+        self.keys(ui.ctx());
+        if self.mode == Mode::ClassicMenu {
+            self.classic_menu(ui, &mut clicked);
+            self.classic_toolbar(ui, &mut clicked);
+        } else {
+            self.header(ui, &mut clicked);
+            if !self.collapsed && !self.backstage {
+                self.ribbon(ui, &mut clicked);
+            }
+        }
         self.status_bar(ui);
-        self.page_tabs(ui);
-        self.stencils(ui);
-        self.drawing_page(ui);
+        if self.backstage && self.mode != Mode::ClassicMenu {
+            self.backstage_page(ui, &mut clicked);
+        } else {
+            self.page_tabs(ui);
+            self.stencils(ui);
+            self.drawing_page(ui);
+        }
         self.about(ui.ctx());
+        if let Some(id) = clicked {
+            self.run(&id);
+        }
     }
 
-    /// A menu entry that is not available yet: greyed out, with a hint.
-    fn soon(&self, ui: &mut egui::Ui, id: &str) {
-        let hint = self.t("status.soon");
-        ui.add_enabled(false, egui::Button::new(self.t(id))).on_disabled_hover_text(hint);
+    fn keys(&mut self, ctx: &egui::Context) {
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F1)) {
+            self.run("view.ribbon_collapse");
+        }
+        if self.backstage && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.backstage = false;
+        }
     }
 
-    fn menu_bar(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::top("sp_menubar").show(ui, |ui| {
-            egui::MenuBar::new().ui(ui, |ui| {
-                ui.menu_button(self.t("menu.file"), |ui| {
-                    for id in ["file.new", "file.open", "file.save", "file.save_as"] {
-                        self.soon(ui, id);
-                    }
-                    ui.separator();
-                    for id in ["file.page_setup", "file.print"] {
-                        self.soon(ui, id);
-                    }
-                    ui.separator();
-                    if ui.button(self.t("file.exit")).clicked() {
-                        self.requests.quit = true;
-                        ui.close();
-                    }
-                });
-                ui.menu_button(self.t("menu.edit"), |ui| {
-                    for id in ["edit.undo", "edit.redo"] {
-                        self.soon(ui, id);
-                    }
-                    ui.separator();
-                    for id in ["edit.cut", "edit.copy", "edit.paste", "edit.delete"] {
-                        self.soon(ui, id);
-                    }
-                    ui.separator();
-                    self.soon(ui, "edit.select_all");
-                });
-                ui.menu_button(self.t("menu.view"), |ui| {
-                    for id in ["view.rulers", "view.grid", "view.guides", "view.connection_points"] {
-                        self.soon(ui, id);
-                    }
-                    ui.separator();
-                    for id in ["view.zoom", "view.whole_page"] {
-                        self.soon(ui, id);
-                    }
-                });
-                ui.menu_button(self.t("menu.insert"), |ui| {
-                    for id in ["insert.page", "insert.picture", "insert.text", "insert.cad"] {
-                        self.soon(ui, id);
-                    }
-                });
-                ui.menu_button(self.t("menu.format"), |ui| {
-                    for id in ["format.text", "format.line", "format.fill", "format.style"] {
-                        self.soon(ui, id);
-                    }
-                });
-                ui.menu_button(self.t("menu.tools"), |ui| {
-                    self.soon(ui, "tools.snap");
-                    ui.separator();
-                    ui.menu_button(self.t("tools.language"), |ui| {
-                        let (de, en) = (self.t("lang.de"), self.t("lang.en"));
-                        if ui.radio_value(&mut self.lang, Lang::De, de).clicked() {
-                            ui.close();
+    /// Carry out command `id`; one that is not available yet says so in the status bar.
+    pub fn run(&mut self, id: &str) {
+        self.status = None;
+        match id {
+            "file.exit" => self.requests.quit = true,
+            "help.about" => {
+                self.backstage = false;
+                self.show_about = true;
+            }
+            "tools.open_cad" => self.requests.open_cad = true,
+            "view.ribbon_full" => self.mode = Mode::RibbonFull,
+            "view.ribbon_simple" => self.mode = Mode::RibbonSimple,
+            "view.classic_menu" => self.mode = Mode::ClassicMenu,
+            "view.ribbon_collapse" => {
+                if self.mode != Mode::ClassicMenu {
+                    self.collapsed = !self.collapsed;
+                }
+            }
+            // The language is chosen in its menu; the command itself only opens it.
+            "tools.language" => {}
+            _ => self.status = Some(format!("{}: {}", tr(self.lang, id).trim_end_matches('…'), self.t("status.soon"))),
+        }
+    }
+
+    /// Whether command `id` shows as switched on.
+    fn checked(&self, id: &str) -> bool {
+        match id {
+            "view.ribbon_full" => self.mode == Mode::RibbonFull,
+            "view.ribbon_simple" => self.mode == Mode::RibbonSimple,
+            "view.classic_menu" => self.mode == Mode::ClassicMenu,
+            "view.ribbon_collapse" => self.collapsed,
+            _ => false,
+        }
+    }
+
+    /// A command button with its tooltip and context menu (Quick Access Toolbar).
+    fn button(&mut self, ui: &mut egui::Ui, id: &'static str, look: Look, clicked: &mut Option<String>) -> egui::Response {
+        let resp = cmd_button(ui, self.lang, id, look, commands::is_active(id), self.checked(id));
+        if resp.clicked() {
+            *clicked = Some(id.to_string());
+        }
+        let in_qat = self.qat.iter().any(|q| q == id);
+        let (add, remove) = (self.t("qat.add"), self.t("qat.remove"));
+        resp.context_menu(|ui| {
+            if !in_qat && ui.button(add).clicked() {
+                self.qat.push(id.to_string());
+                ui.close();
+            }
+            if in_qat && ui.button(remove).clicked() {
+                self.qat.retain(|q| q != id);
+                ui.close();
+            }
+        });
+        resp
+    }
+
+    /// Quick Access Toolbar and tab row with command search and help.
+    fn header(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
+        egui::Panel::top("sp_header").frame(egui::Frame::NONE.fill(Color32::from_rgb(243, 243, 243)).inner_margin(egui::Margin::symmetric(6, 2))).show(
+            ui,
+            |ui| {
+                // Quick Access Toolbar
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let qat: Vec<String> = self.qat.clone();
+                    for id in &qat {
+                        if let Some(cmd) = commands::find(id) {
+                            self.button(ui, cmd.id, Look::Icon, clicked);
                         }
-                        if ui.radio_value(&mut self.lang, Lang::En, en).clicked() {
-                            ui.close();
+                    }
+                    let customize = ui.add(egui::Button::new("▾").small().frame(false)).on_hover_text(self.t("qat.customize"));
+                    let lang = self.lang;
+                    egui::Popup::menu(&customize).show(|ui| {
+                        ui.label(egui::RichText::new(tr(lang, "qat.customize")).strong());
+                        for id in commands::QAT_OFFER {
+                            let mut on = self.qat.iter().any(|q| q == id);
+                            if ui.checkbox(&mut on, tr(lang, id)).changed() {
+                                if on {
+                                    self.qat.push((*id).to_string());
+                                } else {
+                                    self.qat.retain(|q| q != id);
+                                }
+                            }
                         }
                     });
-                    if ui.button(self.t("tools.open_cad")).clicked() {
-                        self.requests.open_cad = true;
-                        ui.close();
-                    }
-                    ui.separator();
-                    self.soon(ui, "tools.options");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(egui::RichText::new("ShapePilot").color(Color32::from_gray(90)));
+                    });
                 });
-                ui.menu_button(self.t("menu.shape"), |ui| {
-                    for id in ["shape.group", "shape.ungroup"] {
-                        self.soon(ui, id);
+                // Tabs
+                ui.horizontal(|ui| {
+                    let file = egui::Button::new(egui::RichText::new(self.t("tab.file")).color(Color32::WHITE)).fill(accent());
+                    if ui.add(file).clicked() {
+                        self.backstage = !self.backstage;
                     }
-                    ui.separator();
-                    for id in ["shape.front", "shape.back", "shape.rotate"] {
-                        self.soon(ui, id);
+                    for (i, tab) in commands::TABS.iter().enumerate() {
+                        let selected = i == self.tab && !self.backstage && !self.collapsed;
+                        let r = ui.selectable_label(selected, self.t(tab.title));
+                        if r.double_clicked() {
+                            self.collapsed = !self.collapsed;
+                            self.tab = i;
+                            self.backstage = false;
+                        } else if r.clicked() {
+                            self.tab = i;
+                            self.backstage = false;
+                            self.collapsed = false;
+                        }
                     }
-                    ui.separator();
-                    self.soon(ui, "shape.connect");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let help = ui.add(egui::Button::new("?").frame(false)).on_hover_text(self.t("help.button"));
+                        let lang = self.lang;
+                        egui::Popup::menu(&help).show(|ui| {
+                            for id in ["help.commands", "help.about"] {
+                                let r = cmd_button(ui, lang, id, Look::Menu, commands::is_active(id), false);
+                                if r.clicked() {
+                                    *clicked = Some(id.to_string());
+                                    ui.close();
+                                }
+                            }
+                        });
+                        let chevron = if self.collapsed { "chevron-down" } else { "chevron-up" };
+                        let tip = if self.collapsed { self.t("ribbon.expand") } else { format!("{} (Strg+F1)", self.t("view.ribbon_collapse")) };
+                        if widgets::icon_button(ui, chevron, true).on_hover_text(tip).clicked() {
+                            self.collapsed = !self.collapsed;
+                        }
+                        self.search_box(ui, clicked);
+                    });
                 });
-                ui.menu_button(self.t("menu.window"), |ui| {
-                    for id in ["window.stencils", "window.size_position", "window.shape_data"] {
-                        self.soon(ui, id);
+            },
+        );
+    }
+
+    fn search_box(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
+        let edit = egui::TextEdit::singleline(&mut self.search).hint_text(tr(self.lang, "search.hint").to_string()).desired_width(190.0);
+        let r = ui.add(edit);
+        if self.search.trim().is_empty() {
+            return;
+        }
+        if ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.search.clear();
+            return;
+        }
+        let hits = search(self.lang, &self.search, 12);
+        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        if enter && let Some(first) = hits.first() {
+            *clicked = Some(first.to_string());
+            self.search.clear();
+            return;
+        }
+        let lang = self.lang;
+        let mut chosen = None;
+        egui::Area::new(egui::Id::new("sp_search_hits")).order(egui::Order::Foreground).fixed_pos(r.rect.left_bottom() + vec2(0.0, 2.0)).show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.set_min_width(240.0);
+                if hits.is_empty() {
+                    ui.label(egui::RichText::new(tr(lang, "search.none")).weak());
+                }
+                for id in &hits {
+                    if cmd_button(ui, lang, id, Look::Menu, commands::is_active(id), false).clicked() {
+                        chosen = Some(id.to_string());
                     }
-                });
-                ui.menu_button(self.t("menu.help"), |ui| {
-                    if ui.button(self.t("help.about")).clicked() {
-                        self.show_about = true;
-                        ui.close();
+                }
+            });
+        });
+        if let Some(id) = chosen {
+            *clicked = Some(id);
+            self.search.clear();
+        }
+    }
+
+    fn ribbon(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
+        let Some(tab) = commands::TABS.get(self.tab).or_else(|| commands::TABS.first()) else { return };
+        let simple = self.mode == Mode::RibbonSimple;
+        egui::Panel::top("sp_ribbon").frame(egui::Frame::NONE.fill(Color32::from_rgb(250, 250, 250)).inner_margin(egui::Margin::symmetric(6, 4))).show(ui, |ui| {
+            egui::ScrollArea::horizontal().id_salt(("sp_ribbon_scroll", self.tab, simple)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    for (gi, group) in tab.groups.iter().enumerate() {
+                        if gi > 0 {
+                            ui.separator();
+                        }
+                        if simple {
+                            self.group_simple(ui, group, clicked);
+                        } else {
+                            self.group_full(ui, group, clicked);
+                        }
                     }
                 });
             });
         });
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::top("sp_toolbar").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let groups: [&[&str]; 3] =
-                    [&["tb.new", "tb.open", "tb.save", "tb.print"], &["tb.pointer", "tb.connector", "tb.text"], &["tb.rectangle", "tb.ellipse", "tb.line", "tb.zoom"]];
-                for (i, group) in groups.iter().enumerate() {
-                    if i > 0 {
-                        ui.separator();
-                    }
-                    for id in *group {
-                        let hint = self.t("status.soon");
-                        ui.add_enabled(false, egui::Button::new(self.t(id)).small()).on_disabled_hover_text(hint);
+    fn group_full(&mut self, ui: &mut egui::Ui, group: &commands::Group, clicked: &mut Option<String>) {
+        ui.vertical(|ui| {
+            let top = ui.horizontal_top(|ui| {
+                ui.set_min_height(70.0);
+                for item in group.items {
+                    match item {
+                        Item::Large(id) => {
+                            self.button(ui, *id, Look::Large, clicked);
+                        }
+                        Item::Small(list) => {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                for id in *list {
+                                    self.button(ui, *id, Look::Small, clicked);
+                                }
+                            });
+                        }
+                        Item::Icons(list) => {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 1.0;
+                                for id in *list {
+                                    self.button(ui, *id, Look::Icon, clicked);
+                                }
+                            });
+                        }
+                        Item::Combo(id, value, width) => self.combo(ui, id, value, *width),
+                        Item::Language => {
+                            let r = self.button(ui, "tools.language", Look::Large, clicked);
+                            self.language_menu(&r);
+                        }
                     }
                 }
             });
+            let w = top.response.rect.width().max(40.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 14.0), Sense::hover());
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, self.t(group.title), FontId::proportional(10.5), Color32::from_gray(110));
+        });
+    }
+
+    fn group_simple(&mut self, ui: &mut egui::Ui, group: &commands::Group, clicked: &mut Option<String>) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for item in group.items {
+                match item {
+                    Item::Large(id) => {
+                        self.button(ui, *id, Look::Small, clicked);
+                    }
+                    Item::Small(list) | Item::Icons(list) => {
+                        for id in *list {
+                            self.button(ui, *id, if matches!(item, Item::Icons(_)) { Look::Icon } else { Look::Small }, clicked);
+                        }
+                    }
+                    Item::Combo(id, value, width) => self.combo(ui, id, value, width * 0.8),
+                    Item::Language => {
+                        let r = self.button(ui, "tools.language", Look::Small, clicked);
+                        self.language_menu(&r);
+                    }
+                }
+            }
+        });
+    }
+
+    /// A drop-down that is not available yet (font name, font size).
+    fn combo(&self, ui: &mut egui::Ui, id: &str, value: &str, width: f32) {
+        let hint = format!("{}: {}", self.t(id), self.t("status.soon"));
+        ui.add_enabled_ui(false, |ui| {
+            egui::ComboBox::from_id_salt(("sp_combo", id)).width(width).selected_text(value).show_ui(ui, |_| {});
+        })
+        .response
+        .on_disabled_hover_text(hint);
+    }
+
+    /// The language menu under the language button.
+    fn language_menu(&mut self, button: &egui::Response) {
+        let (de, en) = (self.t("lang.de"), self.t("lang.en"));
+        egui::Popup::menu(button).show(|ui| {
+            if ui.radio_value(&mut self.lang, Lang::De, de).clicked() {
+                ui.close();
+            }
+            if ui.radio_value(&mut self.lang, Lang::En, en).clicked() {
+                ui.close();
+            }
+        });
+    }
+
+    fn classic_menu(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
+        egui::Panel::top("sp_menubar").show(ui, |ui| {
+            egui::MenuBar::new().ui(ui, |ui| {
+                for (title, entries) in commands::MENUS {
+                    ui.menu_button(self.t(title), |ui| {
+                        for e in *entries {
+                            match e {
+                                MenuEntry::Separator => {
+                                    ui.separator();
+                                }
+                                MenuEntry::Cmd(id) => {
+                                    let r = cmd_button(ui, self.lang, id, Look::Menu, commands::is_active(id), self.checked(id));
+                                    if r.clicked() {
+                                        *clicked = Some((*id).to_string());
+                                        ui.close();
+                                    }
+                                }
+                                MenuEntry::Language => {
+                                    ui.menu_button(self.t("tools.language"), |ui| {
+                                        let (de, en) = (self.t("lang.de"), self.t("lang.en"));
+                                        if ui.radio_value(&mut self.lang, Lang::De, de).clicked() {
+                                            ui.close();
+                                        }
+                                        if ui.radio_value(&mut self.lang, Lang::En, en).clicked() {
+                                            ui.close();
+                                        }
+                                    });
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+        });
+    }
+
+    fn classic_toolbar(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
+        egui::Panel::top("sp_toolbar").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for entry in commands::CLASSIC_TOOLBAR {
+                    match entry {
+                        Some(id) => {
+                            self.button(ui, *id, Look::Icon, clicked);
+                        }
+                        None => {
+                            ui.separator();
+                        }
+                    }
+                }
+            });
+        });
+    }
+
+    fn backstage_page(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
+        egui::Panel::left("sp_backstage").exact_size(220.0).frame(egui::Frame::NONE.fill(accent()).inner_margin(egui::Margin::same(8))).show(ui, |ui| {
+            ui.visuals_mut().override_text_color = Some(Color32::WHITE);
+            if widgets::icon_button(ui, "arrow-left", true).on_hover_text(self.t("backstage.back")).clicked() {
+                self.backstage = false;
+            }
+            ui.add_space(8.0);
+            for entry in commands::BACKSTAGE {
+                match entry {
+                    Some(id) => {
+                        let r = cmd_button(ui, self.lang, id, Look::Backstage, commands::is_active(id), false);
+                        if r.clicked() {
+                            *clicked = Some((*id).to_string());
+                        }
+                    }
+                    None => {
+                        ui.add_space(4.0);
+                        ui.separator();
+                        ui.add_space(4.0);
+                    }
+                }
+            }
+        });
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::WHITE).inner_margin(egui::Margin::same(24))).show(ui, |ui| {
+            ui.heading(self.t("file.recent"));
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new(self.t("backstage.recent_empty")).weak());
         });
     }
 
@@ -235,13 +589,7 @@ impl ShapeApp {
             painter.rect_filled(shadow, 0.0, Color32::from_black_alpha(60));
             painter.rect_filled(layout.page, 0.0, Color32::WHITE);
             painter.rect_stroke(layout.page, 0.0, Stroke::new(1.0, Color32::from_gray(110)), StrokeKind::Outside);
-            painter.text(
-                layout.page.left_top() + vec2(8.0, 6.0),
-                Align2::LEFT_TOP,
-                self.t("page.1"),
-                FontId::proportional(11.0),
-                Color32::from_gray(170),
-            );
+            painter.text(layout.page.left_top() + vec2(8.0, 6.0), Align2::LEFT_TOP, self.t("page.1"), FontId::proportional(11.0), Color32::from_gray(170));
             self.cursor_mm = response.hover_pos().and_then(|p| layout.to_mm(p));
         });
     }
@@ -261,6 +609,7 @@ impl ShapeApp {
             ui.label(format!("{} {version}", t("about.version")));
             ui.add_space(6.0);
             ui.label(egui::RichText::new(t("about.based_on")).small());
+            ui.label(egui::RichText::new(t("about.icons")).small());
             ui.label(egui::RichText::new(t("about.license")).small());
             ui.add_space(6.0);
             if ui.button(t("about.close")).clicked() {
@@ -269,6 +618,30 @@ impl ShapeApp {
         });
         self.show_about = open && !close;
     }
+}
+
+/// Commands whose text (in either language) or id contains `query`, ignoring case; the ones that
+/// start with it first. At most `max`.
+pub fn search(lang: Lang, query: &str, max: usize) -> Vec<&'static str> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let text = |id: &str| tr(lang, id).to_lowercase();
+    let other = |id: &str| tr(if lang == Lang::De { Lang::En } else { Lang::De }, id).to_lowercase();
+    let mut starts = Vec::new();
+    let mut contains = Vec::new();
+    for c in commands::COMMANDS {
+        let (a, b) = (text(c.id), other(c.id));
+        if a.starts_with(&q) {
+            starts.push(c.id);
+        } else if a.contains(&q) || b.contains(&q) {
+            contains.push(c.id);
+        }
+    }
+    starts.extend(contains);
+    starts.truncate(max);
+    starts
 }
 
 /// A length in millimetres with one decimal, with a decimal comma in German.
@@ -337,5 +710,44 @@ mod tests {
     fn decimal_comma_in_german() {
         assert_eq!(mm_text(12.34, Lang::De), "12,3");
         assert_eq!(mm_text(12.34, Lang::En), "12.3");
+    }
+
+    #[test]
+    fn settings_round_trip_and_ignore_junk() {
+        let mut a = ShapeApp::new("x", Lang::De);
+        a.mode = Mode::RibbonSimple;
+        a.collapsed = true;
+        a.qat = vec!["file.save".into(), "view.zoom_in".into()];
+        let mut b = ShapeApp::new("x", Lang::De);
+        b.apply_settings(&a.settings());
+        assert_eq!((b.mode, b.collapsed, b.qat.clone()), (Mode::RibbonSimple, true, a.qat.clone()));
+        b.apply_settings("mode=menu;qat=no.such,file.open;junk;x=y");
+        assert_eq!((b.mode, b.qat.clone()), (Mode::ClassicMenu, vec!["file.open".to_string()]));
+    }
+
+    #[test]
+    fn search_finds_in_both_languages() {
+        assert_eq!(search(Lang::De, "rechteck", 5), vec!["draw.rectangle"]);
+        assert!(search(Lang::De, "rectangle", 5).contains(&"draw.rectangle"));
+        assert!(search(Lang::En, "Speichern", 5).contains(&"file.save"));
+        assert!(search(Lang::De, "   ", 5).is_empty());
+        assert!(search(Lang::De, "e", 3).len() <= 3);
+    }
+
+    #[test]
+    fn display_commands_switch_modes() {
+        let mut a = ShapeApp::new("x", Lang::De);
+        a.run("view.ribbon_collapse");
+        assert!(a.collapsed);
+        a.run("view.classic_menu");
+        assert_eq!(a.mode, Mode::ClassicMenu);
+        a.run("view.ribbon_collapse");
+        assert!(a.collapsed, "no collapsing in the classic menu");
+        a.run("view.ribbon_simple");
+        assert_eq!(a.mode, Mode::RibbonSimple);
+        a.run("draw.rectangle");
+        assert!(a.status.is_some());
+        a.run("file.exit");
+        assert!(a.requests.quit);
     }
 }

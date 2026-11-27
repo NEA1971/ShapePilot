@@ -29,10 +29,10 @@ jobs:
             libgtk-3-dev libudev-dev file
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Build
-        run: cargo build --release --locked -p cadcraft --bin shapepilot
       - name: Tests (ShapePilot interface)
         run: cargo test --release --locked -p shapepilot-ui
+      - name: Build
+        run: cargo build --release --locked -p cadcraft --bin shapepilot
       - name: AppImage
         run: |
           VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)

@@ -31,7 +31,40 @@ impl Lang {
 
 /// `(id, German, English)`.
 const TEXTS: &[(&str, &str, &str)] = &[
-    // Menu titles
+    ("tab.file", "Datei", "File"),
+    ("tab.start", "Start", "Home"),
+    ("tab.insert", "Einfügen", "Insert"),
+    ("tab.page", "Seite", "Page"),
+    ("tab.data", "Daten", "Data"),
+    ("tab.view", "Ansicht", "View"),
+    ("tab.tools", "Extras", "Tools"),
+    ("grp.clipboard", "Zwischenablage", "Clipboard"),
+    ("grp.tools", "Werkzeuge", "Tools"),
+    ("grp.draw", "Zeichnen", "Draw"),
+    ("grp.font", "Schriftart", "Font"),
+    ("grp.paragraph", "Absatz", "Paragraph"),
+    ("grp.shape_format", "Shape-Format", "Shape Format"),
+    ("grp.arrange", "Anordnen", "Arrange"),
+    ("grp.editing", "Bearbeiten", "Editing"),
+    ("grp.pages", "Seiten", "Pages"),
+    ("grp.graphics", "Grafik", "Graphics"),
+    ("grp.text", "Text", "Text"),
+    ("grp.links", "Verknüpfungen", "Links"),
+    ("grp.page_setup", "Seite einrichten", "Page Setup"),
+    ("grp.background", "Hintergrund", "Background"),
+    ("grp.frame", "Rahmen", "Frame"),
+    ("grp.layout", "Layout", "Layout"),
+    ("grp.shape_data", "Shape-Daten", "Shape Data"),
+    ("grp.exchange", "Import/Export", "Import/Export"),
+    ("grp.database", "Datenbank", "Database"),
+    ("grp.show", "Anzeigen", "Show"),
+    ("grp.zoom", "Zoom", "Zoom"),
+    ("grp.window", "Fenster", "Window"),
+    ("grp.display", "Darstellung", "Display"),
+    ("grp.snap", "Ausrichten", "Snap"),
+    ("grp.language", "Sprache", "Language"),
+    ("grp.interface", "Oberfläche", "Interface"),
+    ("grp.options", "Optionen", "Options"),
     ("menu.file", "Datei", "File"),
     ("menu.edit", "Bearbeiten", "Edit"),
     ("menu.view", "Ansicht", "View"),
@@ -39,87 +72,132 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("menu.format", "Format", "Format"),
     ("menu.tools", "Extras", "Tools"),
     ("menu.shape", "Shape", "Shape"),
+    ("menu.data", "Daten", "Data"),
+    ("menu.page", "Seite", "Page"),
     ("menu.window", "Fenster", "Window"),
     ("menu.help", "Hilfe", "Help"),
-    // File
     ("file.new", "Neu", "New"),
     ("file.open", "Öffnen…", "Open…"),
+    ("file.recent", "Zuletzt verwendet", "Recent"),
     ("file.save", "Speichern", "Save"),
     ("file.save_as", "Speichern unter…", "Save As…"),
+    ("file.export", "Exportieren…", "Export…"),
     ("file.page_setup", "Seite einrichten…", "Page Setup…"),
     ("file.print", "Drucken…", "Print…"),
+    ("file.properties", "Eigenschaften…", "Properties…"),
     ("file.exit", "Beenden", "Exit"),
-    // Edit
-    ("edit.undo", "Rückgängig", "Undo"),
-    ("edit.redo", "Wiederholen", "Redo"),
+    ("edit.paste", "Einfügen", "Paste"),
     ("edit.cut", "Ausschneiden", "Cut"),
     ("edit.copy", "Kopieren", "Copy"),
-    ("edit.paste", "Einfügen", "Paste"),
+    ("edit.format_painter", "Format übertragen", "Format Painter"),
+    ("edit.undo", "Rückgängig", "Undo"),
+    ("edit.redo", "Wiederholen", "Redo"),
     ("edit.delete", "Löschen", "Delete"),
     ("edit.select_all", "Alles markieren", "Select All"),
-    // View
+    ("edit.select", "Markieren", "Select"),
+    ("edit.find", "Suchen…", "Find…"),
+    ("edit.layers", "Ebenen…", "Layers…"),
+    ("tool.pointer", "Zeigertool", "Pointer Tool"),
+    ("tool.connector", "Verbinder", "Connector"),
+    ("tool.text", "Text", "Text"),
+    ("tool.connection_point", "Verbindungspunkt", "Connection Point"),
+    ("draw.rectangle", "Rechteck", "Rectangle"),
+    ("draw.ellipse", "Ellipse", "Ellipse"),
+    ("draw.line", "Linie", "Line"),
+    ("draw.arc", "Bogen", "Arc"),
+    ("draw.polyline", "Polylinie", "Polyline"),
+    ("draw.freeform", "Freihand", "Freeform"),
+    ("font.name", "Schriftart", "Font"),
+    ("font.size", "Schriftgrad", "Font Size"),
+    ("font.bold", "Fett", "Bold"),
+    ("font.italic", "Kursiv", "Italic"),
+    ("font.underline", "Unterstrichen", "Underline"),
+    ("font.color", "Schriftfarbe", "Font Color"),
+    ("para.left", "Linksbündig", "Align Left"),
+    ("para.center", "Zentriert", "Center"),
+    ("para.right", "Rechtsbündig", "Align Right"),
+    ("format.fill", "Füllbereich…", "Fill…"),
+    ("format.line", "Linie…", "Line…"),
+    ("format.shadow", "Schatten…", "Shadow…"),
+    ("format.style", "Formatvorlagen", "Styles"),
+    ("format.text", "Text…", "Text…"),
+    ("shape.front", "In den Vordergrund", "Bring to Front"),
+    ("shape.back", "In den Hintergrund", "Send to Back"),
+    ("shape.align", "Ausrichten", "Align"),
+    ("shape.distribute", "Verteilen", "Distribute"),
+    ("shape.group", "Gruppieren", "Group"),
+    ("shape.ungroup", "Gruppierung aufheben", "Ungroup"),
+    ("shape.rotate", "Drehen", "Rotate"),
+    ("shape.flip", "Kippen", "Flip"),
+    ("shape.connect", "Shapes verbinden", "Connect Shapes"),
+    ("insert.page", "Neue Seite", "New Page"),
+    ("insert.background_page", "Hintergrundseite", "Background Page"),
+    ("insert.picture", "Bild…", "Picture…"),
+    ("insert.cad", "CAD-Zeichnung…", "CAD Drawing…"),
+    ("insert.textbox", "Textfeld", "Text Box"),
+    ("insert.field", "Feld…", "Field…"),
+    ("insert.hyperlink", "Hyperlink…", "Hyperlink…"),
+    ("page.size", "Format", "Size"),
+    ("page.orientation", "Ausrichtung", "Orientation"),
+    ("page.scale", "Maßstab", "Scale"),
+    ("page.units", "Einheiten", "Units"),
+    ("page.background", "Hintergrund", "Background"),
+    ("page.frame", "Rahmen und Schriftfeld", "Frame and Title Block"),
+    ("page.layout", "Shapes anordnen", "Lay Out Shapes"),
+    ("data.define", "Felder definieren", "Define Fields"),
+    ("data.window", "Shape-Daten", "Shape Data"),
+    ("data.import", "Importieren…", "Import…"),
+    ("data.export", "Exportieren…", "Export…"),
+    ("data.link", "Datenbank verknüpfen…", "Link Database…"),
+    ("data.report", "Bericht…", "Report…"),
     ("view.rulers", "Lineale", "Rulers"),
     ("view.grid", "Raster", "Grid"),
     ("view.guides", "Führungslinien", "Guides"),
     ("view.connection_points", "Verbindungspunkte", "Connection Points"),
-    ("view.zoom", "Zoom", "Zoom"),
+    ("view.page_breaks", "Seitenumbrüche", "Page Breaks"),
+    ("view.zoom_in", "Vergrößern", "Zoom In"),
+    ("view.zoom_out", "Verkleinern", "Zoom Out"),
     ("view.whole_page", "Ganze Seite", "Whole Page"),
-    // Insert
-    ("insert.page", "Seite", "Page"),
-    ("insert.picture", "Bild…", "Picture…"),
-    ("insert.text", "Text", "Text"),
-    ("insert.cad", "CAD-Zeichnung…", "CAD Drawing…"),
-    // Format
-    ("format.text", "Text…", "Text…"),
-    ("format.line", "Linie…", "Line…"),
-    ("format.fill", "Füllbereich…", "Fill…"),
-    ("format.style", "Formatvorlage…", "Style…"),
-    // Tools
+    ("view.page_width", "Seitenbreite", "Page Width"),
+    ("view.zoom_100", "100 %", "100 %"),
+    ("window.stencils", "Schablonen", "Stencils"),
+    ("window.size_position", "Größe und Position", "Size & Position"),
+    ("window.shape_data", "Shape-Daten", "Shape Data"),
+    ("window.layers", "Ebenen", "Layers"),
+    ("view.ribbon_full", "Ribbon klassisch", "Classic Ribbon"),
+    ("view.ribbon_simple", "Ribbon vereinfacht", "Simplified Ribbon"),
+    ("view.classic_menu", "Klassisches Menü", "Classic Menu"),
+    ("view.ribbon_collapse", "Ribbon einklappen", "Collapse Ribbon"),
     ("tools.snap", "Ausrichten und Kleben…", "Snap & Glue…"),
     ("tools.language", "Sprache", "Language"),
     ("tools.open_cad", "CAD-Oberfläche öffnen", "Open CAD Interface"),
     ("tools.options", "Optionen…", "Options…"),
-    // Shape
-    ("shape.group", "Gruppieren", "Group"),
-    ("shape.ungroup", "Gruppierung aufheben", "Ungroup"),
-    ("shape.front", "In den Vordergrund", "Bring to Front"),
-    ("shape.back", "In den Hintergrund", "Send to Back"),
-    ("shape.rotate", "Drehen", "Rotate"),
-    ("shape.connect", "Shapes verbinden", "Connect Shapes"),
-    // Window
-    ("window.stencils", "Schablonen", "Stencils"),
-    ("window.size_position", "Größe und Position", "Size & Position"),
-    ("window.shape_data", "Shape-Daten", "Shape Data"),
-    // Help
     ("help.about", "Info über ShapePilot", "About ShapePilot"),
-    // Toolbar (hover texts)
-    ("tb.new", "Neu", "New"),
-    ("tb.open", "Öffnen", "Open"),
-    ("tb.save", "Speichern", "Save"),
-    ("tb.print", "Drucken", "Print"),
-    ("tb.pointer", "Zeigertool", "Pointer Tool"),
-    ("tb.connector", "Verbinder", "Connector"),
-    ("tb.text", "Text", "Text"),
-    ("tb.rectangle", "Rechteck", "Rectangle"),
-    ("tb.ellipse", "Ellipse", "Ellipse"),
-    ("tb.line", "Linie", "Line"),
-    ("tb.zoom", "Zoom", "Zoom"),
-    // Panels and status
+    ("help.commands", "Befehlsreferenz", "Command Reference"),
+    ("help.button", "Hilfe", "Help"),
+    ("search.hint", "Befehl suchen…", "Search commands…"),
+    ("search.none", "Kein Befehl gefunden", "No command found"),
+    ("qat.add", "Zur Schnellzugriffsleiste hinzufügen", "Add to Quick Access Toolbar"),
+    ("qat.remove", "Aus der Schnellzugriffsleiste entfernen", "Remove from Quick Access Toolbar"),
+    ("qat.customize", "Schnellzugriffsleiste anpassen", "Customize Quick Access Toolbar"),
+    ("ribbon.expand", "Ribbon ausklappen", "Expand Ribbon"),
+    ("backstage.back", "Zurück", "Back"),
+    ("backstage.title", "Datei", "File"),
+    ("backstage.recent_empty", "Zuletzt verwendete Zeichnungen erscheinen hier, sobald ShapePilot speichern und öffnen kann (ab Version 0.4).", "Recently used drawings appear here once ShapePilot can save and open (from version 0.4)."),
     ("stencils.title", "Schablonen", "Stencils"),
-    ("stencils.empty", "Noch keine Schablonen geladen.\nShapes und Schablonen folgen in Version 0.3.", "No stencils loaded yet.\nShapes and stencils follow in version 0.3."),
+    ("stencils.empty", "Noch keine Schablonen geladen.\nShapes und Schablonen folgen in einer späteren Version.", "No stencils loaded yet.\nShapes and stencils follow in a later version."),
     ("page.1", "Seite-1", "Page-1"),
     ("status.ready", "Bereit", "Ready"),
     ("status.page", "Seite 1/1", "Page 1/1"),
     ("status.paper", "A4 quer · Millimeter", "A4 landscape · millimetres"),
     ("status.soon", "Diese Funktion folgt in einer späteren Version.", "This feature follows in a later version."),
-    // About
     ("about.title", "Info über ShapePilot", "About ShapePilot"),
     ("about.tagline", "Zeichnen mit Shapes und CAD-Präzision.", "Drawing with shapes and CAD precision."),
     ("about.version", "Version", "Version"),
     ("about.based_on", "Basiert auf CADCraft vom ArtCraft Team und den CADCraft-Mitwirkenden.", "Based on CADCraft by the ArtCraft Team and the CADCraft contributors."),
+    ("about.icons", "Symbole: Lucide (ISC-Lizenz).", "Icons: Lucide (ISC licence)."),
     ("about.license", "Lizenz: MIT oder Apache-2.0.", "License: MIT or Apache-2.0."),
     ("about.close", "Schließen", "Close"),
-    // Languages (each in its own language)
     ("lang.de", "Deutsch", "Deutsch"),
     ("lang.en", "English", "English"),
 ];
@@ -151,7 +229,30 @@ mod tests {
     fn unknown_ids_show_the_id() {
         assert_eq!(tr(Lang::De, "no.such.text"), "no.such.text");
         assert_eq!(tr(Lang::En, "file.exit"), "Exit");
+        assert_eq!(tr(Lang::De, "tab.start"), "Start");
         assert_eq!(tr(Lang::De, "file.exit"), "Beenden");
+    }
+
+    #[test]
+    fn every_command_and_tab_has_a_text() {
+        let known = |id: &str| TEXTS.iter().any(|(k, _, _)| *k == id);
+        for c in crate::commands::COMMANDS {
+            assert!(known(c.id), "{}", c.id);
+        }
+        for tab in crate::commands::TABS {
+            assert!(known(tab.title), "{}", tab.title);
+            for g in tab.groups {
+                assert!(known(g.title), "{}", g.title);
+                for item in g.items {
+                    if let crate::commands::Item::Combo(id, ..) = item {
+                        assert!(known(*id), "{id}");
+                    }
+                }
+            }
+        }
+        for (title, _) in crate::commands::MENUS {
+            assert!(known(*title), "{title}");
+        }
     }
 
     #[test]
