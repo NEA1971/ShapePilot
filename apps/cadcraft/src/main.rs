@@ -24,6 +24,7 @@ mod logging;
 #[cfg(target_os = "macos")]
 mod native_menu;
 #[cfg(target_os = "macos")]
+mod shape_host;
 mod sheet;
 mod spacemouse;
 mod system_animations;
@@ -296,6 +297,9 @@ fn main() -> eframe::Result {
     let launch = launch_args::parse(launch_args::command(), std::env::args_os().skip(1)).unwrap_or_else(|e| e.exit());
     let vars = env::Env::read();
     let (control_port, sample, files) = (launch.control, launch.sample, launch.files);
+    // ShapePilot: the new interface is the default. The CAD interface opens with `--cad`, and for
+    // what only it can do yet: files to open, the sample drawing and the control port.
+    let cad_interface = launch.cad || sample || control_port.is_some() || !files.is_empty();
     // The log file lives under the settings directory; opened after the arguments, so `--version`
     // leaves no file behind. Records logged until now are written to it first.
     if let Some(logger) = logger {
@@ -362,6 +366,9 @@ fn main() -> eframe::Result {
             use winit::platform::macos::EventLoopBuilderExtMacOS;
             b.with_close_requested_on_terminate(true);
         }));
+    }
+    if !cad_interface {
+        return eframe::run_native("ShapePilot", options, Box::new(|cc| Ok(Box::new(shape_host::ShapeHost::new(cc)))));
     }
     eframe::run_native(
         "ShapePilot",

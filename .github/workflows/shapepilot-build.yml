@@ -31,6 +31,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release --locked -p cadcraft --bin shapepilot
+      - name: Tests (ShapePilot interface)
+        run: cargo test --release --locked -p shapepilot-ui
       - name: AppImage
         run: |
           VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)

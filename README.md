@@ -10,7 +10,7 @@
 
 ## Stand / Status
 
-Version 0.1.0: CADCraft v0.20.1 unter neuem Namen, Update-Prüfung abgeschaltet, eigenes Symbol. Die neue Oberfläche folgt ab Version 0.3.
+Version 0.2.0: neue Oberfläche im Stil von Visio 2000 als Grundgerüst (Deutsch/Englisch); die CADCraft-Oberfläche startet mit `--cad`. Zeichnen mit Shapes folgt ab Version 0.3.
 
 ## Builds
 

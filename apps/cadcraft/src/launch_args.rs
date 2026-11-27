@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use cadcraft_mcp::args::{blank_env_is_unset, name_env_vars};
 use clap::{Command, CommandFactory, FromArgMatches, Parser};
 
-/// Opens CADCraft with the given files
+/// Opens ShapePilot; files open in the CAD interface
 #[derive(Parser)]
 #[command(name = "shapepilot", version = cadcraft_engine::build_version(), after_help = crate::env::help())]
 pub(crate) struct LaunchArgs {
@@ -24,6 +24,9 @@ pub(crate) struct LaunchArgs {
     /// Open with the sample drawing
     #[arg(long)]
     pub(crate) sample: bool,
+    /// Open the CAD interface (the CADCraft interface) instead of the ShapePilot interface
+    #[arg(long)]
+    pub(crate) cad: bool,
 }
 
 /// The command line. An empty or blank variable counts as unset.
