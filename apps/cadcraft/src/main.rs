@@ -23,8 +23,8 @@ mod launch_args;
 mod logging;
 #[cfg(target_os = "macos")]
 mod native_menu;
-#[cfg(target_os = "macos")]
 mod shape_host;
+#[cfg(target_os = "macos")]
 mod sheet;
 mod spacemouse;
 mod system_animations;
