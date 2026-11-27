@@ -10,7 +10,7 @@
 
 ## Stand / Status
 
-Version 0.3.0: Ribbon-Oberfläche (klassisch oder vereinfacht, alternativ klassisches Menü) mit allen Befehlen, Schnellzugriffsleiste und Befehlssuche (Deutsch/Englisch); die CADCraft-Oberfläche startet mit `--cad`. Zeichnen folgt ab Version 0.4.
+Version 0.3.1: Ribbon-Oberfläche mit den Reitern Start, Einfügen, Format, Shape, Seite, Daten, Ansicht, Extras (an Visio 2000 angelehnt, inkl. der später verschwundenen Funktionen), Statusleiste mit Fang-Schaltern wie in CAD; (klassisch oder vereinfacht, alternativ klassisches Menü) mit allen Befehlen, Schnellzugriffsleiste und Befehlssuche (Deutsch/Englisch); die CADCraft-Oberfläche startet mit `--cad`. Zeichnen folgt ab Version 0.4.
 
 ## Builds
 

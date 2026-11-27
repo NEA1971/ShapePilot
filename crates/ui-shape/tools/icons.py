@@ -11,6 +11,9 @@ CUSTOM={
  'sp-flip':['<path d="M12 3v2M12 9v2M12 13v2M12 19v2"/>','<path d="M9 6L3 12l6 6z"/>','<path d="M15 6l6 6-6 6z"/>'],
  'sp-arc':['<path d="M4 18a10 10 0 0 1 16 0"/>','<circle cx="4" cy="18" r="1"/>','<circle cx="20" cy="18" r="1"/>'],
  'sp-polyline':['<path d="M3 18l5-9 6 5 7-9"/>'],
+ 'sp-flip-v':['<path d="M3 12h2M9 12h2M13 12h2M19 12h2"/>','<path d="M6 9l6-6 6 6z"/>','<path d="M6 15l6 6 6-6z"/>'],
+ 'sp-offset':['<rect x="3" y="3" width="18" height="18" rx="4"/>','<rect x="8" y="8" width="8" height="8" rx="1"/>'],
+ 'sp-intersect':['<path d="M4 4l16 16"/>','<path d="M20 4L4 20"/>','<circle cx="12" cy="12" r="2.5"/>'],
  'sp-connector':['<rect x="2" y="3" width="6" height="6" rx="1"/>','<rect x="16" y="15" width="6" height="6" rx="1"/>','<path d="M8 6h4v12h4"/>'],
 }
 num=re.compile(r'[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?')

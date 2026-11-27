@@ -43,6 +43,9 @@ pub const COMMANDS: &[Cmd] = &[
     c("tool.connector", "sp-connector"),
     c("tool.text", "type"),
     c("tool.connection_point", "crosshair"),
+    c("tool.text_block", "text-cursor"),
+    c("tool.stamp", "stamp"),
+    c("tool.rotate", "rotate-3d"),
     // Drawing
     c("draw.rectangle", "square"),
     c("draw.ellipse", "circle"),
@@ -50,6 +53,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("draw.arc", "sp-arc"),
     c("draw.polyline", "sp-polyline"),
     c("draw.freeform", "pencil"),
+    c("draw.pencil", "pencil-line"),
     // Font and paragraph
     c("font.bold", "sp-bold"),
     c("font.italic", "italic"),
@@ -58,12 +62,21 @@ pub const COMMANDS: &[Cmd] = &[
     c("para.left", "text-align-start"),
     c("para.center", "text-align-center"),
     c("para.right", "text-align-end"),
+    c("para.top", "align-vertical-justify-start"),
+    c("para.middle", "align-vertical-justify-center"),
+    c("para.bottom", "align-vertical-justify-end"),
     // Shape format
     c("format.fill", "paint-bucket"),
     c("format.line", "pen-line"),
     c("format.shadow", "square-stack"),
     c("format.style", "palette"),
     c("format.text", "type"),
+    c("format.corners", "square-round-corner"),
+    c("format.style_define", "pencil-ruler"),
+    c("format.behavior", "settings-2"),
+    c("format.double_click", "mouse-pointer-click"),
+    c("format.protection", "lock"),
+    c("format.special", "sliders-horizontal"),
     // Arrange
     c("shape.front", "bring-to-front"),
     c("shape.back", "send-to-back"),
@@ -71,20 +84,37 @@ pub const COMMANDS: &[Cmd] = &[
     c("shape.distribute", "align-horizontal-distribute-center"),
     c("shape.group", "group"),
     c("shape.ungroup", "ungroup"),
-    c("shape.rotate", "rotate-cw"),
-    c("shape.flip", "sp-flip"),
+    c("shape.forward", "chevrons-up"),
+    c("shape.backward", "chevrons-down"),
+    c("shape.rotate_right", "rotate-cw"),
+    c("shape.rotate_left", "rotate-ccw"),
+    c("shape.rotate_180", "refresh-cw"),
+    c("shape.flip_h", "sp-flip"),
+    c("shape.flip_v", "sp-flip-v"),
+    c("shape.rotate_angle", "radius"),
+    // Shape operations
+    c("ops.union", "squares-unite"),
+    c("ops.combine", "combine"),
+    c("ops.fragment", "puzzle"),
+    c("ops.intersect", "squares-intersect"),
+    c("ops.subtract", "squares-subtract"),
+    c("ops.join", "merge"),
+    c("ops.trim", "scissors"),
+    c("ops.offset", "sp-offset"),
     c("shape.connect", "route"),
     // Insert
     c("insert.page", "copy-plus"),
     c("insert.background_page", "layers-2"),
     c("insert.picture", "image"),
     c("insert.cad", "drafting-compass"),
+    c("insert.crop", "crop"),
     c("insert.textbox", "text-cursor-input"),
     c("insert.field", "brackets"),
     c("insert.hyperlink", "link"),
     // Page
     c("page.size", "file-text"),
     c("page.orientation", "rotate-ccw-square"),
+    c("page.rotate", "rotate-cw-square"),
     c("page.scale", "scaling"),
     c("page.units", "ruler"),
     c("page.background", "wallpaper"),
@@ -112,12 +142,55 @@ pub const COMMANDS: &[Cmd] = &[
     c("window.size_position", "move"),
     c("window.shape_data", "table-2"),
     c("window.layers", "layers"),
+    c("window.pan_zoom", "scan-search"),
+    c("window.explorer", "folder-tree"),
+    c("dock.left", "panel-left"),
+    c("dock.right", "panel-right"),
+    c("dock.top", "panel-top"),
+    c("dock.bottom", "panel-bottom"),
     c("view.ribbon_full", "panel-bottom"),
     c("view.ribbon_simple", "rows-2"),
     c("view.classic_menu", "menu"),
     c("view.ribbon_collapse", "chevron-up"),
     // Tools
     c("tools.snap", "magnet"),
+    c("tools.ruler_grid", "ruler"),
+    c("tools.layer_props", "layers"),
+    // Snap & Glue switches (status bar and Tools tab)
+    c("snap.enabled", "magnet"),
+    c("glue.enabled", "paperclip"),
+    c("snap.to_ruler", "ruler"),
+    c("snap.to_grid", "grid-2x2-check"),
+    c("snap.to_alignment_box", "square-dashed-mouse-pointer"),
+    c("snap.to_extensions", "move-diagonal-2"),
+    c("snap.to_geometry", "square"),
+    c("snap.to_guides", "separator-vertical"),
+    c("snap.to_intersections", "sp-intersect"),
+    c("snap.to_handles", "move"),
+    c("snap.to_vertices", "sp-polyline"),
+    c("snap.to_connection_points", "crosshair"),
+    c("glue.to_geometry", "square"),
+    c("glue.to_guides", "separator-vertical"),
+    c("glue.to_handles", "move"),
+    c("glue.to_vertices", "sp-polyline"),
+    c("glue.to_connection_points", "crosshair"),
+    c("ext.tangent", "spline"),
+    c("ext.endpoint", "slash"),
+    c("ext.midpoint", "align-center-vertical"),
+    c("ext.linear", "move-diagonal-2"),
+    c("ext.alignment_box", "square-dashed-mouse-pointer"),
+    c("ext.center_axes", "crosshair"),
+    c("ext.horz_endpoint", "move-horizontal"),
+    c("ext.vert_endpoint", "separator-vertical"),
+    c("ext.ellipse_center", "circle"),
+    c("ext.isometric", "drafting-compass"),
+    c("draw.ortho", "corner-down-right"),
+    c("draw.polar", "compass"),
+    c("polar.5", "compass"),
+    c("polar.15", "compass"),
+    c("polar.30", "compass"),
+    c("polar.45", "compass"),
+    c("polar.90", "compass"),
     c("tools.language", "languages"),
     c("tools.open_cad", "drafting-compass"),
     c("tools.options", "settings"),
@@ -126,19 +199,90 @@ pub const COMMANDS: &[Cmd] = &[
     c("help.commands", "book-open"),
 ];
 
+/// Switches that are kept as on/off state (Snap & Glue, grid, ortho, polar, stencil window).
+pub fn is_toggle(id: &str) -> bool {
+    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "draw.ortho" | "draw.polar" | "window.stencils")
+}
+
 /// The commands that work in this version; the others are shown greyed out.
 pub fn is_active(id: &str) -> bool {
-    matches!(
-        id,
-        "file.exit"
-            | "help.about"
-            | "tools.language"
-            | "tools.open_cad"
-            | "view.ribbon_full"
-            | "view.ribbon_simple"
-            | "view.classic_menu"
-            | "view.ribbon_collapse"
-    )
+    is_toggle(id)
+        || id.starts_with("polar.")
+        || id.starts_with("dock.")
+        || matches!(
+            id,
+            "file.exit"
+                | "help.about"
+                | "tools.language"
+                | "tools.open_cad"
+                | "view.ribbon_full"
+                | "view.ribbon_simple"
+                | "view.classic_menu"
+                | "view.ribbon_collapse"
+        )
+}
+
+/// The switches that are on in a new installation (as in Visio: snap and glue on, snap to ruler,
+/// grid, alignment box and connection points, glue to guides and connection points, the centre
+/// axes and linear extensions, grid shown).
+pub const TOGGLES_DEFAULT: &[&str] = &[
+    "snap.enabled",
+    "glue.enabled",
+    "view.grid",
+    "window.stencils",
+    "snap.to_ruler",
+    "snap.to_grid",
+    "snap.to_alignment_box",
+    "snap.to_connection_points",
+    "glue.to_guides",
+    "glue.to_connection_points",
+    "ext.center_axes",
+    "ext.linear",
+];
+
+/// The switches in the status bar (right side), in order.
+pub const STATUS_TOGGLES: &[&str] =
+    &["snap.enabled", "glue.enabled", "view.grid", "snap.to_grid", "snap.to_intersections", "snap.to_extensions", "draw.ortho", "draw.polar"];
+
+/// Options in the right-click menu of a status bar switch.
+pub fn toggle_options(id: &str) -> &'static [&'static str] {
+    match id {
+        "snap.enabled" => &[
+            "snap.to_ruler",
+            "snap.to_grid",
+            "snap.to_alignment_box",
+            "snap.to_extensions",
+            "snap.to_geometry",
+            "snap.to_guides",
+            "snap.to_intersections",
+            "snap.to_handles",
+            "snap.to_vertices",
+            "snap.to_connection_points",
+        ],
+        "glue.enabled" => &["glue.to_geometry", "glue.to_guides", "glue.to_handles", "glue.to_vertices", "glue.to_connection_points"],
+        "snap.to_extensions" => &[
+            "ext.tangent",
+            "ext.endpoint",
+            "ext.midpoint",
+            "ext.linear",
+            "ext.alignment_box",
+            "ext.center_axes",
+            "ext.horz_endpoint",
+            "ext.vert_endpoint",
+            "ext.ellipse_center",
+            "ext.isometric",
+        ],
+        "draw.polar" => &["polar.5", "polar.15", "polar.30", "polar.45", "polar.90"],
+        _ => &[],
+    }
+}
+
+/// The settings dialog a status bar switch's menu offers.
+pub fn toggle_settings(id: &str) -> &'static str {
+    match id {
+        "view.grid" | "snap.to_grid" => "tools.ruler_grid",
+        _ => "tools.snap",
+    }
 }
 
 /// The command with `id`, if there is one.
@@ -151,7 +295,8 @@ pub fn icon(id: &str) -> &'static str {
     find(id).map_or("square", |c| c.icon)
 }
 
-/// Keyboard shortcut shown next to a command, where it has one.
+/// Keyboard shortcut shown next to a command, where it has one (the tool shortcuts as in Visio,
+/// the drafting switches as in CAD).
 pub fn shortcut(id: &str) -> Option<&'static str> {
     Some(match id {
         "file.new" => "Strg+N",
@@ -165,10 +310,34 @@ pub fn shortcut(id: &str) -> Option<&'static str> {
         "edit.paste" => "Strg+V",
         "edit.select_all" => "Strg+A",
         "edit.find" => "Strg+F",
-        "font.bold" => "Strg+Umschalt+F",
+        "tool.pointer" => "Strg+1",
+        "tool.text" => "Strg+2",
+        "tool.connector" => "Strg+3",
+        "draw.pencil" => "Strg+4",
+        "draw.freeform" => "Strg+5",
+        "draw.line" => "Strg+6",
+        "draw.arc" => "Strg+7",
+        "draw.rectangle" => "Strg+8",
+        "draw.ellipse" => "Strg+9",
+        "tool.connection_point" => "Strg+Umschalt+1",
+        "insert.crop" => "Strg+Umschalt+2",
+        "shape.rotate_left" => "Strg+L",
+        "shape.rotate_right" => "Strg+R",
+        "shape.flip_h" => "Strg+H",
+        "shape.flip_v" => "Strg+J",
+        "shape.group" => "Strg+G",
+        "shape.ungroup" => "Strg+Umschalt+U",
+        "shape.front" => "Strg+Umschalt+F",
+        "shape.back" => "Strg+Umschalt+B",
+        "font.bold" => "Strg+Umschalt+D",
         "font.italic" => "Strg+Umschalt+K",
-        "font.underline" => "Strg+Umschalt+U",
+        "font.underline" => "Strg+Umschalt+L",
         "view.ribbon_collapse" => "Strg+F1",
+        "snap.enabled" => "F3",
+        "view.grid" => "F7",
+        "draw.ortho" => "F8",
+        "snap.to_grid" => "F9",
+        "draw.polar" => "F10",
         _ => return None,
     })
 }
@@ -182,6 +351,8 @@ pub enum Item {
     Small(&'static [&'static str]),
     /// A row of icon-only buttons (formatting toggles).
     Icons(&'static [&'static str]),
+    /// Rows of icon-only buttons, stacked.
+    IconRows(&'static [&'static [&'static str]]),
     /// A drop-down field with a label id and a shown value, and its width.
     Combo(&'static str, &'static str, f32),
     /// The language choice (a large button with a menu).
@@ -202,9 +373,10 @@ pub struct Tab {
     pub groups: &'static [Group],
 }
 
-use Item::{Combo, Icons, Language, Large, Small};
+use Item::{Combo, IconRows, Icons, Language, Large, Small};
 
-/// The ribbon tabs after Datei (File), which opens its own page.
+/// The ribbon tabs after Datei (File), which opens its own page. Format, Shape and Extras follow
+/// the menus of Visio 2000; Start collects the most used commands.
 pub const TABS: &[Tab] = &[
     Tab {
         title: "tab.start",
@@ -212,11 +384,16 @@ pub const TABS: &[Tab] = &[
             Group { title: "grp.clipboard", items: &[Large("edit.paste"), Small(&["edit.cut", "edit.copy", "edit.format_painter"])] },
             Group {
                 title: "grp.tools",
-                items: &[Large("tool.pointer"), Large("tool.connector"), Small(&["tool.text", "tool.connection_point"])],
+                items: &[
+                    Large("tool.pointer"),
+                    Large("tool.connector"),
+                    Small(&["tool.text", "tool.text_block", "tool.connection_point"]),
+                    Small(&["tool.stamp", "tool.rotate"]),
+                ],
             },
             Group {
                 title: "grp.draw",
-                items: &[Small(&["draw.rectangle", "draw.ellipse", "draw.line"]), Small(&["draw.arc", "draw.polyline", "draw.freeform"])],
+                items: &[Small(&["draw.rectangle", "draw.ellipse", "draw.line"]), Small(&["draw.arc", "draw.polyline", "draw.freeform"]), Small(&["draw.pencil"])],
             },
             Group {
                 title: "grp.font",
@@ -226,18 +403,14 @@ pub const TABS: &[Tab] = &[
                     Icons(&["font.bold", "font.italic", "font.underline", "font.color"]),
                 ],
             },
-            Group { title: "grp.paragraph", items: &[Icons(&["para.left", "para.center", "para.right"])] },
             Group {
-                title: "grp.shape_format",
-                items: &[Small(&["format.fill", "format.line", "format.shadow"]), Large("format.style")],
+                title: "grp.paragraph",
+                items: &[IconRows(&[&["para.left", "para.center", "para.right"], &["para.top", "para.middle", "para.bottom"]])],
             },
+            Group { title: "grp.shape_format", items: &[Small(&["format.fill", "format.line", "format.shadow"]), Large("format.style")] },
             Group {
-                title: "grp.arrange",
-                items: &[
-                    Small(&["shape.front", "shape.back", "shape.align"]),
-                    Small(&["shape.distribute", "shape.group", "shape.ungroup"]),
-                    Small(&["shape.rotate", "shape.flip"]),
-                ],
+                title: "grp.quick_arrange",
+                items: &[Small(&["shape.front", "shape.back", "shape.group"]), Small(&["shape.rotate_right", "shape.rotate_left", "shape.flip_h"])],
             },
             Group { title: "grp.editing", items: &[Small(&["edit.find", "edit.select", "edit.layers"])] },
         ],
@@ -246,9 +419,46 @@ pub const TABS: &[Tab] = &[
         title: "tab.insert",
         groups: &[
             Group { title: "grp.pages", items: &[Large("insert.page"), Small(&["insert.background_page"])] },
-            Group { title: "grp.graphics", items: &[Large("insert.picture"), Large("insert.cad")] },
+            Group { title: "grp.graphics", items: &[Large("insert.picture"), Large("insert.cad"), Small(&["insert.crop"])] },
             Group { title: "grp.text", items: &[Large("insert.textbox"), Small(&["insert.field"])] },
             Group { title: "grp.links", items: &[Large("insert.hyperlink"), Small(&["shape.connect"])] },
+        ],
+    },
+    Tab {
+        title: "tab.format",
+        groups: &[
+            Group {
+                title: "grp.shape_format",
+                items: &[Large("format.text"), Small(&["format.line", "format.fill", "format.corners"]), Small(&["format.shadow"])],
+            },
+            Group { title: "grp.styles", items: &[Large("format.style"), Small(&["format.style_define"])] },
+            Group { title: "grp.behavior", items: &[Large("format.behavior"), Small(&["format.double_click"])] },
+            Group { title: "grp.protection", items: &[Large("format.protection"), Small(&["format.special"])] },
+        ],
+    },
+    Tab {
+        title: "tab.shape",
+        groups: &[
+            Group { title: "grp.order", items: &[Small(&["shape.front", "shape.back"]), Small(&["shape.forward", "shape.backward"])] },
+            Group { title: "grp.group", items: &[Large("shape.group"), Small(&["shape.ungroup"])] },
+            Group {
+                title: "grp.rotate_flip",
+                items: &[
+                    Small(&["shape.rotate_right", "shape.rotate_left", "shape.rotate_180"]),
+                    Small(&["shape.flip_h", "shape.flip_v"]),
+                    Small(&["shape.rotate_angle", "tool.rotate"]),
+                ],
+            },
+            Group { title: "grp.align_distribute", items: &[Large("shape.align"), Large("shape.distribute")] },
+            Group {
+                title: "grp.operations",
+                items: &[
+                    Small(&["ops.union", "ops.combine", "ops.fragment"]),
+                    Small(&["ops.intersect", "ops.subtract", "ops.join"]),
+                    Small(&["ops.trim", "ops.offset"]),
+                ],
+            },
+            Group { title: "grp.connect_layout", items: &[Large("shape.connect"), Large("page.layout")] },
         ],
     },
     Tab {
@@ -256,7 +466,7 @@ pub const TABS: &[Tab] = &[
         groups: &[
             Group {
                 title: "grp.page_setup",
-                items: &[Large("page.size"), Small(&["page.orientation", "page.scale", "page.units"])],
+                items: &[Large("page.size"), Small(&["page.orientation", "page.rotate", "page.scale"]), Small(&["page.units"])],
             },
             Group { title: "grp.background", items: &[Large("page.background")] },
             Group { title: "grp.frame", items: &[Large("page.frame")] },
@@ -284,8 +494,13 @@ pub const TABS: &[Tab] = &[
             },
             Group {
                 title: "grp.window",
-                items: &[Large("window.stencils"), Small(&["window.size_position", "window.shape_data", "window.layers"])],
+                items: &[
+                    Large("window.stencils"),
+                    Small(&["window.size_position", "window.shape_data", "window.layers"]),
+                    Small(&["window.pan_zoom", "window.explorer"]),
+                ],
             },
+            Group { title: "grp.dock", items: &[Small(&["dock.left", "dock.right"]), Small(&["dock.top", "dock.bottom"])] },
             Group {
                 title: "grp.display",
                 items: &[Small(&["view.ribbon_full", "view.ribbon_simple", "view.classic_menu"]), Large("view.ribbon_collapse")],
@@ -295,7 +510,17 @@ pub const TABS: &[Tab] = &[
     Tab {
         title: "tab.tools",
         groups: &[
-            Group { title: "grp.snap", items: &[Large("tools.snap")] },
+            Group {
+                title: "grp.snap",
+                items: &[
+                    Large("tools.snap"),
+                    Small(&["snap.enabled", "glue.enabled", "snap.to_grid"]),
+                    Small(&["snap.to_intersections", "snap.to_extensions"]),
+                    Small(&["draw.ortho", "draw.polar"]),
+                ],
+            },
+            Group { title: "grp.ruler_grid", items: &[Large("tools.ruler_grid"), Small(&["view.grid", "view.rulers"])] },
+            Group { title: "grp.layers", items: &[Large("tools.layer_props")] },
             Group { title: "grp.language", items: &[Language] },
             Group { title: "grp.interface", items: &[Large("tools.open_cad")] },
             Group { title: "grp.options", items: &[Large("tools.options")] },
@@ -329,9 +554,11 @@ pub enum MenuEntry {
     Separator,
     /// The language submenu.
     Language,
+    /// A submenu with a title id.
+    Sub(&'static str, &'static [MenuEntry]),
 }
 
-use MenuEntry::{Cmd as M, Separator as S};
+use MenuEntry::{Cmd as M, Separator as S, Sub};
 
 /// The classic menu bar (Visio 2000 style): `(title id, entries)`.
 pub const MENUS: &[(&str, &[MenuEntry])] = &[
@@ -387,6 +614,11 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("view.whole_page"),
             M("view.page_width"),
             S,
+            M("window.size_position"),
+            M("window.pan_zoom"),
+            M("window.explorer"),
+            M("window.shape_data"),
+            S,
             M("view.ribbon_full"),
             M("view.ribbon_simple"),
             M("view.classic_menu"),
@@ -400,6 +632,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             S,
             M("insert.picture"),
             M("insert.cad"),
+            M("insert.crop"),
             S,
             M("insert.textbox"),
             M("insert.field"),
@@ -412,9 +645,16 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("format.text"),
             M("format.line"),
             M("format.fill"),
+            M("format.corners"),
             M("format.shadow"),
             S,
             M("format.style"),
+            M("format.style_define"),
+            S,
+            M("format.behavior"),
+            M("format.double_click"),
+            M("format.protection"),
+            M("format.special"),
             S,
             M("font.bold"),
             M("font.italic"),
@@ -424,24 +664,35 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("para.left"),
             M("para.center"),
             M("para.right"),
+            M("para.top"),
+            M("para.middle"),
+            M("para.bottom"),
         ],
     ),
     (
         "menu.tools",
         &[
-            M("tool.pointer"),
-            M("tool.connector"),
-            M("tool.text"),
-            M("tool.connection_point"),
-            S,
-            M("draw.rectangle"),
-            M("draw.ellipse"),
-            M("draw.line"),
-            M("draw.arc"),
-            M("draw.polyline"),
-            M("draw.freeform"),
+            Sub(
+                "grp.tools",
+                &[M("tool.pointer"), M("tool.text"), M("tool.text_block"), M("tool.connector"), M("tool.connection_point"), M("tool.stamp"), M("tool.rotate")],
+            ),
+            Sub(
+                "grp.draw",
+                &[M("draw.pencil"), M("draw.freeform"), M("draw.line"), M("draw.arc"), M("draw.rectangle"), M("draw.ellipse"), M("draw.polyline")],
+            ),
             S,
             M("tools.snap"),
+            M("snap.enabled"),
+            M("glue.enabled"),
+            M("snap.to_grid"),
+            M("snap.to_intersections"),
+            M("snap.to_extensions"),
+            M("draw.ortho"),
+            M("draw.polar"),
+            S,
+            M("tools.ruler_grid"),
+            M("tools.layer_props"),
+            S,
             MenuEntry::Language,
             M("tools.open_cad"),
             S,
@@ -454,16 +705,30 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("shape.group"),
             M("shape.ungroup"),
             S,
-            M("shape.front"),
-            M("shape.back"),
-            S,
+            Sub("grp.order", &[M("shape.front"), M("shape.back"), M("shape.forward"), M("shape.backward")]),
+            Sub(
+                "grp.rotate_flip",
+                &[
+                    M("shape.rotate_right"),
+                    M("shape.rotate_left"),
+                    M("shape.rotate_180"),
+                    S,
+                    M("shape.flip_h"),
+                    M("shape.flip_v"),
+                    S,
+                    M("shape.rotate_angle"),
+                ],
+            ),
             M("shape.align"),
             M("shape.distribute"),
             S,
-            M("shape.rotate"),
-            M("shape.flip"),
-            S,
             M("shape.connect"),
+            M("page.layout"),
+            S,
+            Sub(
+                "grp.operations",
+                &[M("ops.union"), M("ops.combine"), M("ops.fragment"), M("ops.intersect"), M("ops.subtract"), S, M("ops.join"), M("ops.trim"), M("ops.offset")],
+            ),
         ],
     ),
     (
@@ -472,11 +737,44 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
     ),
     (
         "menu.page",
-        &[M("page.size"), M("page.orientation"), M("page.scale"), M("page.units"), S, M("page.background"), M("page.frame"), M("page.layout")],
+        &[
+            M("page.size"),
+            M("page.orientation"),
+            M("page.rotate"),
+            M("page.scale"),
+            M("page.units"),
+            S,
+            M("page.background"),
+            M("page.frame"),
+            M("page.layout"),
+        ],
     ),
-    ("menu.window", &[M("window.stencils"), M("window.size_position"), M("window.shape_data"), M("window.layers")]),
+    (
+        "menu.window",
+        &[
+            M("window.stencils"),
+            Sub("grp.dock", &[M("dock.left"), M("dock.right"), M("dock.top"), M("dock.bottom")]),
+            S,
+            M("window.size_position"),
+            M("window.shape_data"),
+            M("window.layers"),
+            M("window.pan_zoom"),
+            M("window.explorer"),
+        ],
+    ),
     ("menu.help", &[M("help.commands"), S, M("help.about")]),
 ];
+
+/// Every command id in `entries`, including submenus.
+pub fn menu_ids(entries: &[MenuEntry], out: &mut Vec<&'static str>) {
+    for e in entries {
+        match e {
+            MenuEntry::Cmd(id) => out.push(*id),
+            MenuEntry::Sub(_, sub) => menu_ids(sub, out),
+            MenuEntry::Separator | MenuEntry::Language => {}
+        }
+    }
+}
 
 /// The toolbar under the classic menu bar; `None` is a separator.
 pub const CLASSIC_TOOLBAR: &[Option<&str>] = &[
@@ -515,6 +813,7 @@ pub fn used_ids() -> Vec<&'static str> {
                 match item {
                     Item::Large(id) => ids.push(*id),
                     Item::Small(list) | Item::Icons(list) => ids.extend_from_slice(list),
+                    Item::IconRows(rows) => rows.iter().for_each(|r| ids.extend_from_slice(r)),
                     Item::Combo(..) => {}
                     Item::Language => ids.push("tools.language"),
                 }
@@ -523,11 +822,12 @@ pub fn used_ids() -> Vec<&'static str> {
     }
     ids.extend(BACKSTAGE.iter().flatten().copied());
     for (_, entries) in MENUS {
-        for e in *entries {
-            if let MenuEntry::Cmd(id) = e {
-                ids.push(*id);
-            }
-        }
+        menu_ids(entries, &mut ids);
+    }
+    ids.extend_from_slice(STATUS_TOGGLES);
+    for t in STATUS_TOGGLES {
+        ids.extend_from_slice(toggle_options(t));
+        ids.push(toggle_settings(t));
     }
     ids.extend(CLASSIC_TOOLBAR.iter().flatten().copied());
     ids.extend_from_slice(QAT_DEFAULT);
@@ -564,6 +864,7 @@ mod tests {
                     match item {
                         Item::Large(id) => ribbon.push(*id),
                         Item::Small(l) | Item::Icons(l) => ribbon.extend_from_slice(l),
+                        Item::IconRows(rows) => rows.iter().for_each(|r| ribbon.extend_from_slice(r)),
                         Item::Language => ribbon.push("tools.language"),
                         Item::Combo(..) => {}
                     }
@@ -572,9 +873,44 @@ mod tests {
         }
         ribbon.extend(BACKSTAGE.iter().flatten().copied());
         // Reached by the Quick Access Toolbar and the help button instead.
-        let elsewhere = ["edit.undo", "edit.redo", "edit.delete", "edit.select_all", "format.text", "help.commands"];
+        let mut elsewhere = vec!["edit.undo", "edit.redo", "edit.delete", "edit.select_all", "help.commands"];
+        // Reached through the status bar switches' menus.
+        for t in STATUS_TOGGLES {
+            elsewhere.extend_from_slice(toggle_options(t));
+        }
         for c in COMMANDS {
             assert!(ribbon.contains(&c.id) || elsewhere.contains(&c.id), "{} has no place in the ribbon", c.id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::*;
+
+    #[test]
+    fn every_command_is_in_the_classic_menu() {
+        let mut ids = Vec::new();
+        for (_, entries) in MENUS {
+            menu_ids(entries, &mut ids);
+        }
+        // Reached through the status bar switches' menus and the Datei page in the classic menu too.
+        let mut elsewhere: Vec<&str> = vec!["tools.language", "view.ribbon_collapse"];
+        for t in STATUS_TOGGLES {
+            elsewhere.extend_from_slice(toggle_options(t));
+        }
+        let missing: Vec<&str> = COMMANDS.iter().map(|c| c.id).filter(|id| !ids.contains(id) && !elsewhere.contains(id)).collect();
+        assert!(missing.is_empty(), "not in the classic menu: {missing:?}");
+    }
+
+    #[test]
+    fn shortcuts_are_unique() {
+        let mut seen: Vec<&str> = Vec::new();
+        for c in COMMANDS {
+            if let Some(s) = shortcut(c.id) {
+                assert!(!seen.contains(&s), "{s} twice");
+                seen.push(s);
+            }
         }
     }
 }

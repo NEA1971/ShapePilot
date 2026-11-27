@@ -68,6 +68,36 @@ impl Mode {
     }
 }
 
+/// Where the stencil window is docked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Dock {
+    #[default]
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Dock {
+    fn code(self) -> &'static str {
+        match self {
+            Dock::Left => "left",
+            Dock::Right => "right",
+            Dock::Top => "top",
+            Dock::Bottom => "bottom",
+        }
+    }
+
+    fn from_code(code: &str) -> Dock {
+        match code {
+            "right" => Dock::Right,
+            "top" => Dock::Top,
+            "bottom" => Dock::Bottom,
+            _ => Dock::Left,
+        }
+    }
+}
+
 /// State of the ShapePilot interface.
 pub struct ShapeApp {
     /// Interface language.
@@ -80,6 +110,16 @@ pub struct ShapeApp {
     pub collapsed: bool,
     /// Quick Access Toolbar commands.
     pub qat: Vec<String>,
+    /// Switches that are on (Snap & Glue, grid, ortho, polar, stencil window).
+    pub toggles: std::collections::BTreeSet<String>,
+    /// Angle step of polar snap in degrees.
+    pub polar_step: u16,
+    /// Where the stencil window is docked.
+    pub dock: Dock,
+    /// The status bar switches that are shown.
+    pub status_toggles: Vec<String>,
+    /// The status bar shows position, size and angle.
+    pub show_measures: bool,
     version: String,
     /// Selected ribbon tab (index into [`commands::TABS`]).
     tab: usize,
@@ -102,6 +142,11 @@ impl ShapeApp {
             mode: Mode::default(),
             collapsed: false,
             qat: commands::QAT_DEFAULT.iter().map(|s| s.to_string()).collect(),
+            toggles: commands::TOGGLES_DEFAULT.iter().map(|s| s.to_string()).collect(),
+            polar_step: 15,
+            dock: Dock::default(),
+            status_toggles: commands::STATUS_TOGGLES.iter().map(|s| s.to_string()).collect(),
+            show_measures: true,
             version: version.into(),
             tab: 0,
             backstage: false,
@@ -124,7 +169,18 @@ impl ShapeApp {
 
     /// The settings to store (mode, collapsed ribbon, Quick Access Toolbar), as one line.
     pub fn settings(&self) -> String {
-        format!("mode={};collapsed={};qat={}", self.mode.code(), u8::from(self.collapsed), self.qat.join(","))
+        let toggles: Vec<&str> = self.toggles.iter().map(String::as_str).collect();
+        format!(
+            "mode={};collapsed={};qat={};toggles={};polar={};dock={};sb={};measures={}",
+            self.mode.code(),
+            u8::from(self.collapsed),
+            self.qat.join(","),
+            toggles.join(","),
+            self.polar_step,
+            self.dock.code(),
+            self.status_toggles.join(","),
+            u8::from(self.show_measures)
+        )
     }
 
     /// Apply stored [`Self::settings`]; unknown parts and commands are ignored.
@@ -137,6 +193,22 @@ impl ShapeApp {
                 "qat" => {
                     self.qat = v.split(',').map(str::trim).filter(|id| commands::find(id).is_some()).take(20).map(String::from).collect();
                 }
+                "toggles" => {
+                    self.toggles = v.split(',').map(str::trim).filter(|id| commands::is_toggle(id)).map(String::from).collect();
+                }
+                "polar" => {
+                    if let Ok(step) = v.trim().parse::<u16>()
+                        && [5, 15, 30, 45, 90].contains(&step)
+                    {
+                        self.polar_step = step;
+                    }
+                }
+                "dock" => self.dock = Dock::from_code(v.trim()),
+                "sb" => {
+                    self.status_toggles =
+                        v.split(',').map(str::trim).filter(|id| commands::STATUS_TOGGLES.iter().any(|s| s == id)).map(String::from).collect();
+                }
+                "measures" => self.show_measures = v.trim() != "0",
                 _ => {}
             }
         }
@@ -164,7 +236,9 @@ impl ShapeApp {
             self.backstage_page(ui, &mut clicked);
         } else {
             self.page_tabs(ui);
-            self.stencils(ui);
+            if self.toggles.contains("window.stencils") {
+                self.stencils(ui);
+            }
             self.drawing_page(ui);
         }
         self.about(ui.ctx());
@@ -177,6 +251,12 @@ impl ShapeApp {
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F1)) {
             self.run("view.ribbon_collapse");
         }
+        // Drafting switches with the CAD function keys.
+        for (key, id) in [(Key::F3, "snap.enabled"), (Key::F7, "view.grid"), (Key::F8, "draw.ortho"), (Key::F9, "snap.to_grid"), (Key::F10, "draw.polar")] {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
+                self.run(id);
+            }
+        }
         if self.backstage && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.backstage = false;
         }
@@ -185,6 +265,22 @@ impl ShapeApp {
     /// Carry out command `id`; one that is not available yet says so in the status bar.
     pub fn run(&mut self, id: &str) {
         self.status = None;
+        if commands::is_toggle(id) {
+            if !self.toggles.remove(id) {
+                self.toggles.insert(id.to_string());
+            }
+            return;
+        }
+        if let Some(step) = id.strip_prefix("polar.").and_then(|v| v.parse::<u16>().ok()) {
+            self.polar_step = step;
+            self.toggles.insert("draw.polar".to_string());
+            return;
+        }
+        if let Some(side) = id.strip_prefix("dock.") {
+            self.dock = Dock::from_code(side);
+            self.toggles.insert("window.stencils".to_string());
+            return;
+        }
         match id {
             "file.exit" => self.requests.quit = true,
             "help.about" => {
@@ -213,7 +309,16 @@ impl ShapeApp {
             "view.ribbon_simple" => self.mode == Mode::RibbonSimple,
             "view.classic_menu" => self.mode == Mode::ClassicMenu,
             "view.ribbon_collapse" => self.collapsed,
-            _ => false,
+            _ if commands::is_toggle(id) => self.toggles.contains(id),
+            _ => {
+                if let Some(step) = id.strip_prefix("polar.").and_then(|v| v.parse::<u16>().ok()) {
+                    step == self.polar_step
+                } else if let Some(side) = id.strip_prefix("dock.") {
+                    self.dock.code() == side
+                } else {
+                    false
+                }
+            }
         }
     }
 
@@ -398,6 +503,19 @@ impl ShapeApp {
                                 }
                             });
                         }
+                        Item::IconRows(rows) => {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                for row in *rows {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 1.0;
+                                        for id in *row {
+                                            self.button(ui, *id, Look::Icon, clicked);
+                                        }
+                                    });
+                                }
+                            });
+                        }
                         Item::Combo(id, value, width) => self.combo(ui, id, value, *width),
                         Item::Language => {
                             let r = self.button(ui, "tools.language", Look::Large, clicked);
@@ -423,6 +541,13 @@ impl ShapeApp {
                     Item::Small(list) | Item::Icons(list) => {
                         for id in *list {
                             self.button(ui, *id, if matches!(item, Item::Icons(_)) { Look::Icon } else { Look::Small }, clicked);
+                        }
+                    }
+                    Item::IconRows(rows) => {
+                        for row in *rows {
+                            for id in *row {
+                                self.button(ui, *id, Look::Icon, clicked);
+                            }
                         }
                     }
                     Item::Combo(id, value, width) => self.combo(ui, id, value, width * 0.8),
@@ -462,36 +587,41 @@ impl ShapeApp {
         egui::Panel::top("sp_menubar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 for (title, entries) in commands::MENUS {
-                    ui.menu_button(self.t(title), |ui| {
-                        for e in *entries {
-                            match e {
-                                MenuEntry::Separator => {
-                                    ui.separator();
-                                }
-                                MenuEntry::Cmd(id) => {
-                                    let r = cmd_button(ui, self.lang, id, Look::Menu, commands::is_active(id), self.checked(id));
-                                    if r.clicked() {
-                                        *clicked = Some((*id).to_string());
-                                        ui.close();
-                                    }
-                                }
-                                MenuEntry::Language => {
-                                    ui.menu_button(self.t("tools.language"), |ui| {
-                                        let (de, en) = (self.t("lang.de"), self.t("lang.en"));
-                                        if ui.radio_value(&mut self.lang, Lang::De, de).clicked() {
-                                            ui.close();
-                                        }
-                                        if ui.radio_value(&mut self.lang, Lang::En, en).clicked() {
-                                            ui.close();
-                                        }
-                                    });
-                                }
-                            }
-                        }
-                    });
+                    ui.menu_button(self.t(title), |ui| self.menu_entries(ui, entries, clicked));
                 }
             });
         });
+    }
+
+    fn menu_entries(&mut self, ui: &mut egui::Ui, entries: &[MenuEntry], clicked: &mut Option<String>) {
+        for e in entries {
+            match e {
+                MenuEntry::Separator => {
+                    ui.separator();
+                }
+                MenuEntry::Cmd(id) => {
+                    let r = cmd_button(ui, self.lang, id, Look::Menu, commands::is_active(id), self.checked(id));
+                    if r.clicked() {
+                        *clicked = Some((*id).to_string());
+                        ui.close();
+                    }
+                }
+                MenuEntry::Sub(title, sub) => {
+                    ui.menu_button(self.t(title), |ui| self.menu_entries(ui, sub, clicked));
+                }
+                MenuEntry::Language => {
+                    ui.menu_button(self.t("tools.language"), |ui| {
+                        let (de, en) = (self.t("lang.de"), self.t("lang.en"));
+                        if ui.radio_value(&mut self.lang, Lang::De, de).clicked() {
+                            ui.close();
+                        }
+                        if ui.radio_value(&mut self.lang, Lang::En, en).clicked() {
+                            ui.close();
+                        }
+                    });
+                }
+            }
+        }
     }
 
     fn classic_toolbar(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
@@ -543,7 +673,8 @@ impl ShapeApp {
     }
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::bottom("sp_status").exact_size(24.0).show(ui, |ui| {
+        let mut clicked: Option<String> = None;
+        egui::Panel::bottom("sp_status").exact_size(26.0).show(ui, |ui| {
             ui.horizontal_centered(|ui| {
                 let msg = self.status.clone().unwrap_or_else(|| self.t("status.ready"));
                 ui.label(msg);
@@ -551,11 +682,98 @@ impl ShapeApp {
                 ui.label(self.t("status.page"));
                 ui.separator();
                 ui.label(self.t("status.paper"));
-                if let Some((x, y)) = self.cursor_mm {
+                if self.show_measures {
                     ui.separator();
-                    ui.label(format!("X: {} mm   Y: {} mm", mm_text(x, self.lang), mm_text(y, self.lang)));
+                    let (x, y) = match self.cursor_mm {
+                        Some((x, y)) => (mm_text(x, self.lang), mm_text(y, self.lang)),
+                        None => ("–".to_string(), "–".to_string()),
+                    };
+                    ui.label(format!("X: {x} mm   Y: {y} mm"));
+                    // Values of a selected shape follow with drawing (version 0.4).
+                    let none = "–";
+                    let w = |id: &str| tr(self.lang, id).to_string();
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} {none}  {} {none}  {} {none}  ·  {} {none}  {} {none}  Dx {none}  Dy {none}  ·  {} {none}  {} {none}  {} {none}  {} {none}",
+                            w("sb.width"),
+                            w("sb.height"),
+                            w("sb.angle"),
+                            w("sb.begin"),
+                            w("sb.end"),
+                            w("sb.top"),
+                            w("sb.bottom"),
+                            w("sb.left"),
+                            w("sb.right")
+                        ))
+                        .weak(),
+                    );
                 }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    self.status_customize(ui);
+                    let shown: Vec<String> = self.status_toggles.iter().rev().cloned().collect();
+                    for id in &shown {
+                        let Some(cmd) = commands::find(id) else { continue };
+                        self.status_toggle(ui, cmd.id, &mut clicked);
+                    }
+                });
             });
+        });
+        if let Some(id) = clicked {
+            self.run(&id);
+        }
+    }
+
+    /// One status bar switch: click toggles, right-click offers its options and settings.
+    fn status_toggle(&mut self, ui: &mut egui::Ui, id: &'static str, clicked: &mut Option<String>) {
+        let on = self.checked(id);
+        let resp = cmd_button(ui, self.lang, id, Look::Icon, true, on);
+        if resp.clicked() {
+            *clicked = Some(id.to_string());
+        }
+        let lang = self.lang;
+        resp.context_menu(|ui| {
+            ui.label(egui::RichText::new(tr(lang, id)).strong());
+            ui.separator();
+            for opt in commands::toggle_options(id) {
+                let r = cmd_button(ui, lang, opt, Look::Menu, true, self.checked(opt));
+                if r.clicked() {
+                    self.run(opt);
+                }
+            }
+            if !commands::toggle_options(id).is_empty() {
+                ui.separator();
+            }
+            let settings = commands::toggle_settings(id);
+            if cmd_button(ui, lang, settings, Look::Menu, commands::is_active(settings), false).clicked() {
+                *clicked = Some(settings.to_string());
+                ui.close();
+            }
+            ui.add_space(2.0);
+            ui.label(egui::RichText::new(tr(lang, "toggle.dev_hint")).small().weak());
+        });
+    }
+
+    /// The ▾ at the right end of the status bar: which switches and values it shows.
+    fn status_customize(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        let r = ui.add(egui::Button::new("▾").small().frame(false)).on_hover_text(tr(lang, "sb.customize"));
+        egui::Popup::menu(&r).show(|ui| {
+            ui.label(egui::RichText::new(tr(lang, "sb.customize")).strong());
+            ui.checkbox(&mut self.show_measures, tr(lang, "sb.measures"));
+            ui.separator();
+            for id in commands::STATUS_TOGGLES {
+                let mut on = self.status_toggles.iter().any(|t| t == id);
+                if ui.checkbox(&mut on, tr(lang, id)).changed() {
+                    if on {
+                        // Keep the order of STATUS_TOGGLES.
+                        self.status_toggles.push((*id).to_string());
+                        self.status_toggles.sort_by_key(|t| commands::STATUS_TOGGLES.iter().position(|s| s == t).unwrap_or(usize::MAX));
+                    } else {
+                        self.status_toggles.retain(|t| t != id);
+                    }
+                }
+            }
         });
     }
 
@@ -568,12 +786,21 @@ impl ShapeApp {
     }
 
     fn stencils(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::left("sp_stencils").resizable(true).default_size(200.0).min_size(120.0).show(ui, |ui| {
+        let title = self.t("stencils.title");
+        let empty = self.t("stencils.empty");
+        let body = |ui: &mut egui::Ui| {
             ui.add_space(4.0);
-            ui.strong(self.t("stencils.title"));
+            ui.strong(title);
             ui.separator();
-            ui.label(egui::RichText::new(self.t("stencils.empty")).small().weak());
-        });
+            ui.label(egui::RichText::new(empty).small().weak());
+        };
+        let panel = match self.dock {
+            Dock::Left => egui::Panel::left("sp_stencils_left").default_size(200.0).min_size(120.0),
+            Dock::Right => egui::Panel::right("sp_stencils_right").default_size(200.0).min_size(120.0),
+            Dock::Top => egui::Panel::top("sp_stencils_top").default_size(110.0).min_size(60.0),
+            Dock::Bottom => egui::Panel::bottom("sp_stencils_bottom").default_size(110.0).min_size(60.0),
+        };
+        panel.resizable(true).show(ui, body);
     }
 
     fn drawing_page(&mut self, ui: &mut egui::Ui) {
@@ -588,6 +815,9 @@ impl ShapeApp {
             let shadow = layout.page.translate(vec2(4.0, 4.0));
             painter.rect_filled(shadow, 0.0, Color32::from_black_alpha(60));
             painter.rect_filled(layout.page, 0.0, Color32::WHITE);
+            if self.toggles.contains("view.grid") {
+                paint_grid(&painter, &layout);
+            }
             painter.rect_stroke(layout.page, 0.0, Stroke::new(1.0, Color32::from_gray(110)), StrokeKind::Outside);
             painter.text(layout.page.left_top() + vec2(8.0, 6.0), Align2::LEFT_TOP, self.t("page.1"), FontId::proportional(11.0), Color32::from_gray(170));
             self.cursor_mm = response.hover_pos().and_then(|p| layout.to_mm(p));
@@ -617,6 +847,26 @@ impl ShapeApp {
             }
         });
         self.show_about = open && !close;
+    }
+}
+
+/// The grid on the page: a line every 10 mm, darker every 50 mm, from the origin at the bottom left.
+fn paint_grid(painter: &egui::Painter, layout: &PageLayout) {
+    let step = 10.0 * layout.scale;
+    if !(step.is_finite() && step >= 4.0) {
+        return;
+    }
+    let (minor, major) = (Stroke::new(1.0, Color32::from_gray(232)), Stroke::new(1.0, Color32::from_gray(212)));
+    let page = layout.page;
+    let cols = (PAGE_MM.0 / 10.0) as usize;
+    let rows = (PAGE_MM.1 / 10.0) as usize;
+    for i in 1..cols {
+        let x = page.left() + i as f32 * step;
+        painter.line_segment([Pos2::new(x, page.top()), Pos2::new(x, page.bottom())], if i % 5 == 0 { major } else { minor });
+    }
+    for j in 1..rows {
+        let y = page.bottom() - j as f32 * step;
+        painter.line_segment([Pos2::new(page.left(), y), Pos2::new(page.right(), y)], if j % 5 == 0 { major } else { minor });
     }
 }
 
@@ -732,6 +982,28 @@ mod tests {
         assert!(search(Lang::En, "Speichern", 5).contains(&"file.save"));
         assert!(search(Lang::De, "   ", 5).is_empty());
         assert!(search(Lang::De, "e", 3).len() <= 3);
+    }
+
+    #[test]
+    fn switches_toggle_and_persist() {
+        let mut a = ShapeApp::new("x", Lang::De);
+        assert!(a.checked("snap.enabled") && a.checked("view.grid") && !a.checked("draw.ortho"));
+        a.run("draw.ortho");
+        a.run("snap.enabled");
+        a.run("polar.45");
+        a.run("dock.right");
+        assert!(a.checked("draw.ortho") && !a.checked("snap.enabled") && a.checked("polar.45") && a.checked("draw.polar"));
+        assert!(a.checked("dock.right") && !a.checked("dock.left"));
+        a.status_toggles.retain(|t| t != "draw.polar");
+        a.show_measures = false;
+        let mut b = ShapeApp::new("x", Lang::De);
+        b.apply_settings(&a.settings());
+        assert_eq!(b.toggles, a.toggles);
+        assert_eq!((b.polar_step, b.dock, b.show_measures), (45, Dock::Right, false));
+        assert_eq!(b.status_toggles, a.status_toggles);
+        b.apply_settings("toggles=snap.enabled,file.save,junk;polar=7;dock=x");
+        assert_eq!(b.toggles.len(), 1);
+        assert_eq!((b.polar_step, b.dock), (45, Dock::Left));
     }
 
     #[test]
