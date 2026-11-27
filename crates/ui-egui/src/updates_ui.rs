@@ -10,6 +10,10 @@ use crate::CadApp;
 /// The version this build reports to the update check.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// ShapePilot: the update check and self-update are switched off. The code stays so the check can
+/// later point at ShapePilot's own releases; until then nothing here contacts the network.
+pub const UPDATES_ENABLED: bool = false;
+
 /// What the update check and prompt are doing between frames.
 pub struct Runtime {
     updater: Updater,
@@ -36,12 +40,18 @@ impl CadApp {
 
 /// Help ▸ Check for Updates…: check now, and show the result when there is nothing newer.
 pub fn check_now(app: &mut CadApp) {
+    if !UPDATES_ENABLED {
+        return;
+    }
     app.updates_rt.check_requested = true;
     app.updates_rt.result_echoed = false;
 }
 
 /// Start the checks and collect the answers.
 pub fn tick(app: &mut CadApp, ctx: &egui::Context) {
+    if !UPDATES_ENABLED {
+        return;
+    }
     let rt = &mut app.updates_rt;
     if std::mem::take(&mut rt.check_requested) {
         rt.updater.check_now(ctx);
@@ -50,7 +60,7 @@ pub fn tick(app: &mut CadApp, ctx: &egui::Context) {
     }
     rt.updater.tick(ctx);
     let outcome = match rt.updater.status() {
-        Status::UpToDate => Some(crate::tl!("CADCraft is up to date.")),
+        Status::UpToDate => Some(crate::tl!("ShapePilot is up to date.")),
         Status::Failed(_) => Some(crate::tl!("Could not check for updates.")),
         Status::Idle | Status::Checking | Status::Installing | Status::Ready | Status::Managed | Status::Updated(_) | Status::InstallFailed(_) => {
             None
@@ -72,6 +82,9 @@ fn result_window_shows(status: &Status, prompt_open: bool) -> bool {
 
 /// Draw the prompt while there is one and act on its answer.
 pub fn show(app: &mut CadApp, ctx: &egui::Context) {
+    if !UPDATES_ENABLED {
+        return;
+    }
     // The close for a ready update waits until no drawing holds unsaved changes.
     let clean = !app.session.docs.iter().any(|d| d.is_dirty());
     let rt = &mut app.updates_rt;

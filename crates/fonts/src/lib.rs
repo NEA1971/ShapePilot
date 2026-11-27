@@ -34,7 +34,16 @@ mod craft_fonts;
 pub use craft_fonts::{CRAFT_FONTS, CraftFont};
 
 /// Name of the built-in font.
-pub const BUILTIN_FONT: &str = "CADCraft Stroke";
+pub const BUILTIN_FONT: &str = "ShapePilot Stroke";
+
+/// The built-in font's name in drawings written by CADCraft, the project ShapePilot is based on.
+pub const LEGACY_BUILTIN_FONT: &str = "CADCraft Stroke";
+
+/// Whether `name` names the built-in font (its current or its legacy name), ignoring case.
+pub fn is_builtin_font(name: &str) -> bool {
+    let n = name.trim();
+    n.eq_ignore_ascii_case(BUILTIN_FONT) || n.eq_ignore_ascii_case(LEGACY_BUILTIN_FONT)
+}
 
 /// One laid-out run of text: strokes in local coordinates (baseline at y = 0, x from 0).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -334,7 +343,7 @@ impl TextFont {
             return TextFont::Outline(f);
         }
         let n = font.trim();
-        let builtin = n.is_empty() || n.eq_ignore_ascii_case(BUILTIN_FONT);
+        let builtin = n.is_empty() || is_builtin_font(n);
         let alt = ttf::font_alt();
         let (alt_main, alt_big) = alt.split_once(',').map_or((alt.as_str(), ""), |(a, b)| (a.trim(), b.trim()));
         let main = if builtin { None } else { shx::find(n).or_else(|| shx::find(alt_main)) };

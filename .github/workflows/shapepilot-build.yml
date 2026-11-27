@@ -30,24 +30,24 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: cargo build --release --locked -p cadcraft
+        run: cargo build --release --locked -p cadcraft --bin shapepilot
       - name: AppImage
         run: |
           VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           APPDIR=AppDir
           mkdir -p $APPDIR/usr/bin $APPDIR/usr/share/applications $APPDIR/usr/share/icons/hicolor/256x256/apps
-          cp target/release/cadcraft $APPDIR/usr/bin/
-          cp packaging/linux/ai.storyteller.cadcraft.desktop $APPDIR/
-          cp packaging/linux/ai.storyteller.cadcraft.desktop $APPDIR/usr/share/applications/
-          ICON=$(ls assets/app-icon/hicolor/256x256/apps/*.png | head -1)
-          ICONNAME=$(grep -m1 '^Icon=' $APPDIR/ai.storyteller.cadcraft.desktop | cut -d= -f2)
+          cp target/release/shapepilot $APPDIR/usr/bin/
+          cp packaging/linux/io.github.nea1971.ShapePilot.desktop $APPDIR/
+          cp packaging/linux/io.github.nea1971.ShapePilot.desktop $APPDIR/usr/share/applications/
+          ICON=assets/app-icon/hicolor/256x256/apps/io.github.nea1971.ShapePilot.png
+          ICONNAME=io.github.nea1971.ShapePilot
           cp "$ICON" "$APPDIR/$ICONNAME.png"
           cp "$ICON" "$APPDIR/usr/share/icons/hicolor/256x256/apps/$ICONNAME.png"
-          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/bin/cadcraft" "$@"\n' > $APPDIR/AppRun
+          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/bin/shapepilot" "$@"\n' > $APPDIR/AppRun
           chmod +x $APPDIR/AppRun
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool-x86_64.AppImage
-          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run $APPDIR ShapePilot-$VER-dev-linux-x86_64.AppImage
+          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run $APPDIR ShapePilot-$VER-linux-x86_64.AppImage
       - uses: actions/upload-artifact@v4
         with:
           name: ShapePilot-linux-x86_64
@@ -62,15 +62,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: cargo build --release --locked -p cadcraft
+        run: cargo build --release --locked -p cadcraft --bin shapepilot
       - name: Portable-ZIP
         shell: pwsh
         run: |
           $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item target/release/cadcraft.exe out/
+          Copy-Item target/release/shapepilot.exe out/
           Copy-Item LICENSE-MIT, LICENSE-APACHE, NOTICE out/
-          Compress-Archive -Path out/* -DestinationPath "ShapePilot-$ver-dev-windows-x64-portable.zip"
+          Compress-Archive -Path out/* -DestinationPath "ShapePilot-$ver-windows-x64-portable.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: ShapePilot-windows-x64

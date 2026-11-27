@@ -82,7 +82,7 @@ pub(crate) fn key(name: &str) -> Option<String> {
     let ext = Path::new(&lower).extension().map(|e| e.to_string_lossy().to_string());
     match ext.as_deref() {
         // `txt` (no extension) is a classic style font name; other extensions are other kinds.
-        None => (lower != crate::BUILTIN_FONT.to_ascii_lowercase() && !lower.contains(' ')).then(|| format!("{lower}.shx")),
+        None => (!crate::is_builtin_font(&lower) && !lower.contains(' ')).then(|| format!("{lower}.shx")),
         Some(_) => None,
     }
 }

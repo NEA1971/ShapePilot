@@ -2,22 +2,22 @@
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../../assets/app-icon/cadcraft.ico");
+    println!("cargo:rerun-if-changed=../../assets/app-icon/shapepilot.ico");
     println!("cargo:rerun-if-env-changed=CADCRAFT_REQUIRE_WINRES");
     println!("cargo:rerun-if-env-changed=CADCRAFT_BUILD_SHA");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     let mut res = winresource::WindowsResource::new();
-    if std::path::Path::new("../../assets/app-icon/cadcraft.ico").exists() {
-        res.set_icon("../../assets/app-icon/cadcraft.ico");
+    if std::path::Path::new("../../assets/app-icon/shapepilot.ico").exists() {
+        res.set_icon("../../assets/app-icon/shapepilot.ico");
     }
-    res.set("ProductName", "CADCraft")
-        .set("FileDescription", "CADCraft computer-aided design")
-        .set("CompanyName", "Learning Machines LLC")
-        .set("LegalCopyright", "Copyright (c) 2026 ArtCraft Team and the CADCraft contributors. MIT OR Apache-2.0.")
-        .set("OriginalFilename", "cadcraft.exe")
-        .set("InternalName", "cadcraft");
+    res.set("ProductName", "ShapePilot")
+        .set("FileDescription", "ShapePilot - shapes with CAD precision")
+        .set("CompanyName", "NEA1971")
+        .set("LegalCopyright", "ShapePilot (c) 2026 NEA1971. Based on CADCraft, (c) 2026 ArtCraft Team and the CADCraft contributors. MIT OR Apache-2.0.")
+        .set("OriginalFilename", "shapepilot.exe")
+        .set("InternalName", "shapepilot");
     if let Err(e) = res.compile() {
         if std::env::var_os("CADCRAFT_REQUIRE_WINRES").is_some() {
             eprintln!("embedding Windows resources failed: {e}");

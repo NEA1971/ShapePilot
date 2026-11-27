@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=ShapePilot
+GenericName=Technical Drawing
+GenericName[de]=Technisches Zeichnen
+Comment=Draw with shapes and CAD precision; open DXF and DWG files
+Comment[de]=Zeichnen mit Shapes und CAD-Präzision; DXF- und DWG-Dateien öffnen
+Exec=shapepilot %F
+TryExec=shapepilot
+Icon=io.github.nea1971.ShapePilot
+Terminal=false
+StartupNotify=true
+StartupWMClass=io.github.nea1971.ShapePilot
+Categories=Graphics;Engineering;VectorGraphics;
+MimeType=image/vnd.dxf;image/vnd.dwg;application/x-dxf;application/acad;
+Keywords=cad;drafting;diagram;shapes;dxf;dwg;drawing;engineering;
