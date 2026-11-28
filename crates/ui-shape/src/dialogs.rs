@@ -3,7 +3,7 @@
 use egui::{Color32, DragValue, RichText, Ui};
 
 use crate::canvas::Wheel;
-use crate::page::{self, CLine, Density, GridStyle, PageSettings, PaperFormat, Unit};
+use crate::page::{self, CLine, Density, GridStyle, GuideCross, PageSettings, PaperFormat, Unit};
 use crate::{Lang, ShapeApp, tr};
 
 /// The open dialog.
@@ -14,6 +14,42 @@ pub enum Dialog {
     Options(Wheel),
     /// A construction line (index, edited copy).
     CLine(usize, CLine),
+    /// A guide cross (index, edited copy).
+    Cross(usize, GuideCross),
+}
+
+/// What the guide cross dialog asked for besides OK/Apply.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct CrossAct {
+    split: bool,
+    delete: bool,
+}
+
+fn cross_ui(ui: &mut Ui, lang: Lang, page: &PageSettings, c: &mut GuideCross) -> CrossAct {
+    let t = |id: &str| tr(lang, id).to_string();
+    let unit = page.unit;
+    let mut act = CrossAct::default();
+    ui.horizontal(|ui| {
+        let mut x = page.show_coord(c.x, false);
+        let mut y = page.show_coord(c.y, true);
+        ui.label("X");
+        if ui.add(DragValue::new(&mut x).speed(0.1).max_decimals(4).suffix(format!(" {}", unit.symbol()))).changed() && x.is_finite() {
+            c.x = page.from_shown(x, false);
+        }
+        ui.label("Y");
+        if ui.add(DragValue::new(&mut y).speed(0.1).max_decimals(4).suffix(format!(" {}", unit.symbol()))).changed() && y.is_finite() {
+            c.y = page.from_shown(y, true);
+        }
+    });
+    ui.horizontal(|ui| {
+        if ui.button(t("cross.split")).clicked() {
+            act.split = true;
+        }
+        if ui.button(t("cross.delete")).clicked() {
+            act.delete = true;
+        }
+    });
+    act
 }
 
 /// What the buttons at the bottom of a dialog asked for.
@@ -309,6 +345,13 @@ impl ShapeApp {
         }
     }
 
+    /// Open the position of guide cross `i`.
+    pub(crate) fn open_cross_dialog(&mut self, i: usize) {
+        if let Some(c) = self.page.crosses.get(i) {
+            self.dialog = Some(Dialog::Cross(i, *c));
+        }
+    }
+
     /// Take over page settings from a dialog (guides and construction lines stay as they are now:
     /// they may have changed while the dialog was open).
     fn apply_page(&mut self, mut p: PageSettings) {
@@ -328,7 +371,9 @@ impl ShapeApp {
             Dialog::RulerGrid(_) => ("tools.ruler_grid", "sp_dlg_ruler"),
             Dialog::Options(_) => ("tools.options", "sp_dlg_options"),
             Dialog::CLine(..) => ("cl.properties", "sp_dlg_cline"),
+            Dialog::Cross(..) => ("cross.title", "sp_dlg_cross"),
         };
+        let mut cross_act = CrossAct::default();
         let (guides, clines) = (self.page.guides.len(), self.page.clines.len());
         let mut clear = (false, false);
         let mut delete = false;
@@ -353,6 +398,10 @@ impl ShapeApp {
                     delete = cline_ui(ui, lang, &page, l);
                     b = buttons(ui, lang, false);
                 }
+                Dialog::Cross(_, c) => {
+                    cross_act = cross_ui(ui, lang, &page, c);
+                    b = buttons(ui, lang, false);
+                }
                 Dialog::Options(w) => {
                     ui.strong(tr(lang, "dlg.wheel"));
                     ui.radio_value(w, Wheel::Cad, tr(lang, "dlg.wheel_cad"));
@@ -372,7 +421,7 @@ impl ShapeApp {
         if b.reset {
             match &mut dialog {
                 Dialog::PageSetup(p) | Dialog::RulerGrid(p) => *p = self.default_page.clone(),
-                Dialog::Options(_) | Dialog::CLine(..) => {}
+                Dialog::Options(_) | Dialog::CLine(..) | Dialog::Cross(..) => {}
             }
         }
         if b.apply || b.default {
@@ -384,11 +433,30 @@ impl ShapeApp {
                         *x = CLine::new(l.point, l.angle);
                     }
                 }
+                Dialog::Cross(i, c) => {
+                    if let Some(x) = self.page.crosses.get_mut(*i) {
+                        *x = *c;
+                    }
+                }
+            }
+        }
+        if let Dialog::Cross(i, c) = &dialog {
+            let (i, c) = (*i, *c);
+            if cross_act.split {
+                if let Some(x) = self.page.crosses.get_mut(i) {
+                    *x = c;
+                }
+                self.split_cross(i);
+                return;
+            }
+            if cross_act.delete {
+                self.delete_sel(crate::canvas::Sel::Cross(i));
+                return;
             }
         }
         if delete {
             if let Dialog::CLine(i, _) = dialog {
-                self.delete_cline(i);
+                self.delete_sel(crate::canvas::Sel::CLine(i));
             }
             return;
         }

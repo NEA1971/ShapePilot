@@ -147,6 +147,8 @@ pub const COMMANDS: &[Cmd] = &[
     c("view.zoom_100", "scan"),
     c("window.stencils", "shapes"),
     c("window.size_position", "move"),
+    c("window.format", "paint-bucket"),
+    c("window.lines", "list"),
     c("window.shape_data", "table-2"),
     c("window.layers", "layers"),
     c("window.pan_zoom", "scan-search"),
@@ -209,7 +211,7 @@ pub const COMMANDS: &[Cmd] = &[
 
 /// Switches that are kept as on/off state (Snap & Glue, grid, ortho, polar, stencil window).
 pub fn is_toggle(id: &str) -> bool {
-    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "view.rulers" | "view.guides" | "view.clines" | "draw.ortho" | "draw.polar" | "window.stencils")
+    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "view.rulers" | "view.guides" | "view.clines" | "draw.ortho" | "draw.polar")
 }
 
 /// The commands that work in this version; the others are shown greyed out.
@@ -218,6 +220,7 @@ pub fn is_active(id: &str) -> bool {
         || id.starts_with("polar.")
         || id.starts_with("dock.")
         || id.starts_with("cline.")
+        || id.starts_with("window.")
         || matches!(
             id,
             "file.exit"
@@ -262,7 +265,6 @@ pub const TOGGLES_DEFAULT: &[&str] = &[
     "view.rulers",
     "view.guides",
     "view.clines",
-    "window.stencils",
     "snap.to_ruler",
     "snap.to_grid",
     "snap.to_guides",
@@ -541,8 +543,9 @@ pub const TABS: &[Tab] = &[
                 title: "grp.window",
                 items: &[
                     Large("window.stencils"),
-                    Small(&["window.size_position", "window.shape_data", "window.layers"]),
-                    Small(&["window.pan_zoom", "window.explorer"]),
+                    Small(&["window.size_position", "window.format", "window.shape_data"]),
+                    Small(&["window.layers", "window.pan_zoom", "window.explorer"]),
+                    Small(&["window.lines"]),
                 ],
             },
             Group { title: "grp.dock", items: &[Small(&["dock.left", "dock.right"]), Small(&["dock.top", "dock.bottom"])] },
@@ -806,10 +809,12 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             Sub("grp.dock", &[M("dock.left"), M("dock.right"), M("dock.top"), M("dock.bottom")]),
             S,
             M("window.size_position"),
+            M("window.format"),
             M("window.shape_data"),
             M("window.layers"),
             M("window.pan_zoom"),
             M("window.explorer"),
+            M("window.lines"),
         ],
     ),
     ("menu.help", &[M("help.commands"), S, M("help.about")]),

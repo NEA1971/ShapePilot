@@ -32,6 +32,25 @@ pub enum Fit {
     PageWidth,
 }
 
+/// Which part of a guide cross is grabbed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CrossPart {
+    /// The crossing point: both arms move.
+    Center,
+    /// The vertical arm: only x moves.
+    Vertical,
+    /// The horizontal arm: only y moves.
+    Horizontal,
+}
+
+/// A selected guide, guide cross or construction line (index into its list).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sel {
+    Guide(usize),
+    Cross(usize),
+    CLine(usize),
+}
+
 /// What is being dragged.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Drag {
@@ -43,6 +62,8 @@ pub enum Drag {
     Zero,
     /// A construction line, to pass through `point` (page mm).
     CLine { index: usize, point: (f32, f32) },
+    /// A guide cross: new from the ruler corner (`index` None) or an existing one.
+    Cross { index: Option<usize>, part: CrossPart, x: f32, y: f32 },
 }
 
 /// State of the drawing area.
@@ -64,10 +85,12 @@ pub struct Canvas {
     menu_guide: Option<usize>,
     /// Construction line under the pointer when the context menu opened.
     menu_cline: Option<usize>,
+    /// Guide cross under the pointer when the context menu opened.
+    menu_cross: Option<usize>,
     /// The construction line tool at work.
     pub tool: Option<ClDraft>,
-    /// Selected construction line (Delete removes it).
-    pub selected: Option<usize>,
+    /// Selected guide, guide cross or construction line (Delete removes it).
+    pub selected: Option<Sel>,
     /// Line under the pointer while a tool picks lines.
     pub hover_line: Option<page::CLine>,
     /// Last angle used with "point and angle".
@@ -87,6 +110,7 @@ impl Default for Canvas {
             fitted_size: (0.0, 0.0),
             menu_guide: None,
             menu_cline: None,
+            menu_cross: None,
             tool: None,
             selected: None,
             hover_line: None,
@@ -193,12 +217,20 @@ impl ShapeApp {
             self.canvas.snapped = flags;
         }
 
-        // Guides and construction lines: hover, select, drag with the left button.
+        // Guide crosses, guides and construction lines: hover, select, drag with the left button.
         let tool = self.canvas.tool.is_some();
-        let hovered_guide = if tool { None } else { pointer.and_then(|p| self.guide_at(center, p)) };
-        let hovered_cline = if tool || hovered_guide.is_some() { None } else { pointer.and_then(|p| self.cline_at(center, p)) };
-        if (hovered_guide.is_some() || hovered_cline.is_some()) && self.canvas.drag == Drag::None {
-            ui.ctx().set_cursor_icon(CursorIcon::Move);
+        let hovered_cross = if tool { None } else { pointer.and_then(|p| self.cross_at(center, p)) };
+        let hovered_guide = if tool || hovered_cross.is_some() { None } else { pointer.and_then(|p| self.guide_at(center, p)) };
+        let hovered_cline =
+            if tool || hovered_cross.is_some() || hovered_guide.is_some() { None } else { pointer.and_then(|p| self.cline_at(center, p)) };
+        if self.canvas.drag == Drag::None {
+            match hovered_cross {
+                Some((_, CrossPart::Vertical)) => ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal),
+                Some((_, CrossPart::Horizontal)) => ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical),
+                Some((_, CrossPart::Center)) => ui.ctx().set_cursor_icon(CursorIcon::Move),
+                None if hovered_guide.is_some() || hovered_cline.is_some() => ui.ctx().set_cursor_icon(CursorIcon::Move),
+                None => {}
+            }
         }
         if tool {
             let wants_line = self.canvas.tool.as_ref().is_some_and(ClDraft::wants_line);
@@ -221,24 +253,32 @@ impl ShapeApp {
         } else {
             self.canvas.hover_line = None;
             if resp.drag_started_by(PointerButton::Primary) {
-                if let Some(i) = hovered_guide
+                if let Some((i, part)) = hovered_cross
+                    && let Some(c) = self.page.crosses.get(i)
+                {
+                    self.canvas.drag = Drag::Cross { index: Some(i), part, x: c.x, y: c.y };
+                    self.canvas.selected = Some(Sel::Cross(i));
+                } else if let Some(i) = hovered_guide
                     && let Some(g) = self.page.guides.get(i)
                 {
                     self.canvas.drag = Drag::Guide { vertical: g.vertical, index: Some(i), pos: g.pos };
+                    self.canvas.selected = Some(Sel::Guide(i));
                 } else if let Some(i) = hovered_cline
                     && let Some(c) = self.canvas.cursor
                 {
                     self.canvas.drag = Drag::CLine { index: i, point: c };
-                    self.canvas.selected = Some(i);
+                    self.canvas.selected = Some(Sel::CLine(i));
                 }
             }
             if resp.clicked() {
-                self.canvas.selected = hovered_cline;
+                self.canvas.selected = hovered_cross.map(|(i, _)| Sel::Cross(i)).or(hovered_guide.map(Sel::Guide)).or(hovered_cline.map(Sel::CLine));
             }
-            if resp.double_clicked()
-                && let Some(i) = hovered_cline
-            {
-                self.open_cline_dialog(i);
+            if resp.double_clicked() {
+                if let Some((i, _)) = hovered_cross {
+                    self.open_cross_dialog(i);
+                } else if let Some(i) = hovered_cline {
+                    self.open_cline_dialog(i);
+                }
             }
         }
         if let Drag::Guide { vertical, index: Some(i), .. } = self.canvas.drag {
@@ -248,6 +288,20 @@ impl ShapeApp {
             if resp.drag_stopped() {
                 let on_canvas = pointer.is_some_and(|p| resp.rect.contains(p));
                 self.finish_guide_drag(on_canvas);
+            }
+        }
+        if let Drag::Cross { index: Some(i), part, x, y } = self.canvas.drag {
+            if let Some(c) = self.canvas.cursor {
+                let (nx, ny) = match part {
+                    CrossPart::Center => c,
+                    CrossPart::Vertical => (c.0, y),
+                    CrossPart::Horizontal => (x, c.1),
+                };
+                self.canvas.drag = Drag::Cross { index: Some(i), part, x: nx, y: ny };
+            }
+            if resp.drag_stopped() {
+                let on_canvas = pointer.is_some_and(|p| resp.rect.contains(p));
+                self.finish_cross_drag(on_canvas);
             }
         }
         if let Drag::CLine { index, .. } = self.canvas.drag {
@@ -264,6 +318,7 @@ impl ShapeApp {
         if resp.secondary_clicked() {
             self.canvas.menu_guide = hovered_guide;
             self.canvas.menu_cline = hovered_cline;
+            self.canvas.menu_cross = hovered_cross.map(|(i, _)| i);
         }
         let lang = self.lang;
         resp.context_menu(|ui| {
@@ -271,9 +326,26 @@ impl ShapeApp {
                 self.end_cline_tool();
                 ui.close();
             }
+            if let Some(i) = self.canvas.menu_cross {
+                if ui.button(tr(lang, "cross.split")).clicked() {
+                    self.split_cross(i);
+                    self.canvas.menu_cross = None;
+                    ui.close();
+                }
+                if ui.button(tr(lang, "cross.position")).clicked() {
+                    self.open_cross_dialog(i);
+                    ui.close();
+                }
+                if ui.button(tr(lang, "cross.delete")).clicked() {
+                    self.delete_sel(Sel::Cross(i));
+                    self.canvas.menu_cross = None;
+                    ui.close();
+                }
+                ui.separator();
+            }
             if let Some(i) = self.canvas.menu_cline {
                 if ui.button(tr(lang, "cl.delete")).clicked() {
-                    self.delete_cline(i);
+                    self.delete_sel(Sel::CLine(i));
                     self.canvas.menu_cline = None;
                     ui.close();
                 }
@@ -286,9 +358,7 @@ impl ShapeApp {
             if let Some(i) = self.canvas.menu_guide
                 && ui.button(tr(lang, "guide.delete")).clicked()
             {
-                if i < self.page.guides.len() {
-                    self.page.guides.remove(i);
-                }
+                self.delete_sel(Sel::Guide(i));
                 self.canvas.menu_guide = None;
                 ui.close();
             }
@@ -310,11 +380,7 @@ impl ShapeApp {
                         g.pos = pos;
                     }
                 }
-                (Some(i), false) => {
-                    if i < self.page.guides.len() {
-                        self.page.guides.remove(i);
-                    }
-                }
+                (Some(i), false) => self.delete_sel(Sel::Guide(i)),
                 (None, true) => {
                     self.page.guides.push(page::Guide { vertical, pos });
                     self.toggles.insert("view.guides".to_string());
@@ -350,20 +416,14 @@ impl ShapeApp {
         }
         let raw_axis = |axis: usize| if axis == 0 { raw.0 } else { raw.1 };
         let mut out = [None::<f32>, None::<f32>];
-        // Guides (the nearest one), except the one being dragged.
+        // Guides and guide-cross arms (the nearest one), except the one being dragged.
         if self.toggles.contains("snap.to_guides") && self.toggles.contains("view.guides") {
-            let dragged = match self.canvas.drag {
-                Drag::Guide { index, .. } => index,
-                _ => None,
-            };
+            let positions = self.guide_positions();
             for axis in 0..2 {
-                let best = self
-                    .page
-                    .guides
+                let best = positions
                     .iter()
-                    .enumerate()
-                    .filter(|(i, g)| Some(*i) != dragged && g.vertical == (axis == 0))
-                    .map(|(_, g)| g.pos)
+                    .filter(|(vertical, _)| *vertical == (axis == 0))
+                    .map(|(_, pos)| *pos)
                     .filter(|p| (p - raw_axis(axis)).abs() <= reach)
                     .min_by(|a, b| (a - raw_axis(axis)).abs().total_cmp(&(b - raw_axis(axis)).abs()));
                 out[axis] = best;
@@ -470,7 +530,7 @@ impl ShapeApp {
 
     fn paint_guides(&self, painter: &egui::Painter, canvas: Rect, center: (f32, f32)) {
         let v = &self.canvas.view;
-        let line = |vertical: bool, pos: f32, color: Color32| {
+        let line = |vertical: bool, pos: f32, color: Color32, width: f32| {
             let pts = if vertical {
                 let x = v.to_screen(center, (pos, 0.0)).0;
                 [pos2(x, canvas.top()), pos2(x, canvas.bottom())]
@@ -478,18 +538,38 @@ impl ShapeApp {
                 let y = v.to_screen(center, (0.0, pos)).1;
                 [pos2(canvas.left(), y), pos2(canvas.right(), y)]
             };
-            painter.extend(Shape::dashed_line(&pts, Stroke::new(1.0, color), 6.0, 4.0));
+            painter.extend(Shape::dashed_line(&pts, Stroke::new(width, color), 6.0, 4.0));
         };
+        let blue = Color32::from_rgb(40, 110, 220);
         for (i, g) in self.page.guides.iter().enumerate() {
             if let Drag::Guide { index: Some(d), .. } = self.canvas.drag
                 && d == i
             {
                 continue;
             }
-            line(g.vertical, g.pos, Color32::from_rgb(40, 110, 220));
+            let w = if self.canvas.selected == Some(Sel::Guide(i)) { 2.5 } else { 1.0 };
+            line(g.vertical, g.pos, blue, w);
         }
         if let Drag::Guide { vertical, pos, .. } = self.canvas.drag {
-            line(vertical, pos, accent());
+            line(vertical, pos, accent(), 1.0);
+        }
+        let cross = |x: f32, y: f32, color: Color32, width: f32| {
+            line(true, x, color, width);
+            line(false, y, color, width);
+            let s = v.to_screen(center, (x, y));
+            painter.circle_stroke(pos2(s.0, s.1), 4.0, Stroke::new(width.max(1.5), color));
+        };
+        for (i, c) in self.page.crosses.iter().enumerate() {
+            if let Drag::Cross { index: Some(d), .. } = self.canvas.drag
+                && d == i
+            {
+                continue;
+            }
+            let w = if self.canvas.selected == Some(Sel::Cross(i)) { 2.5 } else { 1.0 };
+            cross(c.x, c.y, blue, w);
+        }
+        if let Drag::Cross { x, y, .. } = self.canvas.drag {
+            cross(x, y, accent(), 1.0);
         }
     }
 
@@ -538,17 +618,33 @@ impl ShapeApp {
         if corner_r.double_clicked() {
             self.page.ruler.zero_mm = (0.0, 0.0);
         } else if corner_r.drag_started() {
-            self.canvas.drag = Drag::Zero;
+            let ctrl = ui.input(|i| i.modifiers.command || i.modifiers.ctrl);
+            self.canvas.drag = if ctrl { Drag::Zero } else { Drag::Cross { index: None, part: CrossPart::Center, x: 0.0, y: 0.0 } };
+        }
+        if corner_r.dragged()
+            && let Drag::Cross { index: None, part, .. } = self.canvas.drag
+            && let Some(p) = pointer
+        {
+            let raw = self.canvas.view.to_page(center, (p.x, p.y));
+            let (s, _) = self.snap(raw);
+            self.canvas.drag = Drag::Cross { index: None, part, x: s.0, y: s.1 };
         }
         if corner_r.drag_stopped() {
-            if let Some(p) = pointer
-                && canvas.contains(p)
-            {
-                let raw = self.canvas.view.to_page(center, (p.x, p.y));
-                let (s, _) = self.snap(raw);
-                self.page.ruler.zero_mm = (self.page.to_drawing(s.0), self.page.to_drawing(s.1));
+            let on_canvas = pointer.is_some_and(|p| canvas.contains(p));
+            match self.canvas.drag {
+                Drag::Zero => {
+                    if let Some(p) = pointer
+                        && on_canvas
+                    {
+                        let raw = self.canvas.view.to_page(center, (p.x, p.y));
+                        let (s, _) = self.snap(raw);
+                        self.page.ruler.zero_mm = (self.page.to_drawing(s.0), self.page.to_drawing(s.1));
+                    }
+                    self.canvas.drag = Drag::None;
+                }
+                Drag::Cross { index: None, .. } => self.finish_cross_drag(on_canvas),
+                _ => self.canvas.drag = Drag::None,
             }
-            self.canvas.drag = Drag::None;
         }
 
         // Painting.

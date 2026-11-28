@@ -3,7 +3,7 @@
 
 use egui::{Color32, Key, Pos2, Rect, RichText, Shape, Stroke, Ui, pos2, vec2};
 
-use crate::canvas::Drag;
+use crate::canvas::{Drag, Sel};
 use crate::page::{self, CLine};
 use crate::widgets::accent;
 use crate::{ShapeApp, icons, tr};
@@ -251,13 +251,13 @@ impl ShapeApp {
         if let Some(i) = self.cline_at(center, p) {
             return self.page.clines.get(i).copied();
         }
-        if !self.toggles.contains("view.guides") {
-            return None;
-        }
         let v = &self.canvas.view;
         let q = v.to_page(center, (p.x, p.y));
         let reach = PICK_PX / v.zoom.max(page::ZOOM_MIN);
-        self.page.guides.iter().map(CLine::of_guide).find(|l| l.distance(q).abs() <= reach)
+        self.guide_positions()
+            .into_iter()
+            .map(|(vertical, pos)| CLine::of_guide(&page::Guide { vertical, pos }))
+            .find(|l| l.distance(q).abs() <= reach)
     }
 
     /// Visible lines to snap to (construction lines and guides), without the one being dragged.
@@ -270,13 +270,7 @@ impl ShapeApp {
             };
             out.extend(self.page.clines.iter().enumerate().filter(|(i, _)| Some(*i) != skip).map(|(_, l)| *l));
         }
-        if self.toggles.contains("view.guides") {
-            let skip = match self.canvas.drag {
-                Drag::Guide { index, .. } => index,
-                _ => None,
-            };
-            out.extend(self.page.guides.iter().enumerate().filter(|(i, _)| Some(*i) != skip).map(|(_, g)| CLine::of_guide(g)));
-        }
+        out.extend(self.guide_positions().into_iter().map(|(vertical, pos)| CLine::of_guide(&page::Guide { vertical, pos })));
         out
     }
 
@@ -334,22 +328,10 @@ impl ShapeApp {
             if on_canvas {
                 self.page.clines[index].point = point;
             } else {
-                self.delete_cline(index);
+                self.delete_sel(Sel::CLine(index));
             }
         }
         self.canvas.drag = Drag::None;
-    }
-
-    /// Delete construction line `i`.
-    pub(crate) fn delete_cline(&mut self, i: usize) {
-        if i < self.page.clines.len() {
-            self.page.clines.remove(i);
-        }
-        self.canvas.selected = match self.canvas.selected {
-            Some(s) if s == i => None,
-            Some(s) if s > i => Some(s - 1),
-            other => other,
-        };
     }
 
     /// The line the tool would make now (preview).
@@ -412,7 +394,7 @@ impl ShapeApp {
                 {
                     continue;
                 }
-                let w = if self.canvas.selected == Some(i) { 2.5 } else { 1.0 };
+                let w = if self.canvas.selected == Some(Sel::CLine(i)) { 2.5 } else { 1.0 };
                 self.paint_line(painter, canvas, center, l, Stroke::new(w, color), true);
             }
         }
@@ -576,7 +558,7 @@ mod tests {
     fn drag_moves_or_deletes() {
         let mut a = app();
         a.page.clines.push(CLine::new((0.0, 0.0), 30.0));
-        a.canvas.selected = Some(0);
+        a.canvas.selected = Some(Sel::CLine(0));
         a.canvas.drag = Drag::CLine { index: 0, point: (5.0, 5.0) };
         a.finish_cline_drag(true);
         assert_eq!(a.page.clines[0].point, (5.0, 5.0));

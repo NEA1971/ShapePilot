@@ -196,6 +196,13 @@ pub struct Guide {
     pub pos: f32,
 }
 
+/// A guide cross: a vertical and a horizontal guide that cross at (x, y) page mm and move together.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GuideCross {
+    pub x: f32,
+    pub y: f32,
+}
+
 /// A construction line: endless, through `point` (page mm) at `angle` degrees (0° = to the right,
 /// counter-clockwise positive, kept in 0°..180°).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -316,6 +323,8 @@ pub struct PageSettings {
     pub grid: GridSettings,
     pub ruler: RulerSettings,
     pub guides: Vec<Guide>,
+    /// Guide crosses.
+    pub crosses: Vec<GuideCross>,
     /// Construction lines.
     pub clines: Vec<CLine>,
     /// Colour of the construction lines, RGBA (not premultiplied).
@@ -333,6 +342,7 @@ impl Default for PageSettings {
             grid: GridSettings::default(),
             ruler: RulerSettings::default(),
             guides: Vec::new(),
+            crosses: Vec::new(),
             clines: Vec::new(),
             cline_color: [180, 40, 160, 210],
         }
@@ -409,6 +419,8 @@ impl PageSettings {
         self.custom_mm = (finite_pos(self.custom_mm.0, 300.0).clamp(10.0, 100_000.0), finite_pos(self.custom_mm.1, 200.0).clamp(10.0, 100_000.0));
         self.guides.retain(|g| g.pos.is_finite());
         self.guides.truncate(500);
+        self.crosses.retain(|c| c.x.is_finite() && c.y.is_finite());
+        self.crosses.truncate(500);
         self.clines.retain(|l| l.point.0.is_finite() && l.point.1.is_finite() && l.angle.is_finite());
         for l in &mut self.clines {
             l.angle = norm_angle(l.angle);
@@ -708,6 +720,7 @@ mod tests {
         p.scale = (1.0, 50.0);
         p.guides.push(Guide { vertical: true, pos: 42.0 });
         p.clines.push(CLine::new((1.0, 2.0), 30.0));
+        p.crosses.push(GuideCross { x: 3.0, y: 4.0 });
         p.grid.style = GridStyle::Dots;
         let q = PageSettings::from_json(&p.to_json()).unwrap();
         assert_eq!(p, q);

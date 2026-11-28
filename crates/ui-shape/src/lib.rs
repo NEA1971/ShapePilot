@@ -13,9 +13,11 @@ mod canvas;
 mod clines;
 pub mod commands;
 mod dialogs;
+mod guides;
 pub mod i18n;
 pub mod icons;
 pub mod page;
+mod sidebar;
 mod widgets;
 
 pub use canvas::Wheel;
@@ -75,36 +77,6 @@ impl Mode {
     }
 }
 
-/// Where the stencil window is docked.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Dock {
-    #[default]
-    Left,
-    Right,
-    Top,
-    Bottom,
-}
-
-impl Dock {
-    fn code(self) -> &'static str {
-        match self {
-            Dock::Left => "left",
-            Dock::Right => "right",
-            Dock::Top => "top",
-            Dock::Bottom => "bottom",
-        }
-    }
-
-    fn from_code(code: &str) -> Dock {
-        match code {
-            "right" => Dock::Right,
-            "top" => Dock::Top,
-            "bottom" => Dock::Bottom,
-            _ => Dock::Left,
-        }
-    }
-}
-
 /// State of the ShapePilot interface.
 pub struct ShapeApp {
     /// Interface language.
@@ -121,8 +93,8 @@ pub struct ShapeApp {
     pub toggles: std::collections::BTreeSet<String>,
     /// Angle step of polar snap in degrees.
     pub polar_step: u16,
-    /// Where the stencil window is docked.
-    pub dock: Dock,
+    /// The side bars and what they show.
+    pub bars: sidebar::Sidebars,
     /// The status bar switches that are shown.
     pub status_toggles: Vec<String>,
     /// The status bar shows position, size and angle.
@@ -158,7 +130,7 @@ impl ShapeApp {
             qat: commands::QAT_DEFAULT.iter().map(|s| s.to_string()).collect(),
             toggles: commands::TOGGLES_DEFAULT.iter().map(|s| s.to_string()).collect(),
             polar_step: 15,
-            dock: Dock::default(),
+            bars: sidebar::Sidebars::default(),
             status_toggles: commands::STATUS_TOGGLES.iter().map(|s| s.to_string()).collect(),
             show_measures: true,
             version: version.into(),
@@ -204,14 +176,14 @@ impl ShapeApp {
     pub fn settings(&self) -> String {
         let toggles: Vec<&str> = self.toggles.iter().map(String::as_str).collect();
         format!(
-            "mode={};collapsed={};qat={};toggles={};seen={};polar={};dock={};sb={};measures={};wheel={}",
+            "mode={};collapsed={};qat={};toggles={};seen={};polar={};bars={};sb={};measures={};wheel={}",
             self.mode.code(),
             u8::from(self.collapsed),
             self.qat.join(","),
             toggles.join(","),
             commands::all_toggles().join(","),
             self.polar_step,
-            self.dock.code(),
+            self.bars.to_code(),
             self.status_toggles.join(","),
             u8::from(self.show_measures),
             if self.wheel == Wheel::Visio { "visio" } else { "cad" }
@@ -241,7 +213,7 @@ impl ShapeApp {
                         self.polar_step = step;
                     }
                 }
-                "dock" => self.dock = Dock::from_code(v.trim()),
+                "bars" => self.bars = sidebar::Sidebars::from_code(v.trim()),
                 "sb" => {
                     self.status_toggles =
                         v.split(',').map(str::trim).filter(|id| commands::STATUS_TOGGLES.iter().any(|s| s == id)).map(String::from).collect();
@@ -287,9 +259,7 @@ impl ShapeApp {
             self.backstage_page(ui, &mut clicked);
         } else {
             self.page_tabs(ui);
-            if self.toggles.contains("window.stencils") {
-                self.stencils(ui);
-            }
+            self.sidebars(ui);
             self.cline_bar(ui);
             self.drawing_area(ui);
         }
@@ -316,11 +286,11 @@ impl ShapeApp {
         if self.canvas.tool.is_some() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.end_cline_tool();
         }
-        if let Some(i) = self.canvas.selected
+        if let Some(sel) = self.canvas.selected
             && !ctx.egui_wants_keyboard_input()
             && ctx.input_mut(|inp| inp.consume_key(Modifiers::NONE, Key::Delete))
         {
-            self.delete_cline(i);
+            self.delete_sel(sel);
         }
     }
 
@@ -342,9 +312,12 @@ impl ShapeApp {
             self.start_cline_tool(tool);
             return;
         }
-        if let Some(side) = id.strip_prefix("dock.") {
-            self.dock = Dock::from_code(side);
-            self.toggles.insert("window.stencils".to_string());
+        if let Some(side) = sidebar::Side::from_cmd(id) {
+            self.bars.toggle_bar(side);
+            return;
+        }
+        if let Some(c) = sidebar::Content::from_cmd(id) {
+            self.bars.toggle(c);
             return;
         }
         match id {
@@ -386,8 +359,10 @@ impl ShapeApp {
             _ => {
                 if let Some(step) = id.strip_prefix("polar.").and_then(|v| v.parse::<u16>().ok()) {
                     step == self.polar_step
-                } else if let Some(side) = id.strip_prefix("dock.") {
-                    self.dock.code() == side
+                } else if let Some(side) = sidebar::Side::from_cmd(id) {
+                    self.bars.bar(side).open
+                } else if let Some(c) = sidebar::Content::from_cmd(id) {
+                    self.bars.shown(c)
                 } else {
                     false
                 }
@@ -871,24 +846,6 @@ impl ShapeApp {
         });
     }
 
-    fn stencils(&mut self, ui: &mut egui::Ui) {
-        let title = self.t("stencils.title");
-        let empty = self.t("stencils.empty");
-        let body = |ui: &mut egui::Ui| {
-            ui.add_space(4.0);
-            ui.strong(title);
-            ui.separator();
-            ui.label(egui::RichText::new(empty).small().weak());
-        };
-        let panel = match self.dock {
-            Dock::Left => egui::Panel::left("sp_stencils_left").default_size(200.0).min_size(120.0),
-            Dock::Right => egui::Panel::right("sp_stencils_right").default_size(200.0).min_size(120.0),
-            Dock::Top => egui::Panel::top("sp_stencils_top").default_size(110.0).min_size(60.0),
-            Dock::Bottom => egui::Panel::bottom("sp_stencils_bottom").default_size(110.0).min_size(60.0),
-        };
-        panel.resizable(true).show(ui, body);
-    }
-
     /// "A4 quer · 1:1 · mm" for the status bar.
     fn paper_text(&self) -> String {
         let p = &self.page;
@@ -1033,14 +990,18 @@ mod tests {
         a.run("snap.enabled");
         a.run("polar.45");
         a.run("dock.right");
+        a.run("dock.left");
+        a.run("window.pan_zoom");
         assert!(a.checked("draw.ortho") && !a.checked("snap.enabled") && a.checked("polar.45") && a.checked("draw.polar"));
         assert!(a.checked("dock.right") && !a.checked("dock.left"));
+        assert!(a.checked("window.pan_zoom") && a.checked("window.size_position") && !a.checked("window.stencils"));
         a.status_toggles.retain(|t| t != "draw.polar");
         a.show_measures = false;
         let mut b = ShapeApp::new("x", Lang::De);
         b.apply_settings(&a.settings());
         assert_eq!(b.toggles, a.toggles);
-        assert_eq!((b.polar_step, b.dock, b.show_measures), (45, Dock::Right, false));
+        assert_eq!((b.polar_step, b.show_measures), (45, false));
+        assert_eq!(b.bars.bars, a.bars.bars);
         assert_eq!(b.status_toggles, a.status_toggles);
         b.apply_settings("toggles=snap.enabled,file.save,junk;polar=7;dock=x");
         // Settings from before 0.4 know nothing of the newer switches: those start switched on.
@@ -1049,7 +1010,7 @@ mod tests {
         assert!(!b.toggles.contains("view.grid"));
         b.apply_settings(&format!("toggles=snap.enabled;seen={}", commands::all_toggles().join(",")));
         assert_eq!(b.toggles.len(), 1);
-        assert_eq!((b.polar_step, b.dock), (45, Dock::Left));
+        assert_eq!(b.polar_step, 45);
     }
 
     #[test]
