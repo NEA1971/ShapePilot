@@ -369,6 +369,17 @@ impl ShapeApp {
                     ui.close();
                 }
             }
+            ui.separator();
+            ui.menu_button(tr(lang, "setup.title"), |ui| {
+                if ui.button(tr(lang, "setup.format")).clicked() {
+                    self.open_setup(true);
+                    ui.close();
+                }
+                if ui.button(tr(lang, "setup.frame")).clicked() {
+                    self.open_setup(false);
+                    ui.close();
+                }
+            });
         });
     }
 

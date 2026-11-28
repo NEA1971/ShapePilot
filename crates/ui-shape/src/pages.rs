@@ -37,7 +37,8 @@ enum TabAct {
     StartRename(usize),
     Rename(usize, String),
     Move(usize, isize),
-    Frames,
+    /// Open page setup, with the page part (true) or the frames marked.
+    Setup(bool),
 }
 
 impl ShapeApp {
@@ -231,11 +232,18 @@ impl ShapeApp {
                             ui.close();
                         }
                         ui.separator();
-                        if ui.button(tr(lang, "page.frame")).clicked() {
-                            acts.push(TabAct::Switch(i));
-                            acts.push(TabAct::Frames);
-                            ui.close();
-                        }
+                        ui.menu_button(tr(lang, "setup.title"), |ui| {
+                            if ui.button(tr(lang, "setup.format")).clicked() {
+                                acts.push(TabAct::Switch(i));
+                                acts.push(TabAct::Setup(true));
+                                ui.close();
+                            }
+                            if ui.button(tr(lang, "setup.frame")).clicked() {
+                                acts.push(TabAct::Switch(i));
+                                acts.push(TabAct::Setup(false));
+                                ui.close();
+                            }
+                        });
                     });
                 }
                 if crate::widgets::icon_button(ui, "plus", true).on_hover_text(tr(lang, "insert.page")).clicked() {
@@ -265,7 +273,7 @@ impl ShapeApp {
                     }
                 }
                 TabAct::Move(i, by) => self.move_page(i, by),
-                TabAct::Frames => self.open_frames(),
+                TabAct::Setup(page) => self.open_setup(page),
             }
         }
     }

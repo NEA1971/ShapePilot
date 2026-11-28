@@ -13,6 +13,9 @@ use crate::{Lang, ShapeApp, tr};
 pub struct FrameMgr {
     /// Selected template in the library.
     pub sel: usize,
+    /// Which part to mark briefly when opened: the page part (true) or the frames; and until when.
+    pub mark_page: bool,
+    pub mark_until: Option<u64>,
 }
 
 /// A button in the frame manager, acted on after drawing.
@@ -25,6 +28,8 @@ enum MgrAct {
     UseAll,
     NoneHere,
     Props,
+    SaveDefault,
+    LoadDefault,
 }
 
 fn mm(ui: &mut Ui, v: &mut f32, lo: f32, hi: f32) {
@@ -130,11 +135,12 @@ fn template_ui(ui: &mut Ui, lang: Lang, t: &mut FrameTemplate) {
 }
 
 impl ShapeApp {
-    /// Open the frame manager on the frame of the active page (or the first template).
-    pub(crate) fn open_frames(&mut self) {
+    /// Open page setup (page format and frames) on the frame of the active page; the page part
+    /// (`page`) or the frame templates are marked for a moment.
+    pub(crate) fn open_setup(&mut self, page: bool) {
         let active = self.pages.get(self.current).and_then(|p| p.frame.clone());
         let sel = active.and_then(|n| self.library.iter().position(|t| t.name == n)).unwrap_or(0);
-        self.frame_mgr = Some(FrameMgr { sel });
+        self.frame_mgr = Some(FrameMgr { sel, mark_page: page, mark_until: None });
     }
 
     /// Use template `t` on the active page (or all pages): its copy goes into the drawing.
@@ -229,7 +235,19 @@ impl ShapeApp {
         let size = self.page.size_mm();
         let info = self.page_info();
         let active = self.pages.get(self.current).and_then(|p| p.frame.clone());
-        egui::Window::new(tr(lang, "page.frame"))
+        // Time in tenths of a second, for the brief mark.
+        let now = (ctx.input(|i| i.time) * 10.0) as u64;
+        let until = *m.mark_until.get_or_insert(now + 15);
+        let marking = now < until;
+        if marking {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        let mark = |on: bool| {
+            let stroke = if on && marking { egui::Stroke::new(2.0, crate::widgets::accent()) } else { egui::Stroke::new(1.0, egui::Color32::from_gray(215)) };
+            egui::Frame::group(&ctx.style()).stroke(stroke)
+        };
+        let mut page_edit = self.page.clone();
+        egui::Window::new(tr(lang, "setup.title"))
             .id(egui::Id::new("sp_frame_mgr"))
             .open(&mut open)
             .resizable(true)
@@ -241,7 +259,21 @@ impl ShapeApp {
             egui::ScrollArea::both().id_salt("sp_frame_mgr_scroll").auto_shrink([false, false]).max_height(list_h).show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(190.0);
+                    ui.set_width(300.0);
+                    mark(m.mark_page).show(ui, |ui| {
+                        ui.strong(tr(lang, "setup.page"));
+                        crate::dialogs::page_setup_ui(ui, lang, &mut page_edit);
+                        ui.horizontal(|ui| {
+                            if ui.button(tr(lang, "dlg.save_default")).on_hover_text(tr(lang, "dlg.save_default_hint")).clicked() {
+                                acts.push(MgrAct::SaveDefault);
+                            }
+                            if ui.button(tr(lang, "dlg.load_default")).clicked() {
+                                acts.push(MgrAct::LoadDefault);
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    mark(!m.mark_page).show(ui, |ui| {
                     ui.strong(tr(lang, "frame.library"));
                     egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                         for (i, t) in self.library.iter().enumerate() {
@@ -270,6 +302,7 @@ impl ShapeApp {
                         }
                     });
                     ui.label(RichText::new(tr(lang, "frame.library_hint")).small().weak());
+                    });
                 });
                 ui.separator();
                 if let Some(t) = self.library.get_mut(m.sel) {
@@ -311,6 +344,14 @@ impl ShapeApp {
             let now = active.clone().unwrap_or_else(|| tr(lang, "frame.no_frame").to_string());
             ui.label(RichText::new(format!("{} {}: {now}", tr(lang, "frame.this_page"), info.page)).small().weak());
         });
+        // Page settings take effect at once (guides and lines stay as they are).
+        if page_edit != self.page {
+            page_edit.guides = self.page.guides.clone();
+            page_edit.crosses = self.page.crosses.clone();
+            page_edit.clines = self.page.clines.clone();
+            page_edit.sanitize();
+            self.page = page_edit;
+        }
         if let Some((sel, old)) = changed {
             self.library_changed(sel, &old);
         }
@@ -341,6 +382,21 @@ impl ShapeApp {
                 }
                 MgrAct::NoneHere => self.clear_frame(false),
                 MgrAct::Props => self.props_dlg = Some(self.doc.clone()),
+                MgrAct::SaveDefault => {
+                    let mut d = self.page.clone();
+                    d.guides.clear();
+                    d.crosses.clear();
+                    d.clines.clear();
+                    self.default_page = d;
+                    self.set_status(tr(lang, "dlg.default_saved"));
+                }
+                MgrAct::LoadDefault => {
+                    let mut d = self.default_page.clone();
+                    d.guides = self.page.guides.clone();
+                    d.crosses = self.page.crosses.clone();
+                    d.clines = self.page.clines.clone();
+                    self.page = d;
+                }
             }
         }
         if open {

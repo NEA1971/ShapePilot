@@ -9,7 +9,6 @@ use crate::{Lang, ShapeApp, tr};
 /// The open dialog.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Dialog {
-    PageSetup(PageSettings),
     RulerGrid(PageSettings),
     /// Mouse wheel, drawing language (English?) and date format for new drawings.
     Options(Wheel, bool, crate::frames::DateFmt),
@@ -125,7 +124,7 @@ fn format_name(lang: Lang, f: PaperFormat) -> String {
 }
 
 /// The page setup controls (also used by the tests through [`ShapeApp`]).
-fn page_setup_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings) {
+pub(crate) fn page_setup_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings) {
     let t = |id: &str| tr(lang, id).to_string();
     egui::Grid::new("sp_page_setup").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
         ui.label(t("dlg.format"));
@@ -333,9 +332,8 @@ impl ShapeApp {
     /// Open the dialog that belongs to command `id`.
     pub(crate) fn open_dialog(&mut self, id: &str) {
         self.dialog = Some(match id {
-            "tools.ruler_grid" => Dialog::RulerGrid(self.page.clone()),
             "tools.options" => Dialog::Options(self.wheel, self.default_english, self.default_date),
-            _ => Dialog::PageSetup(self.page.clone()),
+            _ => Dialog::RulerGrid(self.page.clone()),
         });
     }
 
@@ -368,7 +366,6 @@ impl ShapeApp {
         let lang = self.lang;
         let mut open = true;
         let (title, id) = match &dialog {
-            Dialog::PageSetup(_) => ("file.page_setup", "sp_dlg_page"),
             Dialog::RulerGrid(_) => ("tools.ruler_grid", "sp_dlg_ruler"),
             Dialog::Options(..) => ("tools.options", "sp_dlg_options"),
             Dialog::CLine(..) => ("cl.properties", "sp_dlg_cline"),
@@ -387,10 +384,6 @@ impl ShapeApp {
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| match &mut dialog {
-                Dialog::PageSetup(p) => {
-                    page_setup_ui(ui, lang, p);
-                    b = buttons(ui, lang, true);
-                }
                 Dialog::RulerGrid(p) => {
                     clear = ruler_grid_ui(ui, lang, p, guides, clines);
                     b = buttons(ui, lang, true);
@@ -435,13 +428,13 @@ impl ShapeApp {
         }
         if b.reset {
             match &mut dialog {
-                Dialog::PageSetup(p) | Dialog::RulerGrid(p) => *p = self.default_page.clone(),
+                Dialog::RulerGrid(p) => *p = self.default_page.clone(),
                 Dialog::Options(..) | Dialog::CLine(..) | Dialog::Cross(..) => {}
             }
         }
         if b.apply || b.default {
             match &dialog {
-                Dialog::PageSetup(p) | Dialog::RulerGrid(p) => self.apply_page(p.clone()),
+                Dialog::RulerGrid(p) => self.apply_page(p.clone()),
                 Dialog::Options(w, en, df) => {
                     self.wheel = *w;
                     self.default_english = *en;

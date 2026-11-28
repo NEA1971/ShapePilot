@@ -381,7 +381,7 @@ impl ShapeApp {
             }
             "window.float_home" => self.bars.home = true,
             "insert.page" => self.add_page(),
-            "page.frame" => self.open_frames(),
+            "page.frame" => self.open_setup(false),
             "file.properties" => self.props_dlg = Some(self.doc.clone()),
             "view.zoom_in" => self.zoom_center(1.25),
             "view.zoom_out" => self.zoom_center(0.8),
@@ -389,7 +389,8 @@ impl ShapeApp {
             "view.whole_page" => self.canvas.fit = Some(canvas::Fit::WholePage),
             "view.page_width" => self.canvas.fit = Some(canvas::Fit::PageWidth),
             "page.orientation" => self.page.landscape = !self.page.landscape,
-            "file.page_setup" | "page.size" | "page.scale" | "page.units" | "tools.ruler_grid" | "tools.options" => self.open_dialog(id),
+            "file.page_setup" | "page.size" | "page.scale" | "page.units" => self.open_setup(true),
+            "tools.ruler_grid" | "tools.options" => self.open_dialog(id),
             // The language is chosen in its menu; the command itself only opens it.
             "tools.language" => {}
             _ => self.status = Some(format!("{}: {}", tr(self.lang, id).trim_end_matches('…'), self.t("status.soon"))),
