@@ -3,7 +3,7 @@
 use egui::{Color32, DragValue, RichText, Ui};
 
 use crate::canvas::Wheel;
-use crate::page::{self, Density, GridStyle, PageSettings, PaperFormat, Unit};
+use crate::page::{self, CLine, Density, GridStyle, PageSettings, PaperFormat, Unit};
 use crate::{Lang, ShapeApp, tr};
 
 /// The open dialog.
@@ -12,6 +12,8 @@ pub enum Dialog {
     PageSetup(PageSettings),
     RulerGrid(PageSettings),
     Options(Wheel),
+    /// A construction line (index, edited copy).
+    CLine(usize, CLine),
 }
 
 /// What the buttons at the bottom of a dialog asked for.
@@ -146,7 +148,9 @@ fn page_setup_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings) {
     });
 }
 
-fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings) {
+/// Returns whether "delete all" was pressed for guides and for construction lines.
+fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings, guides: usize, clines: usize) -> (bool, bool) {
+    let mut clear = (false, false);
     let t = |id: &str| tr(lang, id).to_string();
     let unit = p.unit;
     ui.strong(t("dlg.grid"));
@@ -231,12 +235,61 @@ fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings) {
     ui.add_space(8.0);
     ui.strong(t("dlg.guides"));
     ui.horizontal(|ui| {
-        ui.label(format!("{}: {}", t("dlg.guide_count"), p.guides.len()));
-        if ui.add_enabled(!p.guides.is_empty(), egui::Button::new(t("dlg.guides_clear"))).clicked() {
-            p.guides.clear();
+        ui.label(format!("{}: {}", t("dlg.guide_count"), guides));
+        if ui.add_enabled(guides > 0, egui::Button::new(t("dlg.guides_clear"))).clicked() {
+            clear.0 = true;
         }
     });
     ui.label(RichText::new(t("dlg.guides_hint")).weak().small());
+    ui.add_space(8.0);
+    ui.strong(t("dlg.clines"));
+    ui.horizontal(|ui| {
+        ui.label(t("dlg.color"));
+        ui.color_edit_button_srgba_unmultiplied(&mut p.cline_color);
+        ui.label(t("dlg.opacity"));
+        ui.add(egui::Slider::new(&mut p.cline_color[3], 0..=255));
+    });
+    ui.horizontal(|ui| {
+        ui.label(format!("{}: {}", t("dlg.guide_count"), clines));
+        if ui.add_enabled(clines > 0, egui::Button::new(t("dlg.guides_clear"))).clicked() {
+            clear.1 = true;
+        }
+    });
+    ui.label(RichText::new(t("dlg.clines_hint")).weak().small());
+    clear
+}
+
+fn cline_ui(ui: &mut Ui, lang: Lang, page: &PageSettings, l: &mut CLine) -> bool {
+    let t = |id: &str| tr(lang, id).to_string();
+    let unit = page.unit;
+    let mut delete = false;
+    egui::Grid::new("sp_cline").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+        ui.label(t("cl.through"));
+        ui.horizontal(|ui| {
+            let mut x = page.show_coord(l.point.0, false);
+            let mut y = page.show_coord(l.point.1, true);
+            ui.label("X");
+            if ui.add(DragValue::new(&mut x).speed(0.1).max_decimals(4).suffix(format!(" {}", unit.symbol()))).changed() && x.is_finite() {
+                l.point.0 = page.from_shown(x, false);
+            }
+            ui.label("Y");
+            if ui.add(DragValue::new(&mut y).speed(0.1).max_decimals(4).suffix(format!(" {}", unit.symbol()))).changed() && y.is_finite() {
+                l.point.1 = page.from_shown(y, true);
+            }
+        });
+        ui.end_row();
+        ui.label(t("cl.angle_label"));
+        let mut a = l.angle;
+        if ui.add(DragValue::new(&mut a).speed(0.5).max_decimals(4).suffix(" °")).changed() {
+            l.angle = page::norm_angle(a);
+        }
+        ui.end_row();
+    });
+    ui.label(RichText::new(t("cl.angle_hint")).weak().small());
+    if ui.button(t("cl.delete")).clicked() {
+        delete = true;
+    }
+    delete
 }
 
 impl ShapeApp {
@@ -249,8 +302,18 @@ impl ShapeApp {
         });
     }
 
-    /// Take over page settings from a dialog.
+    /// Open the properties of construction line `i`.
+    pub(crate) fn open_cline_dialog(&mut self, i: usize) {
+        if let Some(l) = self.page.clines.get(i) {
+            self.dialog = Some(Dialog::CLine(i, *l));
+        }
+    }
+
+    /// Take over page settings from a dialog (guides and construction lines stay as they are now:
+    /// they may have changed while the dialog was open).
     fn apply_page(&mut self, mut p: PageSettings) {
+        p.guides = self.page.guides.clone();
+        p.clines = self.page.clines.clone();
         p.sanitize();
         self.page = p;
     }
@@ -264,7 +327,12 @@ impl ShapeApp {
             Dialog::PageSetup(_) => ("file.page_setup", "sp_dlg_page"),
             Dialog::RulerGrid(_) => ("tools.ruler_grid", "sp_dlg_ruler"),
             Dialog::Options(_) => ("tools.options", "sp_dlg_options"),
+            Dialog::CLine(..) => ("cl.properties", "sp_dlg_cline"),
         };
+        let (guides, clines) = (self.page.guides.len(), self.page.clines.len());
+        let mut clear = (false, false);
+        let mut delete = false;
+        let page = self.page.clone();
         let mut dialog = dialog;
         let mut b = Buttons::default();
         egui::Window::new(tr(lang, title).trim_end_matches('…'))
@@ -278,8 +346,12 @@ impl ShapeApp {
                     b = buttons(ui, lang, true);
                 }
                 Dialog::RulerGrid(p) => {
-                    ruler_grid_ui(ui, lang, p);
+                    clear = ruler_grid_ui(ui, lang, p, guides, clines);
                     b = buttons(ui, lang, true);
+                }
+                Dialog::CLine(_, l) => {
+                    delete = cline_ui(ui, lang, &page, l);
+                    b = buttons(ui, lang, false);
                 }
                 Dialog::Options(w) => {
                     ui.strong(tr(lang, "dlg.wheel"));
@@ -290,22 +362,41 @@ impl ShapeApp {
                     b = buttons(ui, lang, false);
                 }
             });
+        if clear.0 {
+            self.page.guides.clear();
+        }
+        if clear.1 {
+            self.page.clines.clear();
+            self.canvas.selected = None;
+        }
         if b.reset {
             match &mut dialog {
                 Dialog::PageSetup(p) | Dialog::RulerGrid(p) => *p = self.default_page.clone(),
-                Dialog::Options(_) => {}
+                Dialog::Options(_) | Dialog::CLine(..) => {}
             }
         }
         if b.apply || b.default {
             match &dialog {
                 Dialog::PageSetup(p) | Dialog::RulerGrid(p) => self.apply_page(p.clone()),
                 Dialog::Options(w) => self.wheel = *w,
+                Dialog::CLine(i, l) => {
+                    if let Some(x) = self.page.clines.get_mut(*i) {
+                        *x = CLine::new(l.point, l.angle);
+                    }
+                }
             }
+        }
+        if delete {
+            if let Dialog::CLine(i, _) = dialog {
+                self.delete_cline(i);
+            }
+            return;
         }
         if b.default {
             let mut d = self.page.clone();
-            // Guides belong to a drawing, not to the default.
+            // Guides and construction lines belong to a drawing, not to the default.
             d.guides.clear();
+            d.clines.clear();
             self.default_page = d;
             self.set_status(tr(lang, "dlg.default_saved"));
         }

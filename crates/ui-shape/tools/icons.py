@@ -14,6 +14,13 @@ CUSTOM={
  'sp-flip-v':['<path d="M3 12h2M9 12h2M13 12h2M19 12h2"/>','<path d="M6 9l6-6 6 6z"/>','<path d="M6 15l6 6 6-6z"/>'],
  'sp-offset':['<rect x="3" y="3" width="18" height="18" rx="4"/>','<rect x="8" y="8" width="8" height="8" rx="1"/>'],
  'sp-intersect':['<path d="M4 4l16 16"/>','<path d="M20 4L4 20"/>','<circle cx="12" cy="12" r="2.5"/>'],
+ 'sp-cline-2p':['<path d="M2 20L22 4"/>','<circle cx="7" cy="16" r="2"/>','<circle cx="17" cy="8" r="2"/>'],
+ 'sp-cline-angle':['<path d="M3 19h18"/>','<path d="M5 19L20 5"/>','<path d="M12 19A7 7 0 0 0 10.1 14.2"/>','<circle cx="5" cy="19" r="1.5"/>'],
+ 'sp-cline-h':['<path d="M2 12h20"/>','<circle cx="12" cy="12" r="2"/>'],
+ 'sp-cline-v':['<path d="M12 2v20"/>','<circle cx="12" cy="12" r="2"/>'],
+ 'sp-cline-par':['<path d="M2 15L15 2"/>','<path d="M9 22L22 9"/>','<path d="M9.5 9.5l5 5"/>'],
+ 'sp-cline-bis':['<path d="M3 20h18"/>','<path d="M3 20L15 4"/>','<path d="M3 20L21 11"/>'],
+ 'sp-clines':['<path d="M2 18L22 6"/>','<path d="M2 6L22 18"/>','<path d="M8 2v20"/>'],
  'sp-connector':['<rect x="2" y="3" width="6" height="6" rx="1"/>','<rect x="16" y="15" width="6" height="6" rx="1"/>','<path d="M8 6h4v12h4"/>'],
 }
 num=re.compile(r'[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?')

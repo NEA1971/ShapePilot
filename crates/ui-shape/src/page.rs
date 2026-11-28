@@ -196,6 +196,112 @@ pub struct Guide {
     pub pos: f32,
 }
 
+/// A construction line: endless, through `point` (page mm) at `angle` degrees (0° = to the right,
+/// counter-clockwise positive, kept in 0°..180°).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CLine {
+    pub point: (f32, f32),
+    pub angle: f32,
+}
+
+/// An angle in degrees brought into 0°..180° (a line has no direction).
+pub fn norm_angle(a: f32) -> f32 {
+    if !a.is_finite() {
+        return 0.0;
+    }
+    let r = a.rem_euclid(180.0);
+    if r >= 180.0 - 1e-4 { 0.0 } else { r }
+}
+
+impl CLine {
+    pub fn new(point: (f32, f32), angle: f32) -> CLine {
+        CLine { point, angle: norm_angle(angle) }
+    }
+
+    /// The line through two points; `None` when they (almost) coincide.
+    pub fn through(a: (f32, f32), b: (f32, f32)) -> Option<CLine> {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        if !(dx.is_finite() && dy.is_finite()) || dx.hypot(dy) < 1e-6 {
+            return None;
+        }
+        Some(CLine::new(a, dy.atan2(dx).to_degrees()))
+    }
+
+    /// The line a guide stands for.
+    pub fn of_guide(g: &Guide) -> CLine {
+        if g.vertical { CLine::new((g.pos, 0.0), 90.0) } else { CLine::new((0.0, g.pos), 0.0) }
+    }
+
+    /// Unit direction (cos, sin).
+    pub fn dir(&self) -> (f32, f32) {
+        let r = self.angle.to_radians();
+        (r.cos(), r.sin())
+    }
+
+    /// Signed distance of `p` from the line (positive to the left of its direction).
+    pub fn distance(&self, p: (f32, f32)) -> f32 {
+        let (c, s) = self.dir();
+        (p.1 - self.point.1) * c - (p.0 - self.point.0) * s
+    }
+
+    /// The point of the line nearest to `p`.
+    pub fn project(&self, p: (f32, f32)) -> (f32, f32) {
+        let (c, s) = self.dir();
+        let t = (p.0 - self.point.0) * c + (p.1 - self.point.1) * s;
+        (self.point.0 + t * c, self.point.1 + t * s)
+    }
+
+    /// Where two lines cross; `None` when they are parallel.
+    pub fn intersect(&self, o: &CLine) -> Option<(f32, f32)> {
+        let (c1, s1) = self.dir();
+        let (c2, s2) = o.dir();
+        let den = c1 * s2 - s1 * c2;
+        if den.abs() < 1e-6 {
+            return None;
+        }
+        let (dx, dy) = (o.point.0 - self.point.0, o.point.1 - self.point.1);
+        let t = (dx * s2 - dy * c2) / den;
+        let p = (self.point.0 + t * c1, self.point.1 + t * s1);
+        (p.0.is_finite() && p.1.is_finite()).then_some(p)
+    }
+
+    /// The parallel line at signed distance `d` (positive to the left).
+    pub fn offset(&self, d: f32) -> CLine {
+        let (c, s) = self.dir();
+        CLine { point: (self.point.0 - s * d, self.point.1 + c * d), angle: self.angle }
+    }
+}
+
+/// The bisector of two lines that lies nearer to `near`; for parallel lines the middle line.
+pub fn bisector(a: &CLine, b: &CLine, near: (f32, f32)) -> CLine {
+    match a.intersect(b) {
+        Some(p) => {
+            let m = (a.angle + b.angle) / 2.0;
+            let one = CLine::new(p, m);
+            let two = CLine::new(p, m + 90.0);
+            if one.distance(near).abs() <= two.distance(near).abs() { one } else { two }
+        }
+        None => a.offset(a.distance(b.point) / 2.0),
+    }
+}
+
+/// Numbers typed by the user: separated by `;` or spaces (in English also `,`), decimal comma
+/// in German, a trailing `°` is ignored. `None` when something is not a number.
+pub fn parse_numbers(text: &str, german: bool) -> Option<Vec<f32>> {
+    let text = text.replace('°', " ");
+    let seps: &[char] = if german { &[';', ' ', '\t'] } else { &[';', ' ', '\t', ','] };
+    let mut out = Vec::new();
+    for tok in text.split(seps).filter(|t| !t.is_empty()) {
+        let tok = if german { tok.replace(',', ".") } else { tok.to_string() };
+        let v: f32 = tok.parse().ok()?;
+        if !v.is_finite() {
+            return None;
+        }
+        out.push(v);
+    }
+    Some(out)
+}
+
 /// Everything about a page that is stored with a drawing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -210,6 +316,10 @@ pub struct PageSettings {
     pub grid: GridSettings,
     pub ruler: RulerSettings,
     pub guides: Vec<Guide>,
+    /// Construction lines.
+    pub clines: Vec<CLine>,
+    /// Colour of the construction lines, RGBA (not premultiplied).
+    pub cline_color: [u8; 4],
 }
 
 impl Default for PageSettings {
@@ -223,6 +333,8 @@ impl Default for PageSettings {
             grid: GridSettings::default(),
             ruler: RulerSettings::default(),
             guides: Vec::new(),
+            clines: Vec::new(),
+            cline_color: [180, 40, 160, 210],
         }
     }
 }
@@ -297,6 +409,11 @@ impl PageSettings {
         self.custom_mm = (finite_pos(self.custom_mm.0, 300.0).clamp(10.0, 100_000.0), finite_pos(self.custom_mm.1, 200.0).clamp(10.0, 100_000.0));
         self.guides.retain(|g| g.pos.is_finite());
         self.guides.truncate(500);
+        self.clines.retain(|l| l.point.0.is_finite() && l.point.1.is_finite() && l.angle.is_finite());
+        for l in &mut self.clines {
+            l.angle = norm_angle(l.angle);
+        }
+        self.clines.truncate(500);
     }
 
     /// As JSON for storage.
@@ -329,6 +446,12 @@ impl PageSettings {
     /// Ruler zero in page mm.
     pub fn ruler_zero_page(&self) -> (f32, f32) {
         (self.to_page(self.ruler.zero_mm.0), self.to_page(self.ruler.zero_mm.1))
+    }
+
+    /// Page mm of a coordinate the user typed (display units, from the ruler zero).
+    pub fn from_shown(&self, v: f32, axis_y: bool) -> f32 {
+        let zero = if axis_y { self.ruler.zero_mm.1 } else { self.ruler.zero_mm.0 };
+        self.to_page(v * self.unit.mm() + zero)
     }
 
     /// A coordinate as shown to the user: page mm → drawing units relative to the ruler zero.
@@ -535,10 +658,56 @@ mod tests {
     }
 
     #[test]
+    fn construction_line_geometry() {
+        let l = CLine::through((0.0, 0.0), (10.0, 10.0)).unwrap();
+        assert!((l.angle - 45.0).abs() < 1e-3);
+        assert!(CLine::through((1.0, 1.0), (1.0, 1.0)).is_none());
+        assert!((CLine::new((0.0, 0.0), -90.0).angle - 90.0).abs() < 1e-4);
+        assert!((CLine::new((0.0, 0.0), 359.99999).angle).abs() < 1e-3);
+        let h = CLine::new((0.0, 5.0), 0.0);
+        let v = CLine::new((3.0, 0.0), 90.0);
+        let p = h.intersect(&v).unwrap();
+        assert!((p.0 - 3.0).abs() < 1e-4 && (p.1 - 5.0).abs() < 1e-4);
+        assert!(h.intersect(&CLine::new((0.0, 9.0), 180.0)).is_none());
+        assert!((h.distance((2.0, 8.0)) - 3.0).abs() < 1e-4);
+        let o = h.offset(h.distance((2.0, 8.0)));
+        assert!(o.distance((7.0, 8.0)).abs() < 1e-4);
+        let q = l.project((10.0, 0.0));
+        assert!((q.0 - 5.0).abs() < 1e-4 && (q.1 - 5.0).abs() < 1e-4);
+        // Bisector of x and y axes near (5, 4): the 45° one.
+        let b = bisector(&CLine::new((0.0, 0.0), 0.0), &CLine::new((0.0, 0.0), 90.0), (5.0, 4.0));
+        assert!((b.angle - 45.0).abs() < 1e-3);
+        let b = bisector(&CLine::new((0.0, 0.0), 0.0), &CLine::new((0.0, 0.0), 90.0), (-5.0, 4.0));
+        assert!((b.angle - 135.0).abs() < 1e-3);
+        // Parallel lines: the middle.
+        let m = bisector(&h, &CLine::new((0.0, 9.0), 0.0), (0.0, 0.0));
+        assert!((m.distance((0.0, 7.0))).abs() < 1e-4);
+        let g = CLine::of_guide(&Guide { vertical: true, pos: 4.0 });
+        assert!((g.angle - 90.0).abs() < 1e-4 && g.distance((4.0, 100.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn typed_numbers() {
+        assert_eq!(parse_numbers("12,5; 30", true), Some(vec![12.5, 30.0]));
+        assert_eq!(parse_numbers("12.5 30", false), Some(vec![12.5, 30.0]));
+        assert_eq!(parse_numbers("12.5,30", false), Some(vec![12.5, 30.0]));
+        assert_eq!(parse_numbers("45°", true), Some(vec![45.0]));
+        assert_eq!(parse_numbers("x", true), None);
+        assert_eq!(parse_numbers("  ", true), Some(vec![]));
+        let mut p = PageSettings::default();
+        p.scale = (1.0, 100.0);
+        p.unit = Unit::M;
+        p.ruler.zero_mm = (1000.0, 0.0);
+        assert!((p.from_shown(2.0, false) - 30.0).abs() < 1e-3);
+        assert!((p.show_coord(p.from_shown(2.0, false), false) - 2.0).abs() < 1e-4);
+    }
+
+    #[test]
     fn json_round_trip_and_sanitize() {
         let mut p = PageSettings::default();
         p.scale = (1.0, 50.0);
         p.guides.push(Guide { vertical: true, pos: 42.0 });
+        p.clines.push(CLine::new((1.0, 2.0), 30.0));
         p.grid.style = GridStyle::Dots;
         let q = PageSettings::from_json(&p.to_json()).unwrap();
         assert_eq!(p, q);

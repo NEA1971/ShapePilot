@@ -54,6 +54,12 @@ pub const COMMANDS: &[Cmd] = &[
     c("draw.polyline", "sp-polyline"),
     c("draw.freeform", "pencil"),
     c("draw.pencil", "pencil-line"),
+    c("cline.two_points", "sp-cline-2p"),
+    c("cline.angle", "sp-cline-angle"),
+    c("cline.horizontal", "sp-cline-h"),
+    c("cline.vertical", "sp-cline-v"),
+    c("cline.parallel", "sp-cline-par"),
+    c("cline.bisector", "sp-cline-bis"),
     // Font and paragraph
     c("font.bold", "sp-bold"),
     c("font.italic", "italic"),
@@ -131,6 +137,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("view.rulers", "ruler"),
     c("view.grid", "grid-3x3"),
     c("view.guides", "separator-vertical"),
+    c("view.clines", "sp-clines"),
     c("view.connection_points", "crosshair"),
     c("view.page_breaks", "scissors-line-dashed"),
     c("view.zoom_in", "zoom-in"),
@@ -165,6 +172,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("snap.to_extensions", "move-diagonal-2"),
     c("snap.to_geometry", "square"),
     c("snap.to_guides", "separator-vertical"),
+    c("snap.to_clines", "sp-clines"),
     c("snap.to_intersections", "sp-intersect"),
     c("snap.to_handles", "move"),
     c("snap.to_vertices", "sp-polyline"),
@@ -201,7 +209,7 @@ pub const COMMANDS: &[Cmd] = &[
 
 /// Switches that are kept as on/off state (Snap & Glue, grid, ortho, polar, stencil window).
 pub fn is_toggle(id: &str) -> bool {
-    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "view.rulers" | "view.guides" | "draw.ortho" | "draw.polar" | "window.stencils")
+    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "view.rulers" | "view.guides" | "view.clines" | "draw.ortho" | "draw.polar" | "window.stencils")
 }
 
 /// The commands that work in this version; the others are shown greyed out.
@@ -209,6 +217,7 @@ pub fn is_active(id: &str) -> bool {
     is_toggle(id)
         || id.starts_with("polar.")
         || id.starts_with("dock.")
+        || id.starts_with("cline.")
         || matches!(
             id,
             "file.exit"
@@ -237,16 +246,28 @@ pub fn is_active(id: &str) -> bool {
 /// The switches that are on in a new installation (as in Visio: snap and glue on, snap to ruler,
 /// grid, alignment box and connection points, glue to guides and connection points, the centre
 /// axes and linear extensions, grid shown).
+/// Switches added with version 0.4 or later: stored settings without a "seen" list (from 0.3.x)
+/// did not know them, so they start with their default.
+pub const TOGGLES_SINCE_0_4: &[&str] = &["view.rulers", "view.guides", "view.clines", "snap.to_guides", "snap.to_clines", "snap.to_intersections"];
+
+/// All switches.
+pub fn all_toggles() -> Vec<&'static str> {
+    COMMANDS.iter().map(|c| c.id).filter(|id| is_toggle(id)).collect()
+}
+
 pub const TOGGLES_DEFAULT: &[&str] = &[
     "snap.enabled",
     "glue.enabled",
     "view.grid",
     "view.rulers",
     "view.guides",
+    "view.clines",
     "window.stencils",
     "snap.to_ruler",
     "snap.to_grid",
     "snap.to_guides",
+    "snap.to_clines",
+    "snap.to_intersections",
     "snap.to_alignment_box",
     "snap.to_connection_points",
     "glue.to_guides",
@@ -269,6 +290,7 @@ pub fn toggle_options(id: &str) -> &'static [&'static str] {
             "snap.to_extensions",
             "snap.to_geometry",
             "snap.to_guides",
+            "snap.to_clines",
             "snap.to_intersections",
             "snap.to_handles",
             "snap.to_vertices",
@@ -411,6 +433,14 @@ pub const TABS: &[Tab] = &[
                 items: &[Small(&["draw.rectangle", "draw.ellipse", "draw.line"]), Small(&["draw.arc", "draw.polyline", "draw.freeform"]), Small(&["draw.pencil"])],
             },
             Group {
+                title: "grp.clines",
+                items: &[
+                    Large("cline.two_points"),
+                    Small(&["cline.angle", "cline.horizontal", "cline.vertical"]),
+                    Small(&["cline.parallel", "cline.bisector"]),
+                ],
+            },
+            Group {
                 title: "grp.font",
                 items: &[
                     Combo("font.name", "Arial", 110.0),
@@ -501,7 +531,7 @@ pub const TABS: &[Tab] = &[
         groups: &[
             Group {
                 title: "grp.show",
-                items: &[Small(&["view.rulers", "view.grid", "view.guides"]), Small(&["view.connection_points", "view.page_breaks"])],
+                items: &[Small(&["view.rulers", "view.grid", "view.guides"]), Small(&["view.clines", "view.connection_points", "view.page_breaks"])],
             },
             Group {
                 title: "grp.zoom",
@@ -620,6 +650,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("view.rulers"),
             M("view.grid"),
             M("view.guides"),
+            M("view.clines"),
             M("view.connection_points"),
             M("view.page_breaks"),
             S,
@@ -694,6 +725,10 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             Sub(
                 "grp.draw",
                 &[M("draw.pencil"), M("draw.freeform"), M("draw.line"), M("draw.arc"), M("draw.rectangle"), M("draw.ellipse"), M("draw.polyline")],
+            ),
+            Sub(
+                "grp.clines",
+                &[M("cline.two_points"), M("cline.angle"), M("cline.horizontal"), M("cline.vertical"), M("cline.parallel"), M("cline.bisector")],
             ),
             S,
             M("tools.snap"),

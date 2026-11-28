@@ -3,6 +3,7 @@
 
 use egui::{Align2, Color32, CursorIcon, FontId, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
+use crate::clines::ClDraft;
 use crate::page::{self, GridStyle, View};
 use crate::widgets::accent;
 use crate::{ShapeApp, tr};
@@ -40,6 +41,8 @@ pub enum Drag {
     Guide { vertical: bool, index: Option<usize>, pos: f32 },
     /// The ruler zero point, from the ruler corner.
     Zero,
+    /// A construction line, to pass through `point` (page mm).
+    CLine { index: usize, point: (f32, f32) },
 }
 
 /// State of the drawing area.
@@ -59,6 +62,16 @@ pub struct Canvas {
     fitted_size: (f32, f32),
     /// Guide under the pointer when the context menu opened.
     menu_guide: Option<usize>,
+    /// Construction line under the pointer when the context menu opened.
+    menu_cline: Option<usize>,
+    /// The construction line tool at work.
+    pub tool: Option<ClDraft>,
+    /// Selected construction line (Delete removes it).
+    pub selected: Option<usize>,
+    /// Line under the pointer while a tool picks lines.
+    pub hover_line: Option<page::CLine>,
+    /// Last angle used with "point and angle".
+    pub last_angle: f32,
 }
 
 impl Default for Canvas {
@@ -73,6 +86,11 @@ impl Default for Canvas {
             size: (800.0, 600.0),
             fitted_size: (0.0, 0.0),
             menu_guide: None,
+            menu_cline: None,
+            tool: None,
+            selected: None,
+            hover_line: None,
+            last_angle: 0.0,
         }
     }
 }
@@ -127,6 +145,7 @@ impl ShapeApp {
             if self.toggles.contains("view.guides") {
                 self.paint_guides(&painter, canvas, center);
             }
+            self.paint_clines(&painter, canvas, center);
             self.paint_cursor(&painter, center);
 
             if rulers {
@@ -174,16 +193,53 @@ impl ShapeApp {
             self.canvas.snapped = flags;
         }
 
-        // Guides: hover, drag existing ones with the left button.
-        let hovered_guide = pointer.and_then(|p| self.guide_at(center, p));
-        if hovered_guide.is_some() && self.canvas.drag == Drag::None && self.toggles.contains("view.guides") {
+        // Guides and construction lines: hover, select, drag with the left button.
+        let tool = self.canvas.tool.is_some();
+        let hovered_guide = if tool { None } else { pointer.and_then(|p| self.guide_at(center, p)) };
+        let hovered_cline = if tool || hovered_guide.is_some() { None } else { pointer.and_then(|p| self.cline_at(center, p)) };
+        if (hovered_guide.is_some() || hovered_cline.is_some()) && self.canvas.drag == Drag::None {
             ui.ctx().set_cursor_icon(CursorIcon::Move);
         }
-        if resp.drag_started_by(PointerButton::Primary)
-            && let Some(i) = hovered_guide
-            && let Some(g) = self.page.guides.get(i)
-        {
-            self.canvas.drag = Drag::Guide { vertical: g.vertical, index: Some(i), pos: g.pos };
+        if tool {
+            let wants_line = self.canvas.tool.as_ref().is_some_and(ClDraft::wants_line);
+            self.canvas.hover_line = if wants_line { pointer.and_then(|p| self.line_ref_at(center, p)) } else { None };
+            if wants_line {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            } else {
+                ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+            }
+            if resp.clicked()
+                && let Some(c) = self.canvas.cursor
+            {
+                if wants_line {
+                    let line = self.canvas.hover_line;
+                    self.cl_pick(line, c);
+                } else {
+                    self.cl_point(c);
+                }
+            }
+        } else {
+            self.canvas.hover_line = None;
+            if resp.drag_started_by(PointerButton::Primary) {
+                if let Some(i) = hovered_guide
+                    && let Some(g) = self.page.guides.get(i)
+                {
+                    self.canvas.drag = Drag::Guide { vertical: g.vertical, index: Some(i), pos: g.pos };
+                } else if let Some(i) = hovered_cline
+                    && let Some(c) = self.canvas.cursor
+                {
+                    self.canvas.drag = Drag::CLine { index: i, point: c };
+                    self.canvas.selected = Some(i);
+                }
+            }
+            if resp.clicked() {
+                self.canvas.selected = hovered_cline;
+            }
+            if resp.double_clicked()
+                && let Some(i) = hovered_cline
+            {
+                self.open_cline_dialog(i);
+            }
         }
         if let Drag::Guide { vertical, index: Some(i), .. } = self.canvas.drag {
             if let Some(c) = self.canvas.cursor {
@@ -194,13 +250,39 @@ impl ShapeApp {
                 self.finish_guide_drag(on_canvas);
             }
         }
+        if let Drag::CLine { index, .. } = self.canvas.drag {
+            if let Some(c) = self.canvas.cursor {
+                self.canvas.drag = Drag::CLine { index, point: c };
+            }
+            if resp.drag_stopped() {
+                let on_canvas = pointer.is_some_and(|p| resp.rect.contains(p));
+                self.finish_cline_drag(on_canvas);
+            }
+        }
 
         // Context menu: delete a guide, zoom.
         if resp.secondary_clicked() {
             self.canvas.menu_guide = hovered_guide;
+            self.canvas.menu_cline = hovered_cline;
         }
         let lang = self.lang;
         resp.context_menu(|ui| {
+            if self.canvas.tool.is_some() && ui.button(tr(lang, "cl.finish")).clicked() {
+                self.end_cline_tool();
+                ui.close();
+            }
+            if let Some(i) = self.canvas.menu_cline {
+                if ui.button(tr(lang, "cl.delete")).clicked() {
+                    self.delete_cline(i);
+                    self.canvas.menu_cline = None;
+                    ui.close();
+                }
+                if ui.button(tr(lang, "cl.properties")).clicked() {
+                    self.open_cline_dialog(i);
+                    ui.close();
+                }
+                ui.separator();
+            }
             if let Some(i) = self.canvas.menu_guide
                 && ui.button(tr(lang, "guide.delete")).clicked()
             {
@@ -263,6 +345,9 @@ impl ShapeApp {
         }
         let zoom = self.canvas.view.zoom.max(page::ZOOM_MIN);
         let reach = SNAP_PX / zoom;
+        if let Some(p) = self.snap_to_lines(raw, reach) {
+            return (p, (true, true));
+        }
         let raw_axis = |axis: usize| if axis == 0 { raw.0 } else { raw.1 };
         let mut out = [None::<f32>, None::<f32>];
         // Guides (the nearest one), except the one being dragged.

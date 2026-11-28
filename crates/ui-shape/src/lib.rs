@@ -10,6 +10,7 @@
 //! [`ShapeApp::requests`] after each frame.
 
 mod canvas;
+mod clines;
 pub mod commands;
 mod dialogs;
 pub mod i18n;
@@ -203,11 +204,12 @@ impl ShapeApp {
     pub fn settings(&self) -> String {
         let toggles: Vec<&str> = self.toggles.iter().map(String::as_str).collect();
         format!(
-            "mode={};collapsed={};qat={};toggles={};polar={};dock={};sb={};measures={};wheel={}",
+            "mode={};collapsed={};qat={};toggles={};seen={};polar={};dock={};sb={};measures={};wheel={}",
             self.mode.code(),
             u8::from(self.collapsed),
             self.qat.join(","),
             toggles.join(","),
+            commands::all_toggles().join(","),
             self.polar_step,
             self.dock.code(),
             self.status_toggles.join(","),
@@ -218,6 +220,8 @@ impl ShapeApp {
 
     /// Apply stored [`Self::settings`]; unknown parts and commands are ignored.
     pub fn apply_settings(&mut self, text: &str) {
+        let mut stored: Option<std::collections::BTreeSet<String>> = None;
+        let mut seen: Option<Vec<String>> = None;
         for part in text.split(';') {
             let Some((k, v)) = part.split_once('=') else { continue };
             match k.trim() {
@@ -227,8 +231,9 @@ impl ShapeApp {
                     self.qat = v.split(',').map(str::trim).filter(|id| commands::find(id).is_some()).take(20).map(String::from).collect();
                 }
                 "toggles" => {
-                    self.toggles = v.split(',').map(str::trim).filter(|id| commands::is_toggle(id)).map(String::from).collect();
+                    stored = Some(v.split(',').map(str::trim).filter(|id| commands::is_toggle(id)).map(String::from).collect());
                 }
+                "seen" => seen = Some(v.split(',').map(str::trim).map(String::from).collect()),
                 "polar" => {
                     if let Ok(step) = v.trim().parse::<u16>()
                         && [5, 15, 30, 45, 90].contains(&step)
@@ -245,6 +250,18 @@ impl ShapeApp {
                 "wheel" => self.wheel = if v.trim() == "visio" { Wheel::Visio } else { Wheel::Cad },
                 _ => {}
             }
+        }
+        // Switches that are newer than the stored settings start with their default.
+        if let Some(mut toggles) = stored {
+            let seen = seen.unwrap_or_else(|| {
+                commands::all_toggles().into_iter().filter(|id| !commands::TOGGLES_SINCE_0_4.contains(id)).map(String::from).collect()
+            });
+            for d in commands::TOGGLES_DEFAULT {
+                if !seen.iter().any(|s| s == d) {
+                    toggles.insert((*d).to_string());
+                }
+            }
+            self.toggles = toggles;
         }
     }
 
@@ -273,6 +290,7 @@ impl ShapeApp {
             if self.toggles.contains("window.stencils") {
                 self.stencils(ui);
             }
+            self.cline_bar(ui);
             self.drawing_area(ui);
         }
         self.about(ui.ctx());
@@ -295,6 +313,15 @@ impl ShapeApp {
         if self.backstage && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.backstage = false;
         }
+        if self.canvas.tool.is_some() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.end_cline_tool();
+        }
+        if let Some(i) = self.canvas.selected
+            && !ctx.wants_keyboard_input()
+            && ctx.input_mut(|inp| inp.consume_key(Modifiers::NONE, Key::Delete))
+        {
+            self.delete_cline(i);
+        }
     }
 
     /// Carry out command `id`; one that is not available yet says so in the status bar.
@@ -309,6 +336,10 @@ impl ShapeApp {
         if let Some(step) = id.strip_prefix("polar.").and_then(|v| v.parse::<u16>().ok()) {
             self.polar_step = step;
             self.toggles.insert("draw.polar".to_string());
+            return;
+        }
+        if let Some(tool) = clines::ClTool::from_cmd(id) {
+            self.start_cline_tool(tool);
             return;
         }
         if let Some(side) = id.strip_prefix("dock.") {
@@ -1012,6 +1043,11 @@ mod tests {
         assert_eq!((b.polar_step, b.dock, b.show_measures), (45, Dock::Right, false));
         assert_eq!(b.status_toggles, a.status_toggles);
         b.apply_settings("toggles=snap.enabled,file.save,junk;polar=7;dock=x");
+        // Settings from before 0.4 know nothing of the newer switches: those start switched on.
+        assert!(b.toggles.contains("snap.enabled") && !b.toggles.contains("file.save"));
+        assert!(b.toggles.contains("view.rulers") && b.toggles.contains("view.clines"));
+        assert!(!b.toggles.contains("view.grid"));
+        b.apply_settings(&format!("toggles=snap.enabled;seen={}", commands::all_toggles().join(",")));
         assert_eq!(b.toggles.len(), 1);
         assert_eq!((b.polar_step, b.dock), (45, Dock::Left));
     }
