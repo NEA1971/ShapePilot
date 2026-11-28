@@ -136,9 +136,15 @@ pub fn today_now(f: DateFmt) -> (String, String) {
 }
 
 /// Fold mark positions (DIN 824) for a sheet of `w` × `h` mm with the title block bottom right:
-/// x positions of vertical fold lines and y positions of horizontal ones. Form A: first fold
-/// 190 mm from the right edge, the leftmost part 210 mm wide (20 mm filing margin), the rest in
-/// equal parts; across: 297 mm from the bottom, the rest in equal parts. Form B: parts of 210 mm.
+/// x positions of vertical fold lines (and, for form A, the 20 mm filing margin mark) and y
+/// positions of horizontal ones.
+///
+/// Form A, A0–A3 landscape, as in the standard's figures: A3 125 | 105 | 190; A2 210 | 192 | 192;
+/// A1 210 | 190 | intermediate fold | 190; A0 210 | rest fold | 4 × 190; across 297 mm from the
+/// bottom, every 297 mm (A0: 297 and 594). Other sizes: 190 mm from the right; if what is left is at most
+/// 400 mm, the second fold lies halfway between it and the filing margin (so the folded edge comes
+/// back onto the 20 mm mark), otherwise a 210 mm part on the left and equal parts between.
+/// Form B: parts of at most 210 mm from the right.
 pub fn fold_lines(kind: FoldKind, w: f32, h: f32) -> (Vec<f32>, Vec<f32>) {
     let mut xs = Vec::new();
     let mut ys = Vec::new();
@@ -156,13 +162,27 @@ pub fn fold_lines(kind: FoldKind, w: f32, h: f32) -> (Vec<f32>, Vec<f32>) {
             out.push(from + i as f32 * step);
         }
     };
+    let is = |a: f32, b: f32| (w - a).abs() < 1.0 && (h - b).abs() < 1.0;
     match kind {
         FoldKind::FormA if w > 210.0 + 0.5 => {
-            let first = w - 190.0;
-            xs.push(first);
-            if first > 210.0 + 0.5 {
-                xs.push(210.0);
-                split(210.0, first, 190.0, &mut xs);
+            xs.push(20.0);
+            if is(420.0, 297.0) {
+                xs.extend([125.0, 230.0]);
+            } else if is(594.0, 420.0) {
+                xs.extend([210.0, 402.0]);
+            } else if is(841.0, 594.0) {
+                xs.extend([210.0, 400.0, 525.5, 651.0]);
+            } else if is(1189.0, 841.0) {
+                xs.extend([210.0, 319.5, 429.0, 619.0, 809.0, 999.0]);
+            } else {
+                let first = w - 190.0;
+                xs.push(first);
+                if first <= 400.0 {
+                    xs.push((first + 20.0) / 2.0);
+                } else {
+                    xs.push(210.0);
+                    split(210.0, first, 190.0, &mut xs);
+                }
             }
         }
         FoldKind::FormB if w > 210.0 + 0.5 => {
@@ -172,9 +192,11 @@ pub fn fold_lines(kind: FoldKind, w: f32, h: f32) -> (Vec<f32>, Vec<f32>) {
         }
         _ => {}
     }
-    if h > 297.0 + 0.5 {
-        ys.push(297.0);
-        split(297.0, h, 297.0, &mut ys);
+    // Across: every 297 mm from the bottom.
+    let mut y = 297.0;
+    while y < h - 0.5 && ys.len() < 20 {
+        ys.push(y);
+        y += 297.0;
     }
     xs.retain(|x| *x > 0.5 && *x < w - 0.5);
     xs.sort_by(f32::total_cmp);
@@ -602,14 +624,15 @@ mod tests {
 
     #[test]
     fn fold_marks_din_824() {
-        // A3 landscape, form A: 190 mm from the right, then the 20 mm filing margin part.
-        assert_eq!(fold_lines(FoldKind::FormA, 420.0, 297.0), (vec![210.0, 230.0], vec![]));
+        // As in the figures of DIN 824 form A.
+        assert_eq!(fold_lines(FoldKind::FormA, 420.0, 297.0), (vec![20.0, 125.0, 230.0], vec![]));
+        assert_eq!(fold_lines(FoldKind::FormA, 594.0, 420.0), (vec![20.0, 210.0, 402.0], vec![297.0]));
+        assert_eq!(fold_lines(FoldKind::FormA, 841.0, 594.0), (vec![20.0, 210.0, 400.0, 525.5, 651.0], vec![297.0]));
+        assert_eq!(fold_lines(FoldKind::FormA, 1189.0, 841.0), (vec![20.0, 210.0, 319.5, 429.0, 619.0, 809.0, 999.0], vec![297.0, 594.0]));
         // A4 needs none.
-        assert_eq!(fold_lines(FoldKind::FormA, 297.0, 210.0).1, Vec::<f32>::new());
-        let (xs, ys) = fold_lines(FoldKind::FormA, 841.0, 594.0);
-        assert_eq!(*xs.last().unwrap(), 651.0);
-        assert!(xs.contains(&210.0));
-        assert_eq!(ys, vec![297.0]);
+        assert_eq!(fold_lines(FoldKind::FormA, 297.0, 210.0), (vec![], vec![]));
+        // Other sizes: the second fold brings the edge back onto the 20 mm mark.
+        assert_eq!(fold_lines(FoldKind::FormA, 450.0, 297.0).0, vec![20.0, 140.0, 260.0]);
         let (xs, _) = fold_lines(FoldKind::FormB, 594.0, 420.0);
         assert_eq!(xs, vec![192.0, 384.0]);
         assert_eq!(fold_lines(FoldKind::None, 841.0, 594.0), (vec![], vec![]));

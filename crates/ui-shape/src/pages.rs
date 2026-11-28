@@ -355,16 +355,24 @@ pub(crate) fn paint_frame_on(
         line((0.0, my), (x0 + 5.0, my), mark);
         line((w, my), (x1 - 5.0, my), mark);
     }
-    // Fold marks (DIN 824): short ticks at the paper edges.
+    // Fold marks (DIN 824): dotted, 8 mm in from the paper edges, so they read as marks and not
+    // as lines of the drawing.
     let (fx, fy) = frames::fold_lines(t.fold, w, h);
-    let tick = Stroke::new((0.35 * zoom).max(0.8), ink);
+    let dot = (0.25 * zoom).max(0.9);
+    let dots = |a: (f32, f32), b: (f32, f32)| {
+        let n = 8;
+        for i in 0..=n {
+            let k = i as f32 / n as f32;
+            painter.circle_filled(to((a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k)), dot, ink);
+        }
+    };
     for x in fx {
-        line((x, h), (x, h - 5.0), tick);
-        line((x, 0.0), (x, 5.0), tick);
+        dots((x, h), (x, h - 8.0));
+        dots((x, 0.0), (x, 8.0));
     }
     for y in fy {
-        line((0.0, y), (5.0, y), tick);
-        line((w, y), (w - 5.0, y), tick);
+        dots((0.0, y), (8.0, y));
+        dots((w, y), (w - 8.0, y));
     }
     // Header and footer, only on frames without fields: in the margin if there is room, else
     // just inside the frame.
