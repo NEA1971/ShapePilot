@@ -148,7 +148,8 @@ pub fn today_now(f: DateFmt) -> (String, String) {
 pub fn fold_lines(kind: FoldKind, w: f32, h: f32) -> (Vec<f32>, Vec<f32>) {
     let mut xs = Vec::new();
     let mut ys = Vec::new();
-    if kind == FoldKind::None || !(w.is_finite() && h.is_finite()) {
+    // A4 and smaller (also A4 landscape) is filed as it is.
+    if kind == FoldKind::None || !(w.is_finite() && h.is_finite()) || (w <= 297.5 && h <= 297.5) {
         return (xs, ys);
     }
     let split = |from: f32, to: f32, max: f32, out: &mut Vec<f32>| {
