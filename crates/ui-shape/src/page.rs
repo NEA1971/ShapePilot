@@ -1,0 +1,550 @@
+//! The page of a drawing and how it is shown: paper format, drawing scale and units, grid,
+//! rulers and guides ([`PageSettings`], stored per drawing), and the view onto it ([`View`]: zoom
+//! and position). Pure data and arithmetic, no drawing.
+//!
+//! Coordinates: "page mm" are millimetres on the paper, origin at the bottom left of the page,
+//! y up (as in Visio). "Drawing mm" are real-world millimetres: page mm divided by the scale
+//! ratio (1:100 → 1 page mm = 100 drawing mm). Units (mm, cm, m, inch) only affect display.
+
+use serde::{Deserialize, Serialize};
+
+/// Paper formats.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PaperFormat {
+    A0,
+    A1,
+    A2,
+    A3,
+    #[default]
+    A4,
+    A5,
+    Letter,
+    Legal,
+    /// Width and height from [`PageSettings::custom_mm`].
+    Custom,
+}
+
+impl PaperFormat {
+    /// All formats, in menu order.
+    pub const ALL: [PaperFormat; 9] =
+        [PaperFormat::A0, PaperFormat::A1, PaperFormat::A2, PaperFormat::A3, PaperFormat::A4, PaperFormat::A5, PaperFormat::Letter, PaperFormat::Legal, PaperFormat::Custom];
+
+    /// Portrait size (width, height) in mm; `None` for [`PaperFormat::Custom`].
+    pub fn portrait_mm(self) -> Option<(f32, f32)> {
+        Some(match self {
+            PaperFormat::A0 => (841.0, 1189.0),
+            PaperFormat::A1 => (594.0, 841.0),
+            PaperFormat::A2 => (420.0, 594.0),
+            PaperFormat::A3 => (297.0, 420.0),
+            PaperFormat::A4 => (210.0, 297.0),
+            PaperFormat::A5 => (148.0, 210.0),
+            PaperFormat::Letter => (215.9, 279.4),
+            PaperFormat::Legal => (215.9, 355.6),
+            PaperFormat::Custom => return None,
+        })
+    }
+
+    /// Short name (A4, Letter …); Custom has a translated text.
+    pub fn name(self) -> &'static str {
+        match self {
+            PaperFormat::A0 => "A0",
+            PaperFormat::A1 => "A1",
+            PaperFormat::A2 => "A2",
+            PaperFormat::A3 => "A3",
+            PaperFormat::A4 => "A4",
+            PaperFormat::A5 => "A5",
+            PaperFormat::Letter => "Letter",
+            PaperFormat::Legal => "Legal",
+            PaperFormat::Custom => "page.custom",
+        }
+    }
+}
+
+/// Display units.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Unit {
+    #[default]
+    Mm,
+    Cm,
+    M,
+    Inch,
+}
+
+impl Unit {
+    pub const ALL: [Unit; 4] = [Unit::Mm, Unit::Cm, Unit::M, Unit::Inch];
+
+    /// Millimetres per unit.
+    pub fn mm(self) -> f32 {
+        match self {
+            Unit::Mm => 1.0,
+            Unit::Cm => 10.0,
+            Unit::M => 1000.0,
+            Unit::Inch => 25.4,
+        }
+    }
+
+    /// The unit symbol.
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Unit::Mm => "mm",
+            Unit::Cm => "cm",
+            Unit::M => "m",
+            Unit::Inch => "in",
+        }
+    }
+
+    /// Decimals shown for a coordinate.
+    pub fn decimals(self) -> usize {
+        match self {
+            Unit::Mm => 1,
+            Unit::Cm => 2,
+            Unit::M | Unit::Inch => 3,
+        }
+    }
+}
+
+/// Fine, normal or coarse (grid and ruler density).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Density {
+    Fine,
+    #[default]
+    Normal,
+    Coarse,
+}
+
+impl Density {
+    pub const ALL: [Density; 3] = [Density::Fine, Density::Normal, Density::Coarse];
+
+    /// Minimum distance in screen points between grid lines.
+    pub fn grid_px(self) -> f32 {
+        match self {
+            Density::Fine => 8.0,
+            Density::Normal => 16.0,
+            Density::Coarse => 32.0,
+        }
+    }
+
+    /// Minimum distance in screen points between ruler labels.
+    pub fn label_px(self) -> f32 {
+        match self {
+            Density::Fine => 40.0,
+            Density::Normal => 64.0,
+            Density::Coarse => 100.0,
+        }
+    }
+}
+
+/// Grid lines or dots.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GridStyle {
+    #[default]
+    Lines,
+    Dots,
+}
+
+/// Grid settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GridSettings {
+    /// Variable (adapts to the zoom) or fixed spacing.
+    pub variable: bool,
+    /// Density of the variable grid.
+    pub density: Density,
+    /// Fixed spacing (horizontal, vertical) in drawing mm.
+    pub fixed_mm: (f32, f32),
+    pub style: GridStyle,
+    /// Line width (or dot diameter) in screen points.
+    pub width: f32,
+    /// Colour with transparency, RGBA (not premultiplied).
+    pub color: [u8; 4],
+    /// Every n-th line is a major line; 0 = none.
+    pub major_every: u32,
+    pub major_color: [u8; 4],
+    /// Origin of the grid in drawing mm (from the page origin).
+    pub origin_mm: (f32, f32),
+}
+
+impl Default for GridSettings {
+    fn default() -> Self {
+        Self {
+            variable: true,
+            density: Density::Normal,
+            fixed_mm: (5.0, 5.0),
+            style: GridStyle::Lines,
+            width: 1.0,
+            color: [120, 140, 170, 60],
+            major_every: 5,
+            major_color: [90, 110, 150, 110],
+            origin_mm: (0.0, 0.0),
+        }
+    }
+}
+
+/// Ruler settings.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RulerSettings {
+    pub density: Density,
+    /// Ruler zero point in drawing mm (from the page origin).
+    pub zero_mm: (f32, f32),
+}
+
+/// A guide: a vertical line at x or a horizontal line at y, in page mm.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Guide {
+    pub vertical: bool,
+    pub pos: f32,
+}
+
+/// Everything about a page that is stored with a drawing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PageSettings {
+    pub format: PaperFormat,
+    pub landscape: bool,
+    /// Size of a custom format (width, height) in mm, before `landscape` is applied.
+    pub custom_mm: (f32, f32),
+    /// Drawing scale page : drawing, e.g. (1, 100) for 1:100.
+    pub scale: (f32, f32),
+    pub unit: Unit,
+    pub grid: GridSettings,
+    pub ruler: RulerSettings,
+    pub guides: Vec<Guide>,
+}
+
+impl Default for PageSettings {
+    fn default() -> Self {
+        Self {
+            format: PaperFormat::A4,
+            landscape: true,
+            custom_mm: (300.0, 200.0),
+            scale: (1.0, 1.0),
+            unit: Unit::Mm,
+            grid: GridSettings::default(),
+            ruler: RulerSettings::default(),
+            guides: Vec::new(),
+        }
+    }
+}
+
+/// Scale presets (page, drawing) offered in the page setup.
+pub const SCALES: &[(f32, f32)] = &[
+    (1.0, 1.0),
+    (1.0, 2.0),
+    (1.0, 5.0),
+    (1.0, 10.0),
+    (1.0, 20.0),
+    (1.0, 50.0),
+    (1.0, 100.0),
+    (1.0, 200.0),
+    (1.0, 500.0),
+    (1.0, 1000.0),
+    (2.0, 1.0),
+    (5.0, 1.0),
+    (10.0, 1.0),
+];
+
+fn finite_pos(v: f32, fallback: f32) -> f32 {
+    if v.is_finite() && v > 0.0 { v } else { fallback }
+}
+
+impl PageSettings {
+    /// Page size (width, height) in page mm, orientation applied.
+    pub fn size_mm(&self) -> (f32, f32) {
+        let (w, h) = self.format.portrait_mm().unwrap_or((finite_pos(self.custom_mm.0, 210.0), finite_pos(self.custom_mm.1, 297.0)));
+        let (w, h) = (w.clamp(10.0, 100_000.0), h.clamp(10.0, 100_000.0));
+        let (short, long) = (w.min(h), w.max(h));
+        if self.format == PaperFormat::Custom {
+            if self.landscape { (w.max(h), w.min(h)) } else { (w, h) }
+        } else if self.landscape {
+            (long, short)
+        } else {
+            (short, long)
+        }
+    }
+
+    /// Page mm per drawing mm (1:100 → 0.01).
+    pub fn ratio(&self) -> f32 {
+        let (p, d) = (finite_pos(self.scale.0, 1.0), finite_pos(self.scale.1, 1.0));
+        (p / d).clamp(1e-6, 1e6)
+    }
+
+    /// Drawing mm of a page-mm length.
+    pub fn to_drawing(&self, page_mm: f32) -> f32 {
+        page_mm / self.ratio()
+    }
+
+    /// Page mm of a drawing-mm length.
+    pub fn to_page(&self, drawing_mm: f32) -> f32 {
+        drawing_mm * self.ratio()
+    }
+
+    /// "1:100" or "2:1".
+    pub fn scale_text(&self) -> String {
+        format!("{}:{}", trim_num(self.scale.0), trim_num(self.scale.1))
+    }
+
+    /// Bring stored values into safe ranges (they may come from an edited or old file).
+    pub fn sanitize(&mut self) {
+        let g = &mut self.grid;
+        g.fixed_mm = (finite_pos(g.fixed_mm.0, 5.0).clamp(0.01, 1e7), finite_pos(g.fixed_mm.1, 5.0).clamp(0.01, 1e7));
+        g.width = finite_pos(g.width, 1.0).clamp(0.5, 4.0);
+        g.major_every = g.major_every.min(100);
+        let fin = |v: f32| if v.is_finite() { v.clamp(-1e9, 1e9) } else { 0.0 };
+        g.origin_mm = (fin(g.origin_mm.0), fin(g.origin_mm.1));
+        self.ruler.zero_mm = (fin(self.ruler.zero_mm.0), fin(self.ruler.zero_mm.1));
+        self.scale = (finite_pos(self.scale.0, 1.0).clamp(1e-3, 1e6), finite_pos(self.scale.1, 1.0).clamp(1e-3, 1e6));
+        self.custom_mm = (finite_pos(self.custom_mm.0, 300.0).clamp(10.0, 100_000.0), finite_pos(self.custom_mm.1, 200.0).clamp(10.0, 100_000.0));
+        self.guides.retain(|g| g.pos.is_finite());
+        self.guides.truncate(500);
+    }
+
+    /// As JSON for storage.
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// From stored JSON; `None` when it cannot be read.
+    pub fn from_json(text: &str) -> Option<PageSettings> {
+        let mut p: PageSettings = serde_json::from_str(text).ok()?;
+        p.sanitize();
+        Some(p)
+    }
+
+    /// Grid spacing (x, y) in page mm at `zoom` screen points per page mm.
+    pub fn grid_step_page(&self, zoom: f32) -> (f32, f32) {
+        if self.grid.variable {
+            let s = nice_step(self.grid.density.grid_px(), zoom, self.ratio(), self.unit);
+            (s, s)
+        } else {
+            (self.to_page(self.grid.fixed_mm.0), self.to_page(self.grid.fixed_mm.1))
+        }
+    }
+
+    /// Grid origin in page mm.
+    pub fn grid_origin_page(&self) -> (f32, f32) {
+        (self.to_page(self.grid.origin_mm.0), self.to_page(self.grid.origin_mm.1))
+    }
+
+    /// Ruler zero in page mm.
+    pub fn ruler_zero_page(&self) -> (f32, f32) {
+        (self.to_page(self.ruler.zero_mm.0), self.to_page(self.ruler.zero_mm.1))
+    }
+
+    /// A coordinate as shown to the user: page mm → drawing units relative to the ruler zero.
+    pub fn show_coord(&self, page_mm: f32, axis_y: bool) -> f32 {
+        let zero = if axis_y { self.ruler.zero_mm.1 } else { self.ruler.zero_mm.0 };
+        (self.to_drawing(page_mm) - zero) / self.unit.mm()
+    }
+}
+
+/// `1`, `2.5`, `100` (no trailing zeros).
+pub fn trim_num(v: f32) -> String {
+    let s = format!("{v:.3}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s.is_empty() || s == "-0" { "0".to_string() } else { s.to_string() }
+}
+
+/// The smallest step of 1, 2 or 5 × 10ⁿ display units whose length on screen is at least
+/// `min_px`, as page mm.
+pub fn nice_step(min_px: f32, zoom: f32, ratio: f32, unit: Unit) -> f32 {
+    // Page mm per display unit.
+    let unit_page = unit.mm() * ratio;
+    let px_per_unit = zoom * unit_page;
+    if !(px_per_unit.is_finite() && px_per_unit > 0.0 && min_px > 0.0) {
+        return unit_page.max(1e-6);
+    }
+    let need = min_px / px_per_unit; // in display units
+    let mut p = 10f32.powf(need.log10().floor());
+    for _ in 0..4 {
+        for m in [1.0, 2.0, 5.0] {
+            let s = m * p;
+            if s >= need * 0.999 {
+                return s * unit_page;
+            }
+        }
+        p *= 10.0;
+    }
+    need * unit_page
+}
+
+/// Indices `i` with `origin + i·step` inside `[lo, hi]`, at most `cap` of them; `None` if there
+/// would be more (too dense to draw) or the step is unusable.
+pub fn line_range(origin: f32, step: f32, lo: f32, hi: f32, cap: i64) -> Option<(i64, i64)> {
+    if !(step.is_finite() && step > 0.0 && lo.is_finite() && hi.is_finite() && origin.is_finite()) {
+        return None;
+    }
+    let a = ((lo - origin) / step).ceil();
+    let b = ((hi - origin) / step).floor();
+    if !(a.is_finite() && b.is_finite()) || b - a > cap as f32 {
+        return None;
+    }
+    Some((a as i64, b as i64))
+}
+
+/// Snap `v` to the nearest `origin + i·step`.
+pub fn snap_to_step(v: f32, origin: f32, step: f32) -> f32 {
+    if !(step.is_finite() && step > 0.0) {
+        return v;
+    }
+    origin + ((v - origin) / step).round() * step
+}
+
+/// Screen points per page mm at 100 % (96 dpi: 1 mm = 3.78 points).
+pub const ZOOM_100: f32 = 96.0 / 25.4;
+
+/// Zoom limits in screen points per page mm.
+pub const ZOOM_MIN: f32 = 0.02;
+pub const ZOOM_MAX: f32 = 400.0;
+
+/// The view onto the page: which page point is at the centre of the canvas, and the zoom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    /// Page mm at the centre of the canvas.
+    pub center: (f32, f32),
+    /// Screen points per page mm.
+    pub zoom: f32,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self { center: (148.5, 105.0), zoom: ZOOM_100 }
+    }
+}
+
+impl View {
+    /// Screen position of page point `p` in a canvas centred at `canvas_center`.
+    pub fn to_screen(&self, canvas_center: (f32, f32), p: (f32, f32)) -> (f32, f32) {
+        (canvas_center.0 + (p.0 - self.center.0) * self.zoom, canvas_center.1 - (p.1 - self.center.1) * self.zoom)
+    }
+
+    /// Page point under screen position `s`.
+    pub fn to_page(&self, canvas_center: (f32, f32), s: (f32, f32)) -> (f32, f32) {
+        let z = self.zoom.max(ZOOM_MIN);
+        (self.center.0 + (s.0 - canvas_center.0) / z, self.center.1 - (s.1 - canvas_center.1) / z)
+    }
+
+    /// Zoom by `factor`, keeping the page point under screen position `anchor` in place.
+    pub fn zoom_at(&mut self, canvas_center: (f32, f32), anchor: (f32, f32), factor: f32) {
+        if !(factor.is_finite() && factor > 0.0) {
+            return;
+        }
+        let before = self.to_page(canvas_center, anchor);
+        self.zoom = (self.zoom * factor).clamp(ZOOM_MIN, ZOOM_MAX);
+        let after = self.to_page(canvas_center, anchor);
+        self.center = (self.center.0 + before.0 - after.0, self.center.1 + before.1 - after.1);
+    }
+
+    /// Move the view by a screen distance (dragging the page along).
+    pub fn pan(&mut self, dx: f32, dy: f32) {
+        let z = self.zoom.max(ZOOM_MIN);
+        if dx.is_finite() && dy.is_finite() {
+            self.center = (self.center.0 - dx / z, self.center.1 + dy / z);
+        }
+    }
+
+    /// Fit a page of `size` page mm into a canvas of `canvas` points with `margin`, centred.
+    pub fn fit(canvas: (f32, f32), size: (f32, f32), margin: f32, width_only: bool) -> View {
+        let (w, h) = ((canvas.0 - 2.0 * margin).max(10.0), (canvas.1 - 2.0 * margin).max(10.0));
+        let zx = w / size.0.max(1.0);
+        let zoom = if width_only { zx } else { zx.min(h / size.1.max(1.0)) };
+        View { center: (size.0 / 2.0, size.1 / 2.0), zoom: zoom.clamp(ZOOM_MIN, ZOOM_MAX) }
+    }
+
+    /// Zoom in percent (100 % = real size).
+    pub fn percent(&self) -> f32 {
+        self.zoom / ZOOM_100 * 100.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_and_orientation() {
+        let mut p = PageSettings::default();
+        assert_eq!(p.size_mm(), (297.0, 210.0));
+        p.landscape = false;
+        assert_eq!(p.size_mm(), (210.0, 297.0));
+        p.format = PaperFormat::Custom;
+        p.custom_mm = (500.0, 100.0);
+        assert_eq!(p.size_mm(), (500.0, 100.0));
+        p.landscape = true;
+        assert_eq!(p.size_mm(), (500.0, 100.0));
+        p.custom_mm = (100.0, 500.0);
+        assert_eq!(p.size_mm(), (500.0, 100.0));
+    }
+
+    #[test]
+    fn scale_converts() {
+        let mut p = PageSettings::default();
+        p.scale = (1.0, 100.0);
+        assert!((p.to_drawing(10.0) - 1000.0).abs() < 1e-3);
+        assert!((p.to_page(1000.0) - 10.0).abs() < 1e-4);
+        assert_eq!(p.scale_text(), "1:100");
+        p.unit = Unit::M;
+        assert!((p.show_coord(10.0, false) - 1.0).abs() < 1e-4);
+        p.ruler.zero_mm = (500.0, 0.0);
+        assert!((p.show_coord(10.0, false) - 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn nice_steps_are_1_2_5() {
+        // 1 page mm = 4 points; 16 points needed → 4 mm → step 5 mm.
+        assert!((nice_step(16.0, 4.0, 1.0, Unit::Mm) - 5.0).abs() < 1e-4);
+        assert!((nice_step(16.0, 16.0, 1.0, Unit::Mm) - 1.0).abs() < 1e-4);
+        assert!((nice_step(16.0, 1.0, 1.0, Unit::Mm) - 20.0).abs() < 1e-3);
+        // 1:100, metres: 1 m = 10 page mm = 40 points at zoom 4; 16 points need 0.4 m → 0.5 m = 5 page mm.
+        assert!((nice_step(16.0, 4.0, 0.01, Unit::M) - 5.0).abs() < 1e-3);
+        assert!(nice_step(16.0, f32::NAN, 1.0, Unit::Mm) > 0.0);
+    }
+
+    #[test]
+    fn grid_reaches_beyond_the_page_evenly() {
+        // 10 mm steps from the origin cover -15..312 with whole steps, no partial cell at the page edge.
+        let (a, b) = line_range(0.0, 10.0, -15.0, 312.0, 1000).unwrap();
+        assert_eq!((a, b), (-1, 31));
+        assert!(line_range(0.0, 0.001, 0.0, 1000.0, 1000).is_none());
+        assert!(line_range(0.0, 0.0, 0.0, 1.0, 10).is_none());
+    }
+
+    #[test]
+    fn snapping() {
+        assert_eq!(snap_to_step(12.4, 0.0, 5.0), 10.0);
+        assert_eq!(snap_to_step(12.6, 0.0, 5.0), 15.0);
+        assert_eq!(snap_to_step(12.6, 1.0, 5.0), 11.0);
+        assert_eq!(snap_to_step(3.0, 0.0, 0.0), 3.0);
+    }
+
+    #[test]
+    fn view_round_trip_and_zoom_anchor() {
+        let mut v = View { center: (100.0, 50.0), zoom: 2.0 };
+        let c = (400.0, 300.0);
+        let p = (130.0, 70.0);
+        let s = v.to_screen(c, p);
+        let q = v.to_page(c, s);
+        assert!((q.0 - p.0).abs() < 1e-3 && (q.1 - p.1).abs() < 1e-3);
+        v.zoom_at(c, s, 3.0);
+        let s2 = v.to_screen(c, p);
+        assert!((s2.0 - s.0).abs() < 1e-2 && (s2.1 - s.1).abs() < 1e-2, "anchor stays put");
+        v.zoom_at(c, s, 1e9);
+        assert_eq!(v.zoom, ZOOM_MAX);
+        let f = View::fit((1000.0, 800.0), (297.0, 210.0), 20.0, false);
+        assert!((f.zoom - 960.0 / 297.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn json_round_trip_and_sanitize() {
+        let mut p = PageSettings::default();
+        p.scale = (1.0, 50.0);
+        p.guides.push(Guide { vertical: true, pos: 42.0 });
+        p.grid.style = GridStyle::Dots;
+        let q = PageSettings::from_json(&p.to_json()).unwrap();
+        assert_eq!(p, q);
+        let r = PageSettings::from_json(r#"{"scale":[0,-3],"grid":{"width":99}}"#).unwrap();
+        assert_eq!(r.scale, (1.0, 1.0));
+        assert_eq!(r.grid.width, 4.0);
+        assert!(PageSettings::from_json("nonsense").is_none());
+    }
+}

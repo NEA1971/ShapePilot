@@ -3,19 +3,25 @@
 //! Quick Access Toolbar, command search, a Datei (File) page, stencil panel, drawing page, page
 //! tabs and status bar.
 //!
-//! Version 0.3 is the frame: every command has its place, but only Exit, About, Language, "Open
-//! CAD Interface" and the display switches work; the others are greyed out until later versions
-//! fill them in. The host (the desktop app) owns the window and reads [`ShapeApp::requests`] after
-//! each frame.
+//! Version 0.4 adds the page and the view: a grey work surface around the page, zoom and pan,
+//! a configurable grid over the whole area, rulers with a movable zero point, guides, page setup
+//! (format, orientation, scale, units) and the dialogs for them. Commands that do not work yet
+//! say so in the status bar. The host (the desktop app) owns the window and reads
+//! [`ShapeApp::requests`] after each frame.
 
+mod canvas;
 pub mod commands;
+mod dialogs;
 pub mod i18n;
 pub mod icons;
+pub mod page;
 mod widgets;
+
+pub use canvas::Wheel;
 
 pub use i18n::{Lang, tr};
 
-use egui::{Align, Align2, Color32, FontId, Key, Layout, Modifiers, Pos2, Rect, Sense, Stroke, StrokeKind, vec2};
+use egui::{Align, Align2, Color32, FontId, Key, Layout, Modifiers, Sense, vec2};
 
 use commands::{Item, MenuEntry};
 use widgets::{Look, accent, cmd_button};
@@ -26,8 +32,8 @@ pub const LANG_KEY: &str = "shapepilot.lang";
 /// Storage key of the other interface settings ([`ShapeApp::settings`]).
 pub const UI_KEY: &str = "shapepilot.ui";
 
-/// Page size of the empty drawing page in millimetres (A4 landscape).
-pub const PAGE_MM: (f32, f32) = (297.0, 210.0);
+/// Storage key of the default page settings ([`ShapeApp::default_page`], JSON).
+pub const PAGE_KEY: &str = "shapepilot.page";
 
 /// What the host should do after a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -129,8 +135,15 @@ pub struct ShapeApp {
     search: String,
     /// A message for the status bar (replaces "Ready" until the next one).
     status: Option<String>,
-    /// Pointer position on the page in millimetres (origin bottom left), while over the page.
-    cursor_mm: Option<(f32, f32)>,
+    /// Page settings of the open drawing.
+    pub page: page::PageSettings,
+    /// Program default for new drawings ("Save as default" in the dialogs).
+    pub default_page: page::PageSettings,
+    /// How the mouse wheel acts on the drawing.
+    pub wheel: Wheel,
+    /// View, pointer and drag state of the drawing area.
+    canvas: canvas::Canvas,
+    dialog: Option<dialogs::Dialog>,
 }
 
 impl ShapeApp {
@@ -153,13 +166,32 @@ impl ShapeApp {
             show_about: false,
             search: String::new(),
             status: None,
-            cursor_mm: None,
+            page: page::PageSettings::default(),
+            default_page: page::PageSettings::default(),
+            wheel: Wheel::default(),
+            canvas: canvas::Canvas::default(),
+            dialog: None,
         }
     }
 
     /// One-time setup of the egui context: light colours.
     pub fn setup(ctx: &egui::Context) {
         ctx.set_theme(egui::ThemePreference::Light);
+    }
+
+    /// Use stored default page settings (JSON from [`PAGE_KEY`]) as the default and for the
+    /// open drawing; unreadable text is ignored.
+    pub fn apply_default_page(&mut self, json: &str) {
+        if let Some(p) = page::PageSettings::from_json(json) {
+            self.default_page = p.clone();
+            self.page = p;
+            self.canvas.fit = Some(canvas::Fit::WholePage);
+        }
+    }
+
+    /// The default page settings to store under [`PAGE_KEY`].
+    pub fn default_page_json(&self) -> String {
+        self.default_page.to_json()
     }
 
     /// Show `message` in the status bar instead of "Ready".
@@ -171,7 +203,7 @@ impl ShapeApp {
     pub fn settings(&self) -> String {
         let toggles: Vec<&str> = self.toggles.iter().map(String::as_str).collect();
         format!(
-            "mode={};collapsed={};qat={};toggles={};polar={};dock={};sb={};measures={}",
+            "mode={};collapsed={};qat={};toggles={};polar={};dock={};sb={};measures={};wheel={}",
             self.mode.code(),
             u8::from(self.collapsed),
             self.qat.join(","),
@@ -179,7 +211,8 @@ impl ShapeApp {
             self.polar_step,
             self.dock.code(),
             self.status_toggles.join(","),
-            u8::from(self.show_measures)
+            u8::from(self.show_measures),
+            if self.wheel == Wheel::Visio { "visio" } else { "cad" }
         )
     }
 
@@ -209,6 +242,7 @@ impl ShapeApp {
                         v.split(',').map(str::trim).filter(|id| commands::STATUS_TOGGLES.iter().any(|s| s == id)).map(String::from).collect();
                 }
                 "measures" => self.show_measures = v.trim() != "0",
+                "wheel" => self.wheel = if v.trim() == "visio" { Wheel::Visio } else { Wheel::Cad },
                 _ => {}
             }
         }
@@ -239,9 +273,10 @@ impl ShapeApp {
             if self.toggles.contains("window.stencils") {
                 self.stencils(ui);
             }
-            self.drawing_page(ui);
+            self.drawing_area(ui);
         }
         self.about(ui.ctx());
+        self.dialogs(ui.ctx());
         if let Some(id) = clicked {
             self.run(&id);
         }
@@ -296,6 +331,13 @@ impl ShapeApp {
                     self.collapsed = !self.collapsed;
                 }
             }
+            "view.zoom_in" => self.zoom_center(1.25),
+            "view.zoom_out" => self.zoom_center(0.8),
+            "view.zoom_100" => self.canvas.view.zoom = page::ZOOM_100,
+            "view.whole_page" => self.canvas.fit = Some(canvas::Fit::WholePage),
+            "view.page_width" => self.canvas.fit = Some(canvas::Fit::PageWidth),
+            "page.orientation" => self.page.landscape = !self.page.landscape,
+            "file.page_setup" | "page.size" | "page.scale" | "page.units" | "tools.ruler_grid" | "tools.options" => self.open_dialog(id),
             // The language is chosen in its menu; the command itself only opens it.
             "tools.language" => {}
             _ => self.status = Some(format!("{}: {}", tr(self.lang, id).trim_end_matches('…'), self.t("status.soon"))),
@@ -681,14 +723,25 @@ impl ShapeApp {
                 ui.separator();
                 ui.label(self.t("status.page"));
                 ui.separator();
-                ui.label(self.t("status.paper"));
+                let paper = self.paper_text();
+                if ui.add(egui::Label::new(paper).sense(egui::Sense::click())).on_hover_text(self.t("file.page_setup")).clicked() {
+                    clicked = Some("file.page_setup".to_string());
+                }
                 if self.show_measures {
                     ui.separator();
-                    let (x, y) = match self.cursor_mm {
-                        Some((x, y)) => (mm_text(x, self.lang), mm_text(y, self.lang)),
+                    let unit = self.page.unit;
+                    let (x, y) = match self.canvas.cursor {
+                        Some((x, y)) => (
+                            num_text(self.page.show_coord(x, false), unit.decimals(), self.lang),
+                            num_text(self.page.show_coord(y, true), unit.decimals(), self.lang),
+                        ),
                         None => ("–".to_string(), "–".to_string()),
                     };
-                    ui.label(format!("X: {x} mm   Y: {y} mm"));
+                    let sym = unit.symbol();
+                    let snapped = self.canvas.snapped.0 || self.canvas.snapped.1;
+                    let text = egui::RichText::new(format!("X: {x} {sym}   Y: {y} {sym}")).monospace();
+                    ui.label(if snapped { text.color(Color32::from_rgb(190, 50, 30)) } else { text })
+                        .on_hover_text(self.t("sb.snapped_hint"));
                     // Values of a selected shape follow with drawing (version 0.4).
                     let none = "–";
                     let w = |id: &str| tr(self.lang, id).to_string();
@@ -711,6 +764,8 @@ impl ShapeApp {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     self.status_customize(ui);
+                    self.zoom_control(ui, &mut clicked);
+                    ui.separator();
                     let shown: Vec<String> = self.status_toggles.iter().rev().cloned().collect();
                     for id in &shown {
                         let Some(cmd) = commands::find(id) else { continue };
@@ -803,25 +858,41 @@ impl ShapeApp {
         panel.resizable(true).show(ui, body);
     }
 
-    fn drawing_page(&mut self, ui: &mut egui::Ui) {
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::from_rgb(160, 168, 180))).show(ui, |ui| {
-            let area = ui.available_rect_before_wrap();
-            let response = ui.allocate_rect(area, Sense::hover());
-            let Some(layout) = PageLayout::fit(area, 24.0) else {
-                self.cursor_mm = None;
-                return;
-            };
-            let painter = ui.painter_at(area);
-            let shadow = layout.page.translate(vec2(4.0, 4.0));
-            painter.rect_filled(shadow, 0.0, Color32::from_black_alpha(60));
-            painter.rect_filled(layout.page, 0.0, Color32::WHITE);
-            if self.toggles.contains("view.grid") {
-                paint_grid(&painter, &layout);
-            }
-            painter.rect_stroke(layout.page, 0.0, Stroke::new(1.0, Color32::from_gray(110)), StrokeKind::Outside);
-            painter.text(layout.page.left_top() + vec2(8.0, 6.0), Align2::LEFT_TOP, self.t("page.1"), FontId::proportional(11.0), Color32::from_gray(170));
-            self.cursor_mm = response.hover_pos().and_then(|p| layout.to_mm(p));
-        });
+    /// "A4 quer · 1:1 · mm" for the status bar.
+    fn paper_text(&self) -> String {
+        let p = &self.page;
+        let format = if p.format == page::PaperFormat::Custom {
+            let (w, h) = p.size_mm();
+            format!("{} × {} mm", page::trim_num(w), page::trim_num(h))
+        } else {
+            format!("{} {}", p.format.name(), self.t(if p.landscape { "dlg.landscape_short" } else { "dlg.portrait_short" }))
+        };
+        format!("{format} · {} · {}", p.scale_text(), p.unit.symbol())
+    }
+
+    /// Zoom slider with percent and the fit buttons, right in the status bar (right to left).
+    fn zoom_control(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
+        let lang = self.lang;
+        if widgets::icon_button(ui, commands::icon("view.whole_page"), true).on_hover_text(tr(lang, "view.whole_page")).clicked() {
+            *clicked = Some("view.whole_page".to_string());
+        }
+        if widgets::icon_button(ui, commands::icon("view.zoom_in"), true).on_hover_text(tr(lang, "view.zoom_in")).clicked() {
+            *clicked = Some("view.zoom_in".to_string());
+        }
+        let mut pct = self.canvas.view.percent();
+        let slider = egui::Slider::new(&mut pct, 1.0..=10_000.0).logarithmic(true).show_value(false);
+        if ui.add_sized([110.0, 18.0], slider).on_hover_text(tr(lang, "sb.zoom")).changed() {
+            let target = (pct / 100.0 * page::ZOOM_100).clamp(page::ZOOM_MIN, page::ZOOM_MAX);
+            let factor = target / self.canvas.view.zoom.max(page::ZOOM_MIN);
+            self.zoom_center(factor);
+        }
+        if widgets::icon_button(ui, commands::icon("view.zoom_out"), true).on_hover_text(tr(lang, "view.zoom_out")).clicked() {
+            *clicked = Some("view.zoom_out".to_string());
+        }
+        let label = format!("{} %", page::trim_num(self.canvas.view.percent().round()));
+        if ui.add(egui::Button::new(label).small().frame(false)).on_hover_text(tr(lang, "view.zoom_100")).clicked() {
+            *clicked = Some("view.zoom_100".to_string());
+        }
     }
 
     fn about(&mut self, ctx: &egui::Context) {
@@ -847,26 +918,6 @@ impl ShapeApp {
             }
         });
         self.show_about = open && !close;
-    }
-}
-
-/// The grid on the page: a line every 10 mm, darker every 50 mm, from the origin at the bottom left.
-fn paint_grid(painter: &egui::Painter, layout: &PageLayout) {
-    let step = 10.0 * layout.scale;
-    if !(step.is_finite() && step >= 4.0) {
-        return;
-    }
-    let (minor, major) = (Stroke::new(1.0, Color32::from_gray(232)), Stroke::new(1.0, Color32::from_gray(212)));
-    let page = layout.page;
-    let cols = (PAGE_MM.0 / 10.0) as usize;
-    let rows = (PAGE_MM.1 / 10.0) as usize;
-    for i in 1..cols {
-        let x = page.left() + i as f32 * step;
-        painter.line_segment([Pos2::new(x, page.top()), Pos2::new(x, page.bottom())], if i % 5 == 0 { major } else { minor });
-    }
-    for j in 1..rows {
-        let y = page.bottom() - j as f32 * step;
-        painter.line_segment([Pos2::new(page.left(), y), Pos2::new(page.right(), y)], if j % 5 == 0 { major } else { minor });
     }
 }
 
@@ -896,42 +947,16 @@ pub fn search(lang: Lang, query: &str, max: usize) -> Vec<&'static str> {
 
 /// A length in millimetres with one decimal, with a decimal comma in German.
 pub fn mm_text(v: f32, lang: Lang) -> String {
-    let s = format!("{v:.1}");
+    num_text(v, 1, lang)
+}
+
+/// A number with `decimals` decimals, with a decimal comma in German.
+pub fn num_text(v: f32, decimals: usize, lang: Lang) -> String {
+    let v = if v.abs() < 0.5 * 10f32.powi(-(decimals as i32)) { 0.0 } else { v };
+    let s = format!("{v:.decimals$}");
     match lang {
         Lang::De => s.replace('.', ","),
         Lang::En => s,
-    }
-}
-
-/// Where the page sits on screen and how screen points map to millimetres.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PageLayout {
-    /// The page rectangle on screen.
-    pub page: Rect,
-    /// Screen points per millimetre.
-    pub scale: f32,
-}
-
-impl PageLayout {
-    /// The page fitted into `area` with `margin` points around it, centred. `None` when the area
-    /// is too small or not finite.
-    pub fn fit(area: Rect, margin: f32) -> Option<PageLayout> {
-        let (w, h) = (area.width() - 2.0 * margin, area.height() - 2.0 * margin);
-        if !(w.is_finite() && h.is_finite()) || w < 10.0 || h < 10.0 {
-            return None;
-        }
-        let scale = (w / PAGE_MM.0).min(h / PAGE_MM.1);
-        let size = vec2(PAGE_MM.0 * scale, PAGE_MM.1 * scale);
-        Some(PageLayout { page: Rect::from_center_size(area.center(), size), scale })
-    }
-
-    /// The page position of screen point `p` in millimetres, origin at the bottom left (as in
-    /// Visio); `None` outside the page.
-    pub fn to_mm(&self, p: Pos2) -> Option<(f32, f32)> {
-        if !self.page.contains(p) || self.scale <= 0.0 {
-            return None;
-        }
-        Some(((p.x - self.page.left()) / self.scale, (self.page.bottom() - p.y) / self.scale))
     }
 }
 
@@ -940,26 +965,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn page_fits_and_maps_corners() {
-        let area = Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0));
-        let l = PageLayout::fit(area, 24.0).unwrap();
-        assert!((l.page.width() / l.page.height() - PAGE_MM.0 / PAGE_MM.1).abs() < 1e-3);
-        let (x, y) = l.to_mm(l.page.left_bottom()).unwrap();
-        assert!(x.abs() < 1e-3 && y.abs() < 1e-3);
-        let (x, y) = l.to_mm(l.page.right_top()).unwrap();
-        assert!((x - PAGE_MM.0).abs() < 1e-2 && (y - PAGE_MM.1).abs() < 1e-2);
-        assert!(l.to_mm(Pos2::ZERO).is_none());
-    }
-
-    #[test]
-    fn tiny_area_has_no_page() {
-        assert!(PageLayout::fit(Rect::from_min_size(Pos2::ZERO, vec2(30.0, 30.0)), 24.0).is_none());
-    }
-
-    #[test]
     fn decimal_comma_in_german() {
         assert_eq!(mm_text(12.34, Lang::De), "12,3");
         assert_eq!(mm_text(12.34, Lang::En), "12.3");
+        assert_eq!(num_text(-0.0001, 2, Lang::De), "0,00");
+        assert_eq!(num_text(1.23456, 3, Lang::En), "1.235");
     }
 
     #[test]
@@ -1021,5 +1031,31 @@ mod tests {
         assert!(a.status.is_some());
         a.run("file.exit");
         assert!(a.requests.quit);
+    }
+
+    #[test]
+    fn view_and_page_commands() {
+        let mut a = ShapeApp::new("x", Lang::De);
+        let z = a.canvas.view.zoom;
+        a.run("view.zoom_in");
+        assert!(a.canvas.view.zoom > z);
+        a.run("view.zoom_100");
+        assert_eq!(a.canvas.view.zoom, page::ZOOM_100);
+        a.run("page.orientation");
+        assert_eq!(a.page.size_mm(), (210.0, 297.0));
+        a.run("tools.ruler_grid");
+        assert!(matches!(a.dialog, Some(dialogs::Dialog::RulerGrid(_))));
+        a.run("tools.options");
+        assert!(matches!(a.dialog, Some(dialogs::Dialog::Options(_))));
+        a.wheel = Wheel::Visio;
+        let mut b = ShapeApp::new("x", Lang::De);
+        b.apply_settings(&a.settings());
+        assert_eq!(b.wheel, Wheel::Visio);
+        a.default_page.scale = (1.0, 100.0);
+        let mut c = ShapeApp::new("x", Lang::De);
+        c.apply_default_page(&a.default_page_json());
+        assert_eq!(c.page.scale, (1.0, 100.0));
+        c.apply_default_page("junk");
+        assert_eq!(c.default_page.scale, (1.0, 100.0));
     }
 }

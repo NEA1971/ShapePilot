@@ -201,7 +201,7 @@ pub const COMMANDS: &[Cmd] = &[
 
 /// Switches that are kept as on/off state (Snap & Glue, grid, ortho, polar, stencil window).
 pub fn is_toggle(id: &str) -> bool {
-    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "draw.ortho" | "draw.polar" | "window.stencils")
+    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "view.rulers" | "view.guides" | "draw.ortho" | "draw.polar" | "window.stencils")
 }
 
 /// The commands that work in this version; the others are shown greyed out.
@@ -219,6 +219,18 @@ pub fn is_active(id: &str) -> bool {
                 | "view.ribbon_simple"
                 | "view.classic_menu"
                 | "view.ribbon_collapse"
+                | "view.zoom_in"
+                | "view.zoom_out"
+                | "view.zoom_100"
+                | "view.whole_page"
+                | "view.page_width"
+                | "file.page_setup"
+                | "page.size"
+                | "page.orientation"
+                | "page.scale"
+                | "page.units"
+                | "tools.ruler_grid"
+                | "tools.options"
         )
 }
 
@@ -229,9 +241,12 @@ pub const TOGGLES_DEFAULT: &[&str] = &[
     "snap.enabled",
     "glue.enabled",
     "view.grid",
+    "view.rulers",
+    "view.guides",
     "window.stencils",
     "snap.to_ruler",
     "snap.to_grid",
+    "snap.to_guides",
     "snap.to_alignment_box",
     "snap.to_connection_points",
     "glue.to_guides",

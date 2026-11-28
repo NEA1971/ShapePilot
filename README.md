@@ -10,7 +10,7 @@
 
 ## Stand / Status
 
-Version 0.3.1: Ribbon-Oberfläche mit den Reitern Start, Einfügen, Format, Shape, Seite, Daten, Ansicht, Extras (an Visio 2000 angelehnt, inkl. der später verschwundenen Funktionen), Statusleiste mit Fang-Schaltern wie in CAD; (klassisch oder vereinfacht, alternativ klassisches Menü) mit allen Befehlen, Schnellzugriffsleiste und Befehlssuche (Deutsch/Englisch); die CADCraft-Oberfläche startet mit `--cad`. Zeichnen folgt ab Version 0.4.
+Version 0.4.0: Blatt und Ansicht – graue Arbeitsfläche um die Seite, Zoom und Verschieben (Mausrad wahlweise wie CAD oder wie Visio), Zoom-Regler in der Statusleiste, Raster über die ganze Fläche (variabel oder fest, Linien oder Punkte, Farbe, Strichstärke, Hauptlinien, Ursprung), Lineale mit verschiebbarem Nullpunkt und Zeigermarke, Führungslinien, Seite einrichten (A0–A5, Letter, Legal, frei; hoch/quer; Maßstab; mm/cm/m/Zoll), Dialoge „Lineal und Raster“, „Seite einrichten“ und „Optionen“. Darauf aufbauend: Ribbon mit allen Befehlen (auch den in Visio verschwundenen), klassisches Menü, Schnellzugriffsleiste, Befehlssuche (Deutsch/Englisch), Fang-Schalter in der Statusleiste; die CADCraft-Oberfläche startet mit `--cad`. Objekte zeichnen, Speichern und Drucken folgen mit Version 0.5.
 
 ## Builds
 

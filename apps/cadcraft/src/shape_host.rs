@@ -1,10 +1,11 @@
 //! Host of the ShapePilot interface (`shapepilot_ui`): the default window since version 0.2. It
-//! keeps the interface language and display settings (ribbon, Quick Access Toolbar) in eframe's storage and acts on the interface's requests: Exit
+//! keeps the interface language, display settings (ribbon, Quick Access Toolbar, mouse wheel) and
+//! the default page settings in eframe's storage and acts on the interface's requests: Exit
 //! closes the window, "Open CAD Interface" starts this program again with `--cad` and closes.
 
 use std::path::PathBuf;
 
-use shapepilot_ui::{LANG_KEY, Lang, ShapeApp, UI_KEY};
+use shapepilot_ui::{LANG_KEY, Lang, PAGE_KEY, ShapeApp, UI_KEY};
 
 pub(crate) struct ShapeHost {
     app: ShapeApp,
@@ -17,6 +18,9 @@ impl ShapeHost {
         let mut app = ShapeApp::new(cadcraft_engine::build_version(), lang);
         if let Some(settings) = cc.storage.and_then(|s| s.get_string(UI_KEY)) {
             app.apply_settings(&settings);
+        }
+        if let Some(page) = cc.storage.and_then(|s| s.get_string(PAGE_KEY)) {
+            app.apply_default_page(&page);
         }
         Self { app }
     }
@@ -43,6 +47,7 @@ impl eframe::App for ShapeHost {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string(LANG_KEY, self.app.lang.code().to_string());
         storage.set_string(UI_KEY, self.app.settings());
+        storage.set_string(PAGE_KEY, self.app.default_page_json());
     }
 }
 
