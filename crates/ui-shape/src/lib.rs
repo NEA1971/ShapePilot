@@ -317,7 +317,7 @@ impl ShapeApp {
             self.end_cline_tool();
         }
         if let Some(i) = self.canvas.selected
-            && !ctx.wants_keyboard_input()
+            && !ctx.egui_wants_keyboard_input()
             && ctx.input_mut(|inp| inp.consume_key(Modifiers::NONE, Key::Delete))
         {
             self.delete_cline(i);
