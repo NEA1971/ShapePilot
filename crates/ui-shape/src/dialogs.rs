@@ -11,7 +11,8 @@ use crate::{Lang, ShapeApp, tr};
 pub enum Dialog {
     PageSetup(PageSettings),
     RulerGrid(PageSettings),
-    Options(Wheel),
+    /// Mouse wheel, drawing language (English?) and date format for new drawings.
+    Options(Wheel, bool, crate::frames::DateFmt),
     /// A construction line (index, edited copy).
     CLine(usize, CLine),
     /// A guide cross (index, edited copy).
@@ -333,7 +334,7 @@ impl ShapeApp {
     pub(crate) fn open_dialog(&mut self, id: &str) {
         self.dialog = Some(match id {
             "tools.ruler_grid" => Dialog::RulerGrid(self.page.clone()),
-            "tools.options" => Dialog::Options(self.wheel),
+            "tools.options" => Dialog::Options(self.wheel, self.default_english, self.default_date),
             _ => Dialog::PageSetup(self.page.clone()),
         });
     }
@@ -369,7 +370,7 @@ impl ShapeApp {
         let (title, id) = match &dialog {
             Dialog::PageSetup(_) => ("file.page_setup", "sp_dlg_page"),
             Dialog::RulerGrid(_) => ("tools.ruler_grid", "sp_dlg_ruler"),
-            Dialog::Options(_) => ("tools.options", "sp_dlg_options"),
+            Dialog::Options(..) => ("tools.options", "sp_dlg_options"),
             Dialog::CLine(..) => ("cl.properties", "sp_dlg_cline"),
             Dialog::Cross(..) => ("cross.title", "sp_dlg_cross"),
         };
@@ -402,12 +403,26 @@ impl ShapeApp {
                     cross_act = cross_ui(ui, lang, &page, c);
                     b = buttons(ui, lang, false);
                 }
-                Dialog::Options(w) => {
+                Dialog::Options(w, en, df) => {
                     ui.strong(tr(lang, "dlg.wheel"));
                     ui.radio_value(w, Wheel::Cad, tr(lang, "dlg.wheel_cad"));
                     ui.radio_value(w, Wheel::Visio, tr(lang, "dlg.wheel_visio"));
                     ui.add_space(6.0);
                     ui.label(RichText::new(tr(lang, "dlg.wheel_hint")).weak().small().color(Color32::from_gray(90)));
+                    ui.add_space(8.0);
+                    ui.strong(tr(lang, "opt.new_drawings"));
+                    ui.horizontal(|ui| {
+                        ui.label(tr(lang, "prop.lang"));
+                        ui.radio_value(en, false, tr(lang, "lang.de"));
+                        ui.radio_value(en, true, tr(lang, "lang.en"));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(tr(lang, "prop.date_fmt"));
+                        for f in [crate::frames::DateFmt::De, crate::frames::DateFmt::Iso] {
+                            ui.radio_value(df, f, tr(lang, f.text_id()));
+                        }
+                    });
+                    ui.label(RichText::new(tr(lang, "opt.new_drawings_hint")).weak().small());
                     b = buttons(ui, lang, false);
                 }
             });
@@ -421,13 +436,17 @@ impl ShapeApp {
         if b.reset {
             match &mut dialog {
                 Dialog::PageSetup(p) | Dialog::RulerGrid(p) => *p = self.default_page.clone(),
-                Dialog::Options(_) | Dialog::CLine(..) | Dialog::Cross(..) => {}
+                Dialog::Options(..) | Dialog::CLine(..) | Dialog::Cross(..) => {}
             }
         }
         if b.apply || b.default {
             match &dialog {
                 Dialog::PageSetup(p) | Dialog::RulerGrid(p) => self.apply_page(p.clone()),
-                Dialog::Options(w) => self.wheel = *w,
+                Dialog::Options(w, en, df) => {
+                    self.wheel = *w;
+                    self.default_english = *en;
+                    self.default_date = *df;
+                }
                 Dialog::CLine(i, l) => {
                     if let Some(x) = self.page.clines.get_mut(*i) {
                         *x = CLine::new(l.point, l.angle);

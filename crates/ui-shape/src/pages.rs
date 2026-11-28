@@ -150,12 +150,22 @@ impl ShapeApp {
         } else {
             p.format.name().to_string()
         };
+        let (today, now) = frames::today_now(self.doc.date_fmt);
         PageInfo {
             page: self.pages.get(self.current).map(|e| e.name.clone()).unwrap_or_default(),
             sheet: format!("{}/{}", self.current + 1, self.pages.len()),
+            pageno: (self.current + 1).to_string(),
+            pages: self.pages.len().to_string(),
             scale: p.scale_text(),
             format,
+            today,
+            now,
         }
+    }
+
+    /// The language of printed texts in this drawing.
+    pub(crate) fn doc_lang(&self) -> crate::Lang {
+        if self.doc.english { crate::Lang::En } else { crate::Lang::De }
     }
 
     /// The frame of the active page, if any.
@@ -269,7 +279,7 @@ impl ShapeApp {
             let s = v.to_screen(center, p);
             pos2(s.0, s.1)
         };
-        paint_frame_on(painter, t, self.page.size_mm(), &self.doc, &info, v.zoom, to, self.lang);
+        paint_frame_on(painter, t, self.page.size_mm(), &self.doc, &info, v.zoom, to, self.doc_lang());
     }
 }
 
@@ -287,6 +297,7 @@ pub(crate) fn paint_frame_on(
     lang: crate::Lang,
 ) {
     let Some((x0, y0, x1, y1)) = t.frame_rect(size) else { return };
+    let outer = t.outer_rect(size).unwrap_or((x0, y0, x1, y1));
     let ink = Color32::from_gray(30);
     let thick = Stroke::new((t.line_mm * zoom).max(1.0), ink);
     let thin = Stroke::new((0.25 * zoom).max(0.6), ink);
@@ -294,64 +305,85 @@ pub(crate) fn paint_frame_on(
         let r = Rect::from_two_pos(to(a), to(b));
         painter.rect_stroke(r, 0.0, s, egui::StrokeKind::Middle);
     };
-    let line = |a: (f32, f32), b: (f32, f32), s: Stroke| painter.line_segment([to(a), to(b)], s);
-    let text_px = t.text_mm * zoom;
+    let line = |a: (f32, f32), b: (f32, f32), s: Stroke| {
+        painter.line_segment([to(a), to(b)], s);
+    };
     let text = |p: (f32, f32), s: &str, mm: f32, align: Align2| {
         let px = mm * zoom;
         if px >= 4.0 && !s.is_empty() {
             painter.text(to(p), align, s, FontId::proportional(px), ink);
         }
     };
+    // Outer line (thin) and inner line (frame line width); the frame thickness between them.
+    let band = t.band_mm;
+    if band > 0.05 {
+        rect((outer.0, outer.1), (outer.2, outer.3), thin);
+    }
     rect((x0, y0), (x1, y1), thick);
 
-    // Grid reference fields: dividers from the frame line out through the label band; numbers
-    // across (left to right), letters down (top to bottom), on all four sides.
-    let band = t.band_mm.min(t.margin.iter().copied().fold(f32::INFINITY, f32::min));
+    // Grid reference fields in the frame band: dividers across the band; numbers across (left to
+    // right), letters down (top to bottom), on all four sides.
     if t.zones && band > 0.5 {
-        rect((x0 - band, y0 - band), (x1 + band, y1 + band), thin);
         let (dx, cx) = frames::zone_marks(x0, x1, t.zone_mm);
         for x in dx {
-            line((x, y1), (x, y1 + band), thin);
-            line((x, y0), (x, y0 - band), thin);
+            line((x, y1), (x, outer.3), thin);
+            line((x, y0), (x, outer.1), thin);
         }
         for (i, x) in cx.iter().enumerate() {
             let n = (i + 1).to_string();
-            text((*x, y1 + band / 2.0), &n, t.text_mm, Align2::CENTER_CENTER);
-            text((*x, y0 - band / 2.0), &n, t.text_mm, Align2::CENTER_CENTER);
+            text((*x, (y1 + outer.3) / 2.0), &n, t.text_mm, Align2::CENTER_CENTER);
+            text((*x, (y0 + outer.1) / 2.0), &n, t.text_mm, Align2::CENTER_CENTER);
         }
         let (dy, cy) = frames::zone_marks(y0, y1, t.zone_mm);
         for y in dy {
-            line((x0, y), (x0 - band, y), thin);
-            line((x1, y), (x1 + band, y), thin);
+            line((x0, y), (outer.0, y), thin);
+            line((x1, y), (outer.2, y), thin);
         }
-        // Letters from the top.
         for (i, y) in cy.iter().rev().enumerate() {
             let l = frames::zone_letter(i);
-            text((x0 - band / 2.0, *y), &l, t.text_mm, Align2::CENTER_CENTER);
-            text((x1 + band / 2.0, *y), &l, t.text_mm, Align2::CENTER_CENTER);
+            text(((x0 + outer.0) / 2.0, *y), &l, t.text_mm, Align2::CENTER_CENTER);
+            text(((x1 + outer.2) / 2.0, *y), &l, t.text_mm, Align2::CENTER_CENTER);
         }
     }
+    let (w, h) = size;
     // Centring marks: from the paper edge to just inside the frame, in the middle of each side.
     if t.center_marks {
         let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-        let (w, h) = size;
         let mark = Stroke::new((0.7 * zoom).max(1.0), ink);
         line((mx, h), (mx, y1 - 5.0), mark);
         line((mx, 0.0), (mx, y0 + 5.0), mark);
         line((0.0, my), (x0 + 5.0, my), mark);
         line((w, my), (x1 - 5.0, my), mark);
     }
-    // Header and footer, in the margins.
-    let header = frames::fill(&t.header, props, info);
-    let footer = frames::fill(&t.footer, props, info);
-    text(((x0 + x1) / 2.0, (y1 + size.1) / 2.0), &header, t.text_mm, Align2::CENTER_CENTER);
-    text(((x0 + x1) / 2.0, y0 / 2.0), &footer, t.text_mm, Align2::CENTER_CENTER);
+    // Fold marks (DIN 824): short ticks at the paper edges.
+    let (fx, fy) = frames::fold_lines(t.fold, w, h);
+    let tick = Stroke::new((0.35 * zoom).max(0.8), ink);
+    for x in fx {
+        line((x, h), (x, h - 5.0), tick);
+        line((x, 0.0), (x, 5.0), tick);
+    }
+    for y in fy {
+        line((0.0, y), (5.0, y), tick);
+        line((w, y), (w - 5.0, y), tick);
+    }
+    // Header and footer, only on frames without fields: in the margin if there is room, else
+    // just inside the frame.
+    if !t.zones {
+        let room = t.text_mm * 1.8;
+        let header = frames::fill(&t.header, props, info);
+        let footer = frames::fill(&t.footer, props, info);
+        let hy = if h - outer.3 >= room { (outer.3 + h) / 2.0 } else { y1 - room / 2.0 };
+        let fy = if outer.1 >= room { outer.1 / 2.0 } else { y0 + room / 2.0 };
+        text(((x0 + x1) / 2.0, hy), &header, t.text_mm, Align2::CENTER_CENTER);
+        text(((x0 + x1) / 2.0, fy), &footer, t.text_mm, Align2::CENTER_CENTER);
+    }
     // Title block.
     let cells = frames::title_cells(t, (x0, y0, x1, y1));
+    let mut title_left = x1;
     if !cells.is_empty() {
         let x_min = cells.iter().map(|c| c.rect.0).fold(f32::INFINITY, f32::min);
         let y_max = cells.iter().map(|c| c.rect.3).fold(f32::NEG_INFINITY, f32::max);
-        // Paper behind it, then the outline thick, the cells thin.
+        title_left = x_min;
         let r = Rect::from_two_pos(to((x_min, y0)), to((x1, y_max)));
         painter.rect_filled(r, 0.0, Color32::WHITE);
         for c in &cells {
@@ -363,7 +395,38 @@ pub(crate) fn paint_frame_on(
         }
         rect((x_min, y0), (x1, y_max), thick);
     }
-    let _ = text_px;
+    // Legal notice.
+    let notice = props.notice.trim();
+    let px = t.notice_mm * zoom;
+    if !notice.is_empty() && px >= 3.0 && t.notice != frames::NoticePos::None {
+        let font = FontId::proportional(px);
+        // Along the left edge: in the margin left of the frame if it is wide enough, else
+        // just inside the frame.
+        let left_room = outer.0;
+        let along = (y1 - y0 - 4.0).max(10.0) * zoom;
+        match t.notice {
+            frames::NoticePos::LeftUp | frames::NoticePos::LeftDown => {
+                let galley = painter.layout(notice.to_string(), font, ink, along);
+                let thick_px = galley.size().y;
+                let centre_x = if left_room * zoom >= thick_px + 2.0 { to((left_room / 2.0, 0.0)).x } else { to((x0 + 1.0, 0.0)).x + thick_px / 2.0 };
+                if t.notice == frames::NoticePos::LeftUp {
+                    let p = pos2(centre_x - thick_px / 2.0, to((0.0, y0 + 2.0)).y);
+                    painter.add(egui::epaint::TextShape::new(p, galley, ink).with_angle(-std::f32::consts::FRAC_PI_2));
+                } else {
+                    let p = pos2(centre_x + thick_px / 2.0, to((0.0, y1 - 2.0)).y);
+                    painter.add(egui::epaint::TextShape::new(p, galley, ink).with_angle(std::f32::consts::FRAC_PI_2));
+                }
+            }
+            frames::NoticePos::BottomLeft => {
+                let wrap = ((title_left - x0 - 4.0).max(10.0)) * zoom;
+                let galley = painter.layout(notice.to_string(), font, ink, wrap);
+                let bottom = to((x0 + 2.0, y0 + 2.0));
+                let p = pos2(bottom.x, bottom.y - galley.size().y);
+                painter.galley(p, galley, ink);
+            }
+            frames::NoticePos::None => {}
+        }
+    }
 }
 
 /// A small picture of a frame on a page, for the frame manager.

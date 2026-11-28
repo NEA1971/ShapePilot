@@ -4,7 +4,7 @@
 
 use egui::{DragValue, RichText, Ui};
 
-use crate::frames::{self, DocProps, FrameTemplate, TitleKind};
+use crate::frames::{self, DateFmt, DocProps, FoldKind, FrameTemplate, NoticePos, TitleKind};
 use crate::pages::frame_preview;
 use crate::{Lang, ShapeApp, tr};
 
@@ -54,6 +54,12 @@ fn template_ui(ui: &mut Ui, lang: Lang, t: &mut FrameTemplate) {
             });
         });
         ui.end_row();
+        ui.label(tx("frame.band"));
+        ui.horizontal(|ui| {
+            mm(ui, &mut t.band_mm, 0.0, 50.0);
+            ui.label(RichText::new(tx("frame.band_hint")).small().weak());
+        });
+        ui.end_row();
         ui.label(tx("frame.line"));
         mm(ui, &mut t.line_mm, 0.05, 5.0);
         ui.end_row();
@@ -65,10 +71,6 @@ fn template_ui(ui: &mut Ui, lang: Lang, t: &mut FrameTemplate) {
                     ui.label(tx("frame.zone_size"));
                     mm(ui, &mut t.zone_mm, 10.0, 500.0);
                 });
-                ui.horizontal(|ui| {
-                    ui.label(tx("frame.band"));
-                    mm(ui, &mut t.band_mm, 0.0, 50.0);
-                });
             });
             ui.label(RichText::new(tx("frame.zones_hint")).small().weak());
         });
@@ -76,14 +78,33 @@ fn template_ui(ui: &mut Ui, lang: Lang, t: &mut FrameTemplate) {
         ui.label(tx("frame.marks"));
         ui.checkbox(&mut t.center_marks, tx("frame.marks_on"));
         ui.end_row();
+        ui.label(tx("frame.fold"));
+        egui::ComboBox::from_id_salt("sp_frame_fold").selected_text(tx(t.fold.text_id())).show_ui(ui, |ui| {
+            for k in FoldKind::ALL {
+                ui.selectable_value(&mut t.fold, k, tx(k.text_id()));
+            }
+        });
+        ui.end_row();
+        let simple = !t.zones;
         ui.label(tx("frame.header"));
-        ui.add(egui::TextEdit::singleline(&mut t.header).desired_width(240.0));
+        ui.add_enabled(simple, egui::TextEdit::singleline(&mut t.header).desired_width(240.0));
         ui.end_row();
         ui.label(tx("frame.footer"));
-        ui.add(egui::TextEdit::singleline(&mut t.footer).desired_width(240.0));
+        ui.add_enabled(simple, egui::TextEdit::singleline(&mut t.footer).desired_width(240.0));
         ui.end_row();
         ui.label("");
-        ui.label(RichText::new(tx("frame.fields_hint")).small().weak());
+        ui.label(RichText::new(tx(if simple { "frame.fields_hint" } else { "frame.header_off" })).small().weak());
+        ui.end_row();
+        ui.label(tx("frame.notice"));
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("sp_frame_notice").selected_text(tx(t.notice.text_id())).show_ui(ui, |ui| {
+                for k in NoticePos::ALL {
+                    ui.selectable_value(&mut t.notice, k, tx(k.text_id()));
+                }
+            });
+            ui.label(tx("frame.notice_size"));
+            mm(ui, &mut t.notice_mm, 0.8, 10.0);
+        });
         ui.end_row();
         ui.label(tx("frame.title_block"));
         egui::ComboBox::from_id_salt("sp_frame_title").selected_text(tx(t.title.text_id())).show_ui(ui, |ui| {
@@ -265,7 +286,7 @@ impl ShapeApp {
                     ui.vertical(|ui| {
                         ui.set_width(270.0);
                         ui.strong(tr(lang, "frame.preview"));
-                        frame_preview(ui, &t, size, &self.doc, &info, lang);
+                        frame_preview(ui, &t, size, &self.doc, &info, self.doc_lang());
                     });
                 }
             });
@@ -336,6 +357,19 @@ impl ShapeApp {
         let mut close = false;
         egui::Window::new(tr(lang, "file.properties").trim_end_matches('…')).id(egui::Id::new("sp_props")).open(&mut open).resizable(false).show(ctx, |ui| {
             egui::Grid::new("sp_props_grid").num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| {
+                ui.label(tr(lang, "prop.lang"));
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut p.english, false, tr(lang, "lang.de"));
+                    ui.radio_value(&mut p.english, true, tr(lang, "lang.en"));
+                });
+                ui.end_row();
+                ui.label(tr(lang, "prop.date_fmt"));
+                ui.horizontal(|ui| {
+                    for f in [DateFmt::De, DateFmt::Iso] {
+                        ui.radio_value(&mut p.date_fmt, f, tr(lang, f.text_id()));
+                    }
+                });
+                ui.end_row();
                 for (key, label) in frames::PROP_FIELDS {
                     ui.label(tr(lang, label));
                     if let Some(v) = p.field_mut(key) {
@@ -343,6 +377,9 @@ impl ShapeApp {
                     }
                     ui.end_row();
                 }
+                ui.label(tr(lang, "prop.notice"));
+                ui.add(egui::TextEdit::multiline(&mut p.notice).desired_width(260.0).desired_rows(3));
+                ui.end_row();
             });
             ui.label(RichText::new(tr(lang, "prop.hint")).small().weak());
             ui.separator();
@@ -365,6 +402,7 @@ impl ShapeApp {
                     v.truncate(200);
                 }
             }
+            p.notice.truncate(2000);
             self.doc = p.clone();
         }
         if open && !close {

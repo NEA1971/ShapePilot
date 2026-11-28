@@ -120,6 +120,9 @@ pub struct ShapeApp {
     pub default_page: page::PageSettings,
     /// How the mouse wheel acts on the drawing.
     pub wheel: Wheel,
+    /// Drawing language and date format for new drawings (Extras > Optionen).
+    pub default_english: bool,
+    pub default_date: frames::DateFmt,
     /// View, pointer and drag state of the drawing area.
     canvas: canvas::Canvas,
     dialog: Option<dialogs::Dialog>,
@@ -161,6 +164,8 @@ impl ShapeApp {
             page: page::PageSettings::default(),
             default_page: page::PageSettings::default(),
             wheel: Wheel::default(),
+            default_english: true,
+            default_date: frames::DateFmt::Iso,
             canvas: canvas::Canvas::default(),
             dialog: None,
             pages: vec![pages::PageEntry { name: format!("{}-1", tr(lang, "page.prefix")), ..pages::PageEntry::default() }],
@@ -168,7 +173,7 @@ impl ShapeApp {
             renaming: None,
             frames: Vec::new(),
             library: frames::FrameTemplate::presets(),
-            doc: frames::DocProps::default(),
+            doc: frames::DocProps { english: true, ..frames::DocProps::default() },
             frame_mgr: None,
             props_dlg: None,
         }
@@ -203,7 +208,7 @@ impl ShapeApp {
     pub fn settings(&self) -> String {
         let toggles: Vec<&str> = self.toggles.iter().map(String::as_str).collect();
         format!(
-            "mode={};collapsed={};qat={};toggles={};seen={};polar={};bars={};sb={};measures={};wheel={}",
+            "mode={};collapsed={};qat={};toggles={};seen={};polar={};bars={};sb={};measures={};wheel={};dlang={};dfmt={}",
             self.mode.code(),
             u8::from(self.collapsed),
             self.qat.join(","),
@@ -213,7 +218,9 @@ impl ShapeApp {
             self.bars.to_code(),
             self.status_toggles.join(","),
             u8::from(self.show_measures),
-            if self.wheel == Wheel::Visio { "visio" } else { "cad" }
+            if self.wheel == Wheel::Visio { "visio" } else { "cad" },
+            if self.default_english { "en" } else { "de" },
+            self.default_date.code()
         )
     }
 
@@ -247,9 +254,14 @@ impl ShapeApp {
                 }
                 "measures" => self.show_measures = v.trim() != "0",
                 "wheel" => self.wheel = if v.trim() == "visio" { Wheel::Visio } else { Wheel::Cad },
+                "dlang" => self.default_english = v.trim() != "de",
+                "dfmt" => self.default_date = frames::DateFmt::from_code(v.trim()),
                 _ => {}
             }
         }
+        // The drawing open at start is a new one.
+        self.doc.english = self.default_english;
+        self.doc.date_fmt = self.default_date;
         // Switches that are newer than the stored settings start with their default.
         if let Some(mut toggles) = stored {
             let seen = seen.unwrap_or_else(|| {
@@ -1078,7 +1090,7 @@ mod tests {
         a.run("tools.ruler_grid");
         assert!(matches!(a.dialog, Some(dialogs::Dialog::RulerGrid(_))));
         a.run("tools.options");
-        assert!(matches!(a.dialog, Some(dialogs::Dialog::Options(_))));
+        assert!(matches!(a.dialog, Some(dialogs::Dialog::Options(..))));
         a.wheel = Wheel::Visio;
         let mut b = ShapeApp::new("x", Lang::De);
         b.apply_settings(&a.settings());

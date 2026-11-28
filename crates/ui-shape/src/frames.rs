@@ -26,26 +26,195 @@ impl TitleKind {
     }
 }
 
+/// Fold marks for filing (DIN 824).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FoldKind {
+    None,
+    /// Form A: with a 20 mm filing margin.
+    #[default]
+    FormA,
+    /// Form B: without filing margin.
+    FormB,
+}
+
+impl FoldKind {
+    pub const ALL: [FoldKind; 3] = [FoldKind::None, FoldKind::FormA, FoldKind::FormB];
+
+    pub fn text_id(self) -> &'static str {
+        match self {
+            FoldKind::None => "frame.fold_none",
+            FoldKind::FormA => "frame.fold_a",
+            FoldKind::FormB => "frame.fold_b",
+        }
+    }
+}
+
+/// Where the legal notice goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NoticePos {
+    None,
+    /// Along the left edge, read from bottom to top.
+    #[default]
+    LeftUp,
+    /// Along the left edge, read from top to bottom.
+    LeftDown,
+    /// Across, bottom left inside the frame.
+    BottomLeft,
+}
+
+impl NoticePos {
+    pub const ALL: [NoticePos; 4] = [NoticePos::None, NoticePos::LeftUp, NoticePos::LeftDown, NoticePos::BottomLeft];
+
+    pub fn text_id(self) -> &'static str {
+        match self {
+            NoticePos::None => "frame.notice_none",
+            NoticePos::LeftUp => "frame.notice_up",
+            NoticePos::LeftDown => "frame.notice_down",
+            NoticePos::BottomLeft => "frame.notice_bottom",
+        }
+    }
+}
+
+/// Date format for {date}-like fields.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DateFmt {
+    /// 28.11.2026
+    De,
+    /// 2026-11-28
+    #[default]
+    Iso,
+}
+
+impl DateFmt {
+    pub fn code(self) -> &'static str {
+        match self {
+            DateFmt::De => "de",
+            DateFmt::Iso => "iso",
+        }
+    }
+
+    pub fn from_code(c: &str) -> DateFmt {
+        if c == "de" { DateFmt::De } else { DateFmt::Iso }
+    }
+
+    pub fn text_id(self) -> &'static str {
+        match self {
+            DateFmt::De => "date.de",
+            DateFmt::Iso => "date.iso",
+        }
+    }
+
+    /// A date in this format.
+    pub fn format(self, (y, m, d): (i64, u32, u32)) -> String {
+        match self {
+            DateFmt::De => format!("{d:02}.{m:02}.{y:04}"),
+            DateFmt::Iso => format!("{y:04}-{m:02}-{d:02}"),
+        }
+    }
+}
+
+/// Year, month, day of a day count since 1970-01-01 (proleptic Gregorian).
+pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Today and now (UTC) in format `f`: ("2026-11-28", "2026-11-28 11:47 UTC").
+pub fn today_now(f: DateFmt) -> (String, String) {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64;
+    let date = f.format(civil_from_days(secs.div_euclid(86_400)));
+    let s = secs.rem_euclid(86_400);
+    (date.clone(), format!("{date} {:02}:{:02} UTC", s / 3600, (s % 3600) / 60))
+}
+
+/// Fold mark positions (DIN 824) for a sheet of `w` × `h` mm with the title block bottom right:
+/// x positions of vertical fold lines and y positions of horizontal ones. Form A: first fold
+/// 190 mm from the right edge, the leftmost part 210 mm wide (20 mm filing margin), the rest in
+/// equal parts; across: 297 mm from the bottom, the rest in equal parts. Form B: parts of 210 mm.
+pub fn fold_lines(kind: FoldKind, w: f32, h: f32) -> (Vec<f32>, Vec<f32>) {
+    let mut xs = Vec::new();
+    let mut ys = Vec::new();
+    if kind == FoldKind::None || !(w.is_finite() && h.is_finite()) {
+        return (xs, ys);
+    }
+    let split = |from: f32, to: f32, max: f32, out: &mut Vec<f32>| {
+        let len = to - from;
+        if len <= 0.5 {
+            return;
+        }
+        let n = (len / max).ceil().max(1.0) as usize;
+        let step = len / n as f32;
+        for i in 1..n {
+            out.push(from + i as f32 * step);
+        }
+    };
+    match kind {
+        FoldKind::FormA if w > 210.0 + 0.5 => {
+            let first = w - 190.0;
+            xs.push(first);
+            if first > 210.0 + 0.5 {
+                xs.push(210.0);
+                split(210.0, first, 190.0, &mut xs);
+            }
+        }
+        FoldKind::FormB if w > 210.0 + 0.5 => {
+            let first = w - 210.0;
+            xs.push(first);
+            split(0.0, first, 210.0, &mut xs);
+        }
+        _ => {}
+    }
+    if h > 297.0 + 0.5 {
+        ys.push(297.0);
+        split(297.0, h, 297.0, &mut ys);
+    }
+    xs.retain(|x| *x > 0.5 && *x < w - 0.5);
+    xs.sort_by(f32::total_cmp);
+    xs.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+    ys.sort_by(f32::total_cmp);
+    (xs, ys)
+}
+
+fn zero() -> u32 {
+    0
+}
+
 /// A frame template.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FrameTemplate {
     pub name: String,
-    /// Distance from the paper edge to the frame line: left, top, right, bottom (mm).
+    /// Format version: 0 = from 0.4.5, where `margin` went to the inner frame line.
+    #[serde(default = "zero")]
+    pub version: u32,
+    /// Distance from the paper edge to the outer frame line: left, top, right, bottom (mm).
     pub margin: [f32; 4],
-    /// Width of the frame line (mm).
+    /// Width of the inner frame line (mm).
     pub line_mm: f32,
     /// Grid reference fields along the frame.
     pub zones: bool,
     /// Wanted field length (mm); the real one divides each side evenly.
     pub zone_mm: f32,
-    /// Width of the band for the field labels, outside the frame line (mm).
+    /// Frame thickness: distance between outer and inner frame line, where the field labels go (mm).
     pub band_mm: f32,
     /// Centring marks in the middle of each side.
     pub center_marks: bool,
-    /// Text above and below the frame; fields like {title}, {sheet}, {date}.
+    /// Text above and below the frame (only without fields); fields like {title}, {sheet}, {date}.
     pub header: String,
     pub footer: String,
+    /// Fold marks for filing.
+    pub fold: FoldKind,
+    /// Where the legal notice goes, and its text height (mm).
+    pub notice: NoticePos,
+    pub notice_mm: f32,
     pub title: TitleKind,
     /// Width of the title block (mm).
     pub title_w: f32,
@@ -59,7 +228,8 @@ impl Default for FrameTemplate {
     fn default() -> Self {
         FrameTemplate {
             name: String::new(),
-            margin: [20.0, 10.0, 10.0, 10.0],
+            version: 1,
+            margin: [15.0, 5.0, 5.0, 5.0],
             line_mm: 0.7,
             zones: true,
             zone_mm: 50.0,
@@ -67,6 +237,9 @@ impl Default for FrameTemplate {
             center_marks: true,
             header: String::new(),
             footer: String::new(),
+            fold: FoldKind::FormA,
+            notice: NoticePos::LeftUp,
+            notice_mm: 1.8,
             title: TitleKind::Iso7200,
             title_w: 180.0,
             row_mm: 9.0,
@@ -84,11 +257,13 @@ impl FrameTemplate {
             FrameTemplate {
                 name: "Druckrand".into(),
                 margin: [5.0, 5.0, 5.0, 5.0],
+                band_mm: 0.0,
                 line_mm: 0.35,
                 zones: false,
+                fold: FoldKind::None,
                 center_marks: false,
                 title: TitleKind::None,
-                footer: "{title} · {sheet}".into(),
+                footer: "{title} · {pageno}/{pages} · {today}".into(),
                 ..FrameTemplate::default()
             },
         ]
@@ -97,6 +272,15 @@ impl FrameTemplate {
     /// Bring stored values into safe ranges.
     pub fn sanitize(&mut self) {
         let fin = |v: f32, lo: f32, hi: f32, d: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
+        // From 0.4.5: the margin went to the inner line, now to the outer one.
+        if self.version == 0 {
+            let band = fin(self.band_mm, 0.0, 50.0, 5.0);
+            for m in &mut self.margin {
+                *m = (*m - band).max(0.0);
+            }
+            self.version = 1;
+        }
+        self.notice_mm = fin(self.notice_mm, 0.8, 10.0, 1.8);
         for m in &mut self.margin {
             *m = fin(*m, 0.0, 200.0, 10.0);
         }
@@ -111,10 +295,18 @@ impl FrameTemplate {
         self.footer.truncate(300);
     }
 
-    /// The frame rectangle (x0, y0, x1, y1) on a page of `size` mm; `None` if margins leave no room.
-    pub fn frame_rect(&self, size: (f32, f32)) -> Option<(f32, f32, f32, f32)> {
+    /// The outer frame rectangle (x0, y0, x1, y1) on a page of `size` mm.
+    pub fn outer_rect(&self, size: (f32, f32)) -> Option<(f32, f32, f32, f32)> {
         let [l, t, r, b] = self.margin;
         let (x0, y0, x1, y1) = (l, b, size.0 - r, size.1 - t);
+        (x1 - x0 > 10.0 && y1 - y0 > 10.0).then_some((x0, y0, x1, y1))
+    }
+
+    /// The inner frame rectangle (the drawing area); `None` if margins leave no room.
+    pub fn frame_rect(&self, size: (f32, f32)) -> Option<(f32, f32, f32, f32)> {
+        let (x0, y0, x1, y1) = self.outer_rect(size)?;
+        let b = self.band_mm;
+        let (x0, y0, x1, y1) = (x0 + b, y0 + b, x1 - b, y1 - b);
         (x1 - x0 > 10.0 && y1 - y0 > 10.0).then_some((x0, y0, x1, y1))
     }
 }
@@ -159,6 +351,11 @@ pub struct DocProps {
     pub language: String,
     pub owner: String,
     pub classification: String,
+    /// Legal notice (copyright etc.), may have several lines.
+    pub notice: String,
+    /// Language of the printed texts (title block labels).
+    pub english: bool,
+    pub date_fmt: DateFmt,
 }
 
 /// The editable drawing properties: (field key, text id).
@@ -224,13 +421,17 @@ impl DocProps {
     }
 }
 
-/// Values that come from the page, not from the properties.
+/// Values that come from the page and the clock, not from the properties.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PageInfo {
     pub page: String,
     pub sheet: String,
+    pub pageno: String,
+    pub pages: String,
     pub scale: String,
     pub format: String,
+    pub today: String,
+    pub now: String,
 }
 
 /// The value of field `key`: a page value, a property, or (for a page title) the page name.
@@ -238,6 +439,10 @@ pub fn field_value(key: &str, props: &DocProps, info: &PageInfo) -> String {
     match key {
         "page" => info.page.clone(),
         "sheet" => info.sheet.clone(),
+        "pageno" => info.pageno.clone(),
+        "pages" => info.pages.clone(),
+        "today" => info.today.clone(),
+        "now" => info.now.clone(),
         "scale" => info.scale.clone(),
         "format" => info.format.clone(),
         _ => props.field(key).to_string(),
@@ -384,6 +589,43 @@ mod tests {
         assert_eq!(fill("{title} · Blatt {sheet}", &props, &info), "Übersicht · Blatt 2/5");
         assert_eq!(fill("ohne {", &props, &info), "ohne {");
         assert_eq!(fill("{unknown}x", &props, &info), "x");
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(20_785), (2026, 11, 28));
+        assert_eq!(civil_from_days(11_016), (2000, 2, 29));
+        assert_eq!(DateFmt::De.format((2026, 11, 28)), "28.11.2026");
+        assert_eq!(DateFmt::Iso.format((2026, 1, 5)), "2026-01-05");
+    }
+
+    #[test]
+    fn fold_marks_din_824() {
+        // A3 landscape, form A: 190 mm from the right, then the 20 mm filing margin part.
+        assert_eq!(fold_lines(FoldKind::FormA, 420.0, 297.0), (vec![210.0, 230.0], vec![]));
+        // A4 needs none.
+        assert_eq!(fold_lines(FoldKind::FormA, 297.0, 210.0).1, Vec::<f32>::new());
+        let (xs, ys) = fold_lines(FoldKind::FormA, 841.0, 594.0);
+        assert_eq!(*xs.last().unwrap(), 651.0);
+        assert!(xs.contains(&210.0));
+        assert_eq!(ys, vec![297.0]);
+        let (xs, _) = fold_lines(FoldKind::FormB, 594.0, 420.0);
+        assert_eq!(xs, vec![192.0, 384.0]);
+        assert_eq!(fold_lines(FoldKind::None, 841.0, 594.0), (vec![], vec![]));
+    }
+
+    #[test]
+    fn old_margins_move_to_the_outer_line() {
+        let mut t: FrameTemplate = serde_json::from_str(r#"{"name":"alt","margin":[20,10,10,10],"band_mm":5}"#).unwrap();
+        t.sanitize();
+        assert_eq!(t.margin, [15.0, 5.0, 5.0, 5.0]);
+        assert_eq!(t.frame_rect((420.0, 297.0)), Some((20.0, 10.0, 410.0, 287.0)));
+        let mut n = FrameTemplate::default();
+        n.margin = [0.0; 4];
+        n.sanitize();
+        assert_eq!(n.outer_rect((420.0, 297.0)), Some((0.0, 0.0, 420.0, 297.0)));
+        assert_eq!(n.frame_rect((420.0, 297.0)), Some((5.0, 5.0, 415.0, 292.0)));
     }
 
     #[test]
