@@ -6,3 +6,5 @@ chevron-right
 ellipsis-vertical
 list
 plus
+grip-vertical
+app-window

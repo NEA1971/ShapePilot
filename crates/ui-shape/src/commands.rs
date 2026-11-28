@@ -149,6 +149,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("window.size_position", "move"),
     c("window.format", "paint-bucket"),
     c("window.lines", "list"),
+    c("window.float_home", "app-window"),
     c("window.shape_data", "table-2"),
     c("window.layers", "layers"),
     c("window.pan_zoom", "scan-search"),
@@ -545,13 +546,13 @@ pub const TABS: &[Tab] = &[
                     Large("window.stencils"),
                     Small(&["window.size_position", "window.format", "window.shape_data"]),
                     Small(&["window.layers", "window.pan_zoom", "window.explorer"]),
-                    Small(&["window.lines"]),
+                    Small(&["window.lines", "window.float_home"]),
                 ],
             },
             Group { title: "grp.dock", items: &[Small(&["dock.left", "dock.right"]), Small(&["dock.top", "dock.bottom"])] },
             Group {
                 title: "grp.display",
-                items: &[Small(&["view.ribbon_full", "view.ribbon_simple", "view.classic_menu"]), Large("view.ribbon_collapse")],
+                items: &[Small(&["view.ribbon_full", "view.ribbon_simple", "view.classic_menu"])],
             },
         ],
     },
@@ -815,6 +816,8 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("window.pan_zoom"),
             M("window.explorer"),
             M("window.lines"),
+            S,
+            M("window.float_home"),
         ],
     ),
     ("menu.help", &[M("help.commands"), S, M("help.about")]),
@@ -928,7 +931,8 @@ mod tests {
         }
         ribbon.extend(BACKSTAGE.iter().flatten().copied());
         // Reached by the Quick Access Toolbar and the help button instead.
-        let mut elsewhere = vec!["edit.undo", "edit.redo", "edit.delete", "edit.select_all", "help.commands"];
+        // The ribbon collapses with the small arrow in the header.
+        let mut elsewhere = vec!["edit.undo", "edit.redo", "edit.delete", "edit.select_all", "help.commands", "view.ribbon_collapse"];
         // Reached through the status bar switches' menus.
         for t in STATUS_TOGGLES {
             elsewhere.extend_from_slice(toggle_options(t));

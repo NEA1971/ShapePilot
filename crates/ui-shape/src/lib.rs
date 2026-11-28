@@ -265,6 +265,9 @@ impl ShapeApp {
         }
         self.about(ui.ctx());
         self.dialogs(ui.ctx());
+        let ctx = ui.ctx().clone();
+        self.floating_windows(&ctx);
+        self.bar_dnd(ui);
         if let Some(id) = clicked {
             self.run(&id);
         }
@@ -335,6 +338,7 @@ impl ShapeApp {
                     self.collapsed = !self.collapsed;
                 }
             }
+            "window.float_home" => self.bars.home = true,
             "view.zoom_in" => self.zoom_center(1.25),
             "view.zoom_out" => self.zoom_center(0.8),
             "view.zoom_100" => self.canvas.view.zoom = page::ZOOM_100,
@@ -456,7 +460,7 @@ impl ShapeApp {
                             }
                         });
                         let chevron = if self.collapsed { "chevron-down" } else { "chevron-up" };
-                        let tip = if self.collapsed { self.t("ribbon.expand") } else { format!("{} (Strg+F1)", self.t("view.ribbon_collapse")) };
+                        let tip = if self.collapsed { format!("{} (Strg+F1)", self.t("ribbon.expand")) } else { format!("{} (Strg+F1)", self.t("view.ribbon_collapse")) };
                         if widgets::icon_button(ui, chevron, true).on_hover_text(tip).clicked() {
                             self.collapsed = !self.collapsed;
                         }

@@ -2,11 +2,11 @@
 //! and position, shape data, …), chosen through their title. A bar can hide itself into a narrow
 //! strip that opens while the pointer is over it.
 
-use egui::{Color32, DragValue, Id, Order, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Color32, CursorIcon, DragValue, Id, Key, LayerId, Order, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::canvas::Sel;
 use crate::page::{self, CLine, GuideCross};
-use crate::widgets::icon_button;
+use crate::widgets::{accent, icon_button};
 use crate::{ShapeApp, commands, icons, tr};
 
 /// Where a bar is docked.
@@ -149,14 +149,50 @@ pub struct Bar {
     pub items: Vec<Item>,
 }
 
-/// All four bars.
+/// Position (outer, top left) and inner size of a floating window, in screen points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Geom {
+    pub pos: (f32, f32),
+    pub size: (f32, f32),
+}
+
+/// Where a dragged content would go if dropped now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Target {
+    /// Before item `usize` of a bar.
+    Insert(Side, usize),
+    /// At the end of a bar.
+    Append(Side),
+    /// Its own window at this pointer position (window coordinates).
+    Float(Pos2),
+}
+
+/// Default size of a floating window.
+const FLOAT_SIZE: (f32, f32) = (280.0, 360.0);
+
+/// All four bars and the floating windows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sidebars {
     pub bars: [Bar; 4],
-    /// Where each content was last (for showing it again).
+    /// Contents in their own windows.
+    pub floating: Vec<Content>,
+    /// Where each content was last docked (for docking it back or showing it again).
     last: [Side; 8],
+    /// Whether a content was floating when it was hidden.
+    was_float: [bool; 8],
+    /// Where a floating window opens.
+    spawn: [Option<Geom>; 8],
+    /// Where floating windows are now (stored on exit).
+    geom: [Option<Geom>; 8],
     /// Unpinned bars that are open because the pointer is over them, and their overlay rect.
     hover: [Option<Rect>; 4],
+    /// The content being dragged by its grip.
+    pub dnd: Option<Content>,
+    /// Drop targets from this frame: items and bars.
+    item_rects: Vec<(Side, usize, Rect)>,
+    bar_rects: [Option<Rect>; 4],
+    /// Bring all floating windows back next to the main window.
+    pub home: bool,
 }
 
 impl Default for Sidebars {
@@ -164,8 +200,16 @@ impl Default for Sidebars {
         let bar = |open: bool, items: Vec<Content>| Bar { open, pinned: true, items: items.into_iter().map(|content| Item { content, collapsed: false }).collect() };
         Sidebars {
             bars: [bar(true, vec![Content::Stencils]), bar(false, vec![Content::SizePosition]), bar(false, vec![]), bar(false, vec![])],
+            floating: Vec::new(),
             last: Content::ALL.map(Content::home),
+            was_float: [false; 8],
+            spawn: [None; 8],
+            geom: [None; 8],
             hover: [None; 4],
+            dnd: None,
+            item_rects: Vec::new(),
+            bar_rects: [None; 4],
+            home: false,
         }
     }
 }
@@ -180,6 +224,9 @@ enum Act {
     Remove(Content),
     Move(Content, Side),
     Collapse(Side, usize),
+    StartDrag(Content),
+    Float(Content),
+    DockBack(Content),
 }
 
 impl Sidebars {
@@ -192,25 +239,93 @@ impl Sidebars {
         Side::ALL.into_iter().find_map(|s| self.bars[s.i()].items.iter().position(|it| it.content == c).map(|j| (s, j)))
     }
 
-    /// Whether a content is visible (in an open bar).
+    /// Whether a content is in its own window.
+    pub fn is_floating(&self, c: Content) -> bool {
+        self.floating.contains(&c)
+    }
+
+    /// Whether a content is visible (in an open bar or its own window).
     pub fn shown(&self, c: Content) -> bool {
-        self.locate(c).is_some_and(|(s, _)| self.bars[s.i()].open)
+        self.is_floating(c) || self.locate(c).is_some_and(|(s, _)| self.bars[s.i()].open)
     }
 
     pub fn remove(&mut self, c: Content) {
         if let Some((s, j)) = self.locate(c) {
             self.bars[s.i()].items.remove(j);
             self.last[c.i()] = s;
+            self.was_float[c.i()] = false;
+        }
+        if let Some(j) = self.floating.iter().position(|x| *x == c) {
+            self.floating.remove(j);
+            self.was_float[c.i()] = true;
+            if let Some(g) = self.geom[c.i()] {
+                self.spawn[c.i()] = Some(g);
+            }
         }
     }
 
     /// Put a content at the end of a bar (taking it away from where it was) and open the bar.
     pub fn add(&mut self, side: Side, c: Content) {
+        let n = self.bars[side.i()].items.len();
+        self.insert(side, n + 1, c);
+    }
+
+    /// Put a content before item `idx` of a bar (counted before taking it away from where it was).
+    pub fn insert(&mut self, side: Side, idx: usize, c: Content) {
+        let mut idx = idx;
+        if let Some((s, j)) = self.locate(c)
+            && s == side
+            && j < idx
+        {
+            idx -= 1;
+        }
+        let collapsed = self.locate(c).and_then(|(s, j)| self.bars[s.i()].items.get(j)).is_some_and(|it| it.collapsed);
         self.remove(c);
         let bar = &mut self.bars[side.i()];
-        bar.items.push(Item { content: c, collapsed: false });
+        let idx = idx.min(bar.items.len());
+        bar.items.insert(idx, Item { content: c, collapsed });
         bar.open = true;
         self.last[c.i()] = side;
+        self.was_float[c.i()] = false;
+    }
+
+    /// Show a content in its own window, at `pos` (screen points) or where it was last.
+    pub fn float(&mut self, c: Content, pos: Option<(f32, f32)>) {
+        self.remove(c);
+        self.floating.push(c);
+        self.was_float[c.i()] = false;
+        let size = self.geom[c.i()].or(self.spawn[c.i()]).map_or(FLOAT_SIZE, |g| g.size);
+        if let Some(pos) = pos {
+            self.spawn[c.i()] = Some(Geom { pos, size });
+        }
+    }
+
+    /// Dock a floating content back where it was docked last.
+    pub fn dock_back(&mut self, c: Content) {
+        let side = self.last[c.i()];
+        self.add(side, c);
+    }
+
+    /// Where a dragged content goes when dropped at `p` (window coordinates); `screen` is the
+    /// whole window, whose edges are docking zones.
+    pub fn drop_target(&self, p: Pos2, screen: Rect) -> Target {
+        for (side, idx, r) in &self.item_rects {
+            if r.contains(p) {
+                let before = if side.vertical() { p.y < r.center().y } else { p.x < r.center().x };
+                return Target::Insert(*side, if before { *idx } else { idx + 1 });
+            }
+        }
+        for s in Side::ALL {
+            if self.bar_rects[s.i()].is_some_and(|r| r.contains(p)) {
+                return Target::Append(s);
+            }
+        }
+        for s in Side::ALL {
+            if zone(screen, s).contains(p) {
+                return Target::Append(s);
+            }
+        }
+        Target::Float(p)
     }
 
     /// Show `c` in place of item `idx` of a bar; if `c` is elsewhere it comes over from there.
@@ -225,8 +340,7 @@ impl Sidebars {
                 self.bars[side.i()].items.swap(idx, j);
                 return;
             }
-            Some(_) => self.remove(c),
-            None => {}
+            _ => self.remove(c),
         }
         if let Some(it) = self.bars[side.i()].items.get_mut(idx) {
             *it = Item { content: c, collapsed: false };
@@ -239,6 +353,8 @@ impl Sidebars {
     pub fn toggle(&mut self, c: Content) {
         if self.shown(c) {
             self.remove(c);
+        } else if self.was_float[c.i()] {
+            self.float(c, None);
         } else {
             let side = self.locate(c).map_or(self.last[c.i()], |(s, _)| s);
             self.add(side, c);
@@ -251,17 +367,26 @@ impl Sidebars {
         bar.open = !bar.open;
     }
 
-    /// As text for the settings: `L:1:1:stencils.0+lines.1/R:0:1:size.0/…`.
+    /// As text for the settings: `L:1:1:stencils.0+lines.1/R:0:1:size.0/…/F:panzoom@x,y,w,h`.
     pub fn to_code(&self) -> String {
-        Side::ALL
+        let mut parts: Vec<String> = Side::ALL
             .iter()
             .map(|s| {
                 let b = &self.bars[s.i()];
                 let items: Vec<String> = b.items.iter().map(|it| format!("{}.{}", it.content.code(), u8::from(it.collapsed))).collect();
                 format!("{}:{}:{}:{}", s.code(), u8::from(b.open), u8::from(b.pinned), items.join("+"))
             })
-            .collect::<Vec<_>>()
-            .join("/")
+            .collect();
+        let floats: Vec<String> = self
+            .floating
+            .iter()
+            .map(|c| match self.geom[c.i()].or(self.spawn[c.i()]) {
+                Some(g) => format!("{}@{},{},{},{}", c.code(), g.pos.0.round() as i32, g.pos.1.round() as i32, g.size.0.round() as i32, g.size.1.round() as i32),
+                None => c.code().to_string(),
+            })
+            .collect();
+        parts.push(format!("F:{}", floats.join("+")));
+        parts.join("/")
     }
 
     /// From [`Self::to_code`]; unknown parts are left out, every content appears at most once.
@@ -273,6 +398,22 @@ impl Sidebars {
         }
         for part in text.split('/') {
             let f: Vec<&str> = part.split(':').collect();
+            if f.first().is_some_and(|c| c.trim() == "F") {
+                for it in f.get(1).copied().unwrap_or("").split('+') {
+                    let (code, geom) = it.split_once('@').unwrap_or((it, ""));
+                    let Some(c) = Content::from_code(code.trim()) else { continue };
+                    if out.locate(c).is_some() || out.floating.contains(&c) {
+                        continue;
+                    }
+                    let n: Vec<f32> = geom.split(',').filter_map(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite()).collect();
+                    if let [x, y, w, h] = n[..] {
+                        let g = Geom { pos: (x.clamp(-20_000.0, 20_000.0), y.clamp(-20_000.0, 20_000.0)), size: (w.clamp(150.0, 4000.0), h.clamp(100.0, 4000.0)) };
+                        out.spawn[c.i()] = Some(g);
+                    }
+                    out.floating.push(c);
+                }
+                continue;
+            }
             let Some(side) = f.first().and_then(|c| Side::from_code(c.trim())) else { continue };
             let bar = &mut out.bars[side.i()];
             bar.open = f.get(1).is_some_and(|v| v.trim() == "1");
@@ -280,7 +421,7 @@ impl Sidebars {
             for it in f.get(3).copied().unwrap_or("").split('+') {
                 let (code, collapsed) = it.split_once('.').unwrap_or((it, "0"));
                 if let Some(c) = Content::from_code(code.trim()) {
-                    let seen = out.bars.iter().any(|b| b.items.iter().any(|x| x.content == c));
+                    let seen = out.bars.iter().any(|b| b.items.iter().any(|x| x.content == c)) || out.floating.contains(&c);
                     if !seen {
                         out.bars[side.i()].items.push(Item { content: c, collapsed: collapsed.trim() == "1" });
                         out.last[c.i()] = side;
@@ -307,7 +448,22 @@ impl Sidebars {
                     it.collapsed = !it.collapsed;
                 }
             }
+            Act::StartDrag(c) => self.dnd = Some(c),
+            Act::Float(c) => self.float(c, None),
+            Act::DockBack(c) => self.dock_back(c),
         }
+    }
+}
+
+/// The docking zone along one edge of the window while dragging.
+fn zone(screen: Rect, side: Side) -> Rect {
+    const T: f32 = 28.0;
+    const M: f32 = 80.0;
+    match side {
+        Side::Left => Rect::from_min_max(pos2(screen.left(), screen.top() + M), pos2(screen.left() + T, screen.bottom() - M)),
+        Side::Right => Rect::from_min_max(pos2(screen.right() - T, screen.top() + M), pos2(screen.right(), screen.bottom() - M)),
+        Side::Top => Rect::from_min_max(pos2(screen.left() + M, screen.top()), pos2(screen.right() - M, screen.top() + T)),
+        Side::Bottom => Rect::from_min_max(pos2(screen.left() + M, screen.bottom() - T), pos2(screen.right() - M, screen.bottom())),
     }
 }
 
@@ -329,34 +485,33 @@ impl ShapeApp {
     /// All open bars, before the drawing area takes the rest.
     pub(crate) fn sidebars(&mut self, ui: &mut Ui) {
         let mut acts = Vec::new();
+        self.bars.item_rects.clear();
+        self.bars.bar_rects = [None; 4];
         for side in Side::ALL {
             if !self.bars.bar(side).open {
                 continue;
             }
-            if self.bars.bar(side).pinned {
-                self.bar_pinned(ui, side, &mut acts);
-            } else {
-                self.bar_strip(ui, side, &mut acts);
-            }
+            let rect = if self.bars.bar(side).pinned { self.bar_pinned(ui, side, &mut acts) } else { self.bar_strip(ui, side, &mut acts) };
+            self.bars.bar_rects[side.i()] = Some(rect);
         }
         for a in acts {
             self.bars.apply(a);
         }
     }
 
-    fn bar_pinned(&mut self, ui: &mut Ui, side: Side, acts: &mut Vec<Act>) {
+    fn bar_pinned(&mut self, ui: &mut Ui, side: Side, acts: &mut Vec<Act>) -> Rect {
         let panel = match side {
             Side::Left => egui::Panel::left("sp_bar_left").default_size(BAR_W).min_size(150.0),
             Side::Right => egui::Panel::right("sp_bar_right").default_size(BAR_W).min_size(150.0),
             Side::Top => egui::Panel::top("sp_bar_top").default_size(BAR_H).min_size(80.0),
             Side::Bottom => egui::Panel::bottom("sp_bar_bottom").default_size(BAR_H).min_size(80.0),
         };
-        panel.resizable(true).show(ui, |ui| self.bar_body(ui, side, acts));
+        panel.resizable(true).show(ui, |ui| self.bar_body(ui, side, acts)).response.rect
     }
 
     /// An unpinned bar: a strip with the contents' symbols; over it, the bar opens on top of the
     /// drawing until the pointer leaves.
-    fn bar_strip(&mut self, ui: &mut Ui, side: Side, acts: &mut Vec<Act>) {
+    fn bar_strip(&mut self, ui: &mut Ui, side: Side, acts: &mut Vec<Act>) -> Rect {
         let panel = match side {
             Side::Left => egui::Panel::left("sp_strip_left"),
             Side::Right => egui::Panel::right("sp_strip_right"),
@@ -394,7 +549,7 @@ impl ShapeApp {
         let open = over(strip) || was.is_some_and(over);
         if !open {
             self.bars.hover[side.i()] = None;
-            return;
+            return strip;
         }
         let (pos, size) = match side {
             Side::Left => (strip.right_top(), vec2(BAR_W, strip.height())),
@@ -411,6 +566,7 @@ impl ShapeApp {
             });
         });
         self.bars.hover[side.i()] = Some(resp.response.rect);
+        resp.response.rect
     }
 
     /// The bar header (pin, add, close) and its contents.
@@ -475,8 +631,24 @@ impl ShapeApp {
 
     /// One content: title with chooser, collapse, move and close; then the content.
     fn bar_item(&mut self, ui: &mut Ui, side: Side, idx: usize, it: Item, acts: &mut Vec<Act>) {
+        let rect = ui.vertical(|ui| self.bar_item_inner(ui, side, idx, it, acts)).response.rect;
+        self.bars.item_rects.push((side, idx, rect));
+    }
+
+    fn bar_item_inner(&mut self, ui: &mut Ui, side: Side, idx: usize, it: Item, acts: &mut Vec<Act>) {
         let lang = self.lang;
+        let dragging = self.bars.dnd == Some(it.content);
         ui.horizontal(|ui| {
+            let (grect, grip) = ui.allocate_exact_size(vec2(12.0, 20.0), Sense::drag());
+            let gcol = if dragging || grip.hovered() { accent() } else { Color32::from_gray(150) };
+            icons::paint(ui.painter(), "grip-vertical", grect.expand2(vec2(3.0, 0.0)), gcol);
+            let grip = grip.on_hover_text(tr(lang, "bar.grip"));
+            if grip.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::Grab);
+            }
+            if grip.drag_started() {
+                acts.push(Act::StartDrag(it.content));
+            }
             let chevron = if it.collapsed { "chevron-right" } else { "chevron-down" };
             if icon_button(ui, chevron, true).on_hover_text(tr(lang, "bar.collapse")).clicked() {
                 acts.push(Act::Collapse(side, idx));
@@ -504,6 +676,10 @@ impl ShapeApp {
                             ui.close();
                         }
                     }
+                    if ui.button(tr(lang, "bar.float")).clicked() {
+                        acts.push(Act::Float(it.content));
+                        ui.close();
+                    }
                     ui.separator();
                     if ui.button(tr(lang, "bar.close")).clicked() {
                         acts.push(Act::Remove(it.content));
@@ -514,6 +690,147 @@ impl ShapeApp {
         });
         if !it.collapsed {
             ui.push_id(("sp_bar_content", it.content), |ui| self.content_body(ui, it.content));
+        }
+    }
+
+    /// The floating contents, each in its own window (inside the main window where the system
+    /// offers no extra windows).
+    pub(crate) fn floating_windows(&mut self, ctx: &egui::Context) {
+        let main = ctx.input(|i| i.viewport().inner_rect);
+        let home = std::mem::take(&mut self.bars.home);
+        let lang = self.lang;
+        let mut acts = Vec::new();
+        for (k, c) in self.bars.floating.clone().into_iter().enumerate() {
+            let id = egui::ViewportId::from_hash_of(("sp_float", c));
+            if home {
+                let base = main.map_or(pos2(60.0, 60.0), |r| r.min + vec2(60.0, 90.0));
+                let p = base + vec2(30.0, 30.0) * k as f32;
+                ctx.send_viewport_cmd_to(id, egui::ViewportCommand::OuterPosition(p));
+            }
+            let g = self.bars.spawn[c.i()];
+            let size = g.map_or(FLOAT_SIZE, |g| g.size);
+            let mut builder = egui::ViewportBuilder::default()
+                .with_title(format!("{} – ShapePilot", tr(lang, c.cmd())))
+                .with_inner_size(vec2(size.0, size.1))
+                .with_min_inner_size(vec2(180.0, 120.0))
+                .with_window_level(egui::WindowLevel::AlwaysOnTop)
+                .with_taskbar(false);
+            if let Some(g) = g {
+                builder = builder.with_position(pos2(g.pos.0, g.pos.1));
+            }
+            ctx.show_viewport_immediate(id, builder, |ui, class| {
+                let (close, outer, inner) = ui.input(|i| (i.viewport().close_requested(), i.viewport().outer_rect, i.viewport().inner_rect));
+                if close {
+                    acts.push(Act::Remove(c));
+                }
+                if let (Some(o), Some(inn)) = (outer, inner) {
+                    self.bars.geom[c.i()] = Some(Geom { pos: (o.min.x, o.min.y), size: (inn.width(), inn.height()) });
+                }
+                if class == egui::ViewportClass::EmbeddedWindow {
+                    self.float_body(ui, c, &mut acts);
+                } else {
+                    egui::CentralPanel::default().show(ui, |ui| self.float_body(ui, c, &mut acts));
+                }
+            });
+        }
+        for a in acts {
+            self.bars.apply(a);
+        }
+    }
+
+    /// Title (double-click docks back), menu and content of a floating window.
+    fn float_body(&mut self, ui: &mut Ui, c: Content, acts: &mut Vec<Act>) {
+        let lang = self.lang;
+        ui.horizontal(|ui| {
+            let r = ui.add(egui::Label::new(RichText::new(tr(lang, c.cmd())).strong()).sense(Sense::click())).on_hover_text(tr(lang, "bar.dock_hint"));
+            if r.double_clicked() {
+                acts.push(Act::DockBack(c));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let m = icon_button(ui, "ellipsis-vertical", true).on_hover_text(tr(lang, "bar.more"));
+                egui::Popup::menu(&m).show(|ui| {
+                    ui.label(RichText::new(tr(lang, "bar.dock_to")).weak());
+                    for to in Side::ALL {
+                        if ui.button(tr(lang, to.name())).clicked() {
+                            acts.push(Act::Move(c, to));
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
+                    if ui.button(tr(lang, "bar.close")).clicked() {
+                        acts.push(Act::Remove(c));
+                        ui.close();
+                    }
+                });
+            });
+        });
+        ui.separator();
+        egui::ScrollArea::vertical().id_salt(("sp_float_scroll", c)).auto_shrink([false, false]).show(ui, |ui| {
+            ui.push_id(("sp_float_content", c), |ui| self.content_body(ui, c));
+        });
+    }
+
+    /// While a content is dragged by its grip: show where it would go, and put it there on
+    /// release. Esc cancels.
+    pub(crate) fn bar_dnd(&mut self, ui: &mut Ui) {
+        let Some(c) = self.bars.dnd else { return };
+        let ctx = ui.ctx().clone();
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.bars.dnd = None;
+            return;
+        }
+        let (pointer, down, inner) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down(), i.viewport().inner_rect));
+        let screen = ctx.content_rect();
+        let Some(p) = pointer else {
+            if !down {
+                self.bars.dnd = None;
+            }
+            return;
+        };
+        let target = self.bars.drop_target(p, screen);
+        ctx.set_cursor_icon(CursorIcon::Grabbing);
+        let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("sp_dnd")));
+        let soft = accent().gamma_multiply(0.18);
+        let strong = accent().gamma_multiply(0.45);
+        for s in Side::ALL {
+            let hit = target == Target::Append(s) && self.bars.bar_rects[s.i()].is_none();
+            painter.rect_filled(zone(screen, s), 3.0, if hit { strong } else { soft });
+        }
+        match target {
+            Target::Insert(side, idx) => {
+                let rects: Vec<Rect> = self.bars.item_rects.iter().filter(|(s, _, _)| *s == side).map(|(_, _, r)| *r).collect();
+                let line = if let Some(r) = rects.get(idx) {
+                    if side.vertical() { [r.left_top(), r.right_top()] } else { [r.left_top(), r.left_bottom()] }
+                } else if let Some(r) = rects.last() {
+                    if side.vertical() { [r.left_bottom(), r.right_bottom()] } else { [r.right_top(), r.right_bottom()] }
+                } else {
+                    [p, p]
+                };
+                painter.line_segment(line, Stroke::new(3.0, accent()));
+            }
+            Target::Append(side) => {
+                if let Some(r) = self.bars.bar_rects[side.i()] {
+                    painter.rect_stroke(r.shrink(1.0), 2.0, Stroke::new(2.0, accent()), StrokeKind::Inside);
+                }
+            }
+            Target::Float(_) => {}
+        }
+        // The content's name follows the pointer.
+        let label = tr(self.lang, c.cmd());
+        let galley = painter.layout_no_wrap(label.to_string(), egui::FontId::proportional(12.0), Color32::WHITE);
+        let at = p + vec2(14.0, 10.0);
+        painter.rect_filled(Rect::from_min_size(at, galley.size()).expand(4.0), 3.0, accent());
+        painter.galley(at, galley, Color32::WHITE);
+        if !down {
+            self.bars.dnd = None;
+            match target {
+                Target::Insert(side, idx) => self.bars.insert(side, idx, c),
+                Target::Append(side) => self.bars.add(side, c),
+                Target::Float(q) => {
+                    let screen_pos = inner.map_or(q, |r| r.min + q.to_vec2());
+                    self.bars.float(c, Some((screen_pos.x - 30.0, screen_pos.y - 15.0)));
+                }
+            }
         }
     }
 
@@ -690,6 +1007,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn icons_used_here_exist() {
+        for n in ["grip-vertical", "pin", "pin-off", "x", "plus", "chevron-down", "chevron-right", "ellipsis-vertical"] {
+            assert!(icons::has(n), "{n}");
+        }
+    }
+
+    #[test]
     fn default_layout() {
         let s = Sidebars::default();
         assert!(s.shown(Content::Stencils));
@@ -726,13 +1050,56 @@ mod tests {
     }
 
     #[test]
+    fn insert_float_and_dock_back() {
+        let mut s = Sidebars::default();
+        s.add(Side::Left, Content::Lines);
+        s.add(Side::Left, Content::PanZoom);
+        // Left: stencils, lines, panzoom. Move panzoom before lines.
+        s.insert(Side::Left, 1, Content::PanZoom);
+        let order: Vec<Content> = s.bar(Side::Left).items.iter().map(|i| i.content).collect();
+        assert_eq!(order, vec![Content::Stencils, Content::PanZoom, Content::Lines]);
+        // Move stencils behind lines (index counted before taking it out).
+        s.insert(Side::Left, 3, Content::Stencils);
+        let order: Vec<Content> = s.bar(Side::Left).items.iter().map(|i| i.content).collect();
+        assert_eq!(order, vec![Content::PanZoom, Content::Lines, Content::Stencils]);
+        // Float, hide and show again: floating again.
+        s.float(Content::Lines, Some((100.0, 50.0)));
+        assert!(s.is_floating(Content::Lines) && s.shown(Content::Lines) && s.locate(Content::Lines).is_none());
+        s.toggle(Content::Lines);
+        assert!(!s.shown(Content::Lines));
+        s.toggle(Content::Lines);
+        assert!(s.is_floating(Content::Lines));
+        // Dock back where it was.
+        s.dock_back(Content::Lines);
+        assert_eq!(s.locate(Content::Lines).map(|l| l.0), Some(Side::Left));
+        assert!(!s.is_floating(Content::Lines));
+    }
+
+    #[test]
+    fn drop_targets() {
+        let mut s = Sidebars::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0));
+        s.item_rects = vec![(Side::Left, 0, Rect::from_min_size(pos2(0.0, 100.0), vec2(200.0, 100.0)))];
+        s.bar_rects[0] = Some(Rect::from_min_size(pos2(0.0, 90.0), vec2(200.0, 600.0)));
+        assert_eq!(s.drop_target(pos2(50.0, 120.0), screen), Target::Insert(Side::Left, 0));
+        assert_eq!(s.drop_target(pos2(50.0, 180.0), screen), Target::Insert(Side::Left, 1));
+        assert_eq!(s.drop_target(pos2(50.0, 400.0), screen), Target::Append(Side::Left));
+        assert_eq!(s.drop_target(pos2(990.0, 400.0), screen), Target::Append(Side::Right));
+        assert_eq!(s.drop_target(pos2(500.0, 795.0), screen), Target::Append(Side::Bottom));
+        assert_eq!(s.drop_target(pos2(500.0, 400.0), screen), Target::Float(pos2(500.0, 400.0)));
+    }
+
+    #[test]
     fn code_round_trip_and_junk() {
         let mut s = Sidebars::default();
         s.add(Side::Top, Content::Lines);
         s.bars[0].pinned = false;
         s.bars[2].items[0].collapsed = true;
+        s.float(Content::PanZoom, Some((-1200.0, 300.0)));
         let t = Sidebars::from_code(&s.to_code());
         assert_eq!(t.bars, s.bars);
+        assert_eq!(t.floating, vec![Content::PanZoom]);
+        assert_eq!(t.spawn[Content::PanZoom.i()].map(|g| g.pos), Some((-1200.0, 300.0)));
         let j = Sidebars::from_code("L:1:1:stencils.0+stencils.1+nonsense/X:1:1:lines.0/R:1");
         assert_eq!(j.bar(Side::Left).items.len(), 1);
         assert!(j.bar(Side::Right).open && j.bar(Side::Right).items.is_empty());
