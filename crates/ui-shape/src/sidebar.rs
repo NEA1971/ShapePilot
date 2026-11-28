@@ -2,7 +2,7 @@
 //! and position, shape data, …), chosen through their title. A bar can hide itself into a narrow
 //! strip that opens while the pointer is over it.
 
-use egui::{Color32, CursorIcon, DragValue, Id, Key, LayerId, Order, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Color32, CursorIcon, DragValue, Id, Key, LayerId, Order, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 use crate::canvas::Sel;
 use crate::page::{self, CLine, GuideCross};
@@ -193,6 +193,25 @@ pub struct Sidebars {
     bar_rects: [Option<Rect>; 4],
     /// Bring all floating windows back next to the main window.
     pub home: bool,
+    /// Last pointer position of a grip drag in the main window.
+    dnd_last: Option<Pos2>,
+    /// A content that just left the main window while dragged: its new window follows the mouse.
+    start_drag: Option<Content>,
+    /// A floating window dragged by its grip, to dock it if dropped over a bar or zone.
+    redock: Option<Redock>,
+}
+
+/// A floating window being moved by its grip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Redock {
+    content: Content,
+    /// The grip point relative to the window's outer top left, in points.
+    grab: Vec2,
+    /// Window position seen last, and since when it has not moved.
+    last: Option<(f32, f32)>,
+    still_since: f64,
+    /// Whether the window has moved since the grip was taken.
+    moved: bool,
 }
 
 impl Default for Sidebars {
@@ -210,6 +229,9 @@ impl Default for Sidebars {
             item_rects: Vec::new(),
             bar_rects: [None; 4],
             home: false,
+            dnd_last: None,
+            start_drag: None,
+            redock: None,
         }
     }
 }
@@ -726,6 +748,11 @@ impl ShapeApp {
                 if let (Some(o), Some(inn)) = (outer, inner) {
                     self.bars.geom[c.i()] = Some(Geom { pos: (o.min.x, o.min.y), size: (inn.width(), inn.height()) });
                 }
+                // Just pulled out of the main window: the system moves it with the mouse.
+                if self.bars.start_drag == Some(c) {
+                    self.bars.start_drag = None;
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
                 if class == egui::ViewportClass::EmbeddedWindow {
                     self.float_body(ui, c, &mut acts);
                 } else {
@@ -741,7 +768,22 @@ impl ShapeApp {
     /// Title (double-click docks back), menu and content of a floating window.
     fn float_body(&mut self, ui: &mut Ui, c: Content, acts: &mut Vec<Act>) {
         let lang = self.lang;
+        let mut grabbed: Option<Vec2> = None;
         ui.horizontal(|ui| {
+            let (grect, grip) = ui.allocate_exact_size(vec2(12.0, 20.0), Sense::drag());
+            let gcol = if grip.hovered() { accent() } else { Color32::from_gray(150) };
+            icons::paint(ui.painter(), "grip-vertical", grect.expand2(vec2(3.0, 0.0)), gcol);
+            let grip = grip.on_hover_text(tr(lang, "bar.grip_float"));
+            if grip.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::Grab);
+            }
+            if grip.drag_started() {
+                let (outer, inner, p) = ui.input(|i| (i.viewport().outer_rect, i.viewport().inner_rect, i.pointer.press_origin()));
+                if let (Some(o), Some(inn), Some(p)) = (outer, inner, p) {
+                    grabbed = Some(inn.min + p.to_vec2() - o.min);
+                }
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
             let r = ui.add(egui::Label::new(RichText::new(tr(lang, c.cmd())).strong()).sense(Sense::click())).on_hover_text(tr(lang, "bar.dock_hint"));
             if r.double_clicked() {
                 acts.push(Act::DockBack(c));
@@ -764,6 +806,10 @@ impl ShapeApp {
                 });
             });
         });
+        if let Some(grab) = grabbed {
+            let now = ui.input(|i| i.time);
+            self.bars.redock = Some(Redock { content: c, grab, last: None, still_since: now, moved: false });
+        }
         ui.separator();
         egui::ScrollArea::vertical().id_salt(("sp_float_scroll", c)).auto_shrink([false, false]).show(ui, |ui| {
             ui.push_id(("sp_float_content", c), |ui| self.content_body(ui, c));
@@ -773,7 +819,11 @@ impl ShapeApp {
     /// While a content is dragged by its grip: show where it would go, and put it there on
     /// release. Esc cancels.
     pub(crate) fn bar_dnd(&mut self, ui: &mut Ui) {
-        let Some(c) = self.bars.dnd else { return };
+        self.redock_ui(ui);
+        let Some(c) = self.bars.dnd else {
+            self.bars.dnd_last = None;
+            return;
+        };
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.bars.dnd = None;
@@ -781,14 +831,89 @@ impl ShapeApp {
         }
         let (pointer, down, inner) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down(), i.viewport().inner_rect));
         let screen = ctx.content_rect();
+        // Leaving the main window with the button held: the content becomes its own window right
+        // there, and the system moves it with the mouse until the button is let go.
+        let left = pointer.is_none_or(|p| !screen.contains(p));
+        if left && down {
+            let p = pointer.or(self.bars.dnd_last).unwrap_or(screen.center());
+            let at = inner.map_or(p, |r| r.min + p.to_vec2());
+            self.bars.dnd = None;
+            self.bars.float(c, Some((at.x - 30.0, at.y - 12.0)));
+            self.bars.start_drag = Some(c);
+            ctx.request_repaint();
+            return;
+        }
         let Some(p) = pointer else {
-            if !down {
-                self.bars.dnd = None;
-            }
+            self.bars.dnd = None;
             return;
         };
+        self.bars.dnd_last = Some(p);
         let target = self.bars.drop_target(p, screen);
         ctx.set_cursor_icon(CursorIcon::Grabbing);
+        self.paint_drop(&ctx, target, screen, Some((p, c)));
+        if !down {
+            self.bars.dnd = None;
+            match target {
+                Target::Insert(side, idx) => self.bars.insert(side, idx, c),
+                Target::Append(side) => self.bars.add(side, c),
+                Target::Float(q) => {
+                    let screen_pos = inner.map_or(q, |r| r.min + q.to_vec2());
+                    self.bars.float(c, Some((screen_pos.x - 30.0, screen_pos.y - 15.0)));
+                }
+            }
+        }
+    }
+
+    /// A floating window moved by its grip: show the bar or zone under the grip point, and dock
+    /// it there once the window has come to rest.
+    fn redock_ui(&mut self, ui: &mut Ui) {
+        let Some(mut r) = self.bars.redock else { return };
+        let ctx = ui.ctx().clone();
+        ctx.request_repaint_after(std::time::Duration::from_millis(80));
+        let (now, main) = ctx.input(|i| (i.time, i.viewport().inner_rect));
+        let screen = ctx.content_rect();
+        if !self.bars.is_floating(r.content) {
+            self.bars.redock = None;
+            return;
+        }
+        let Some(g) = self.bars.geom[r.content.i()] else { return };
+        if r.last != Some(g.pos) {
+            r.moved |= r.last.is_some();
+            r.last = Some(g.pos);
+            r.still_since = now;
+        }
+        // Never moved: give up after a while.
+        if !r.moved && now - r.still_since > 3.0 {
+            self.bars.redock = None;
+            return;
+        }
+        let target = main.and_then(|m| {
+            let p = pos2(g.pos.0, g.pos.1) + r.grab - m.min.to_vec2();
+            if !screen.contains(p) {
+                return None;
+            }
+            match self.bars.drop_target(p, screen) {
+                Target::Float(_) => None,
+                t => Some(t),
+            }
+        });
+        if let Some(t) = target {
+            self.paint_drop(&ctx, t, screen, None);
+        }
+        if r.moved && now - r.still_since > 0.6 {
+            self.bars.redock = None;
+            match target {
+                Some(Target::Insert(side, idx)) => self.bars.insert(side, idx, r.content),
+                Some(Target::Append(side)) => self.bars.add(side, r.content),
+                _ => {}
+            }
+            return;
+        }
+        self.bars.redock = Some(r);
+    }
+
+    /// Drop feedback: the edge zones, the insert line or bar outline, and the dragged name.
+    fn paint_drop(&self, ctx: &egui::Context, target: Target, screen: Rect, label: Option<(Pos2, Content)>) {
         let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("sp_dnd")));
         let soft = accent().gamma_multiply(0.18);
         let strong = accent().gamma_multiply(0.45);
@@ -800,13 +925,13 @@ impl ShapeApp {
             Target::Insert(side, idx) => {
                 let rects: Vec<Rect> = self.bars.item_rects.iter().filter(|(s, _, _)| *s == side).map(|(_, _, r)| *r).collect();
                 let line = if let Some(r) = rects.get(idx) {
-                    if side.vertical() { [r.left_top(), r.right_top()] } else { [r.left_top(), r.left_bottom()] }
-                } else if let Some(r) = rects.last() {
-                    if side.vertical() { [r.left_bottom(), r.right_bottom()] } else { [r.right_top(), r.right_bottom()] }
+                    Some(if side.vertical() { [r.left_top(), r.right_top()] } else { [r.left_top(), r.left_bottom()] })
                 } else {
-                    [p, p]
+                    rects.last().map(|r| if side.vertical() { [r.left_bottom(), r.right_bottom()] } else { [r.right_top(), r.right_bottom()] })
                 };
-                painter.line_segment(line, Stroke::new(3.0, accent()));
+                if let Some(line) = line {
+                    painter.line_segment(line, Stroke::new(3.0, accent()));
+                }
             }
             Target::Append(side) => {
                 if let Some(r) = self.bars.bar_rects[side.i()] {
@@ -816,21 +941,11 @@ impl ShapeApp {
             Target::Float(_) => {}
         }
         // The content's name follows the pointer.
-        let label = tr(self.lang, c.cmd());
-        let galley = painter.layout_no_wrap(label.to_string(), egui::FontId::proportional(12.0), Color32::WHITE);
-        let at = p + vec2(14.0, 10.0);
-        painter.rect_filled(Rect::from_min_size(at, galley.size()).expand(4.0), 3.0, accent());
-        painter.galley(at, galley, Color32::WHITE);
-        if !down {
-            self.bars.dnd = None;
-            match target {
-                Target::Insert(side, idx) => self.bars.insert(side, idx, c),
-                Target::Append(side) => self.bars.add(side, c),
-                Target::Float(q) => {
-                    let screen_pos = inner.map_or(q, |r| r.min + q.to_vec2());
-                    self.bars.float(c, Some((screen_pos.x - 30.0, screen_pos.y - 15.0)));
-                }
-            }
+        if let Some((p, c)) = label {
+            let galley = painter.layout_no_wrap(tr(self.lang, c.cmd()).to_string(), egui::FontId::proportional(12.0), Color32::WHITE);
+            let at = p + vec2(14.0, 10.0);
+            painter.rect_filled(Rect::from_min_size(at, galley.size()).expand(4.0), 3.0, accent());
+            painter.galley(at, galley, Color32::WHITE);
         }
     }
 

@@ -424,9 +424,14 @@ impl ShapeApp {
                             }
                         }
                     });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(egui::RichText::new("ShapePilot").color(Color32::from_gray(90)));
-                    });
+                    // The command search in the middle of the bar.
+                    let w = 260.0;
+                    let mid = ui.max_rect().center().x;
+                    let gap = mid - w / 2.0 - ui.cursor().min.x;
+                    if gap > 0.0 {
+                        ui.add_space(gap);
+                    }
+                    self.search_box(ui, clicked, w);
                 });
                 // Tabs
                 ui.horizontal(|ui| {
@@ -464,15 +469,14 @@ impl ShapeApp {
                         if widgets::icon_button(ui, chevron, true).on_hover_text(tip).clicked() {
                             self.collapsed = !self.collapsed;
                         }
-                        self.search_box(ui, clicked);
                     });
                 });
             },
         );
     }
 
-    fn search_box(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
-        let edit = egui::TextEdit::singleline(&mut self.search).hint_text(tr(self.lang, "search.hint").to_string()).desired_width(190.0);
+    fn search_box(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>, width: f32) {
+        let edit = egui::TextEdit::singleline(&mut self.search).hint_text(tr(self.lang, "search.hint").to_string()).desired_width(width);
         let r = ui.add(edit);
         if self.search.trim().is_empty() {
             return;

@@ -251,6 +251,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("window.lines", "Linienliste", "Line List"),
     ("bar.left", "links", "left"),
     ("bar.grip", "Ziehen: verschieben – in dieser oder einer anderen Leiste, an einen Fensterrand oder als eigenes Fenster in die Zeichnung", "Drag: move – within this or another bar, to a window edge, or onto the drawing as its own window"),
+    ("bar.grip_float", "Ziehen: Fenster verschieben – über einer Leiste oder einem Fensterrand des Hauptfensters loslassen dockt an", "Drag: move the window – letting go over a bar or an edge of the main window docks it"),
     ("bar.float", "Schwebend (eigenes Fenster)", "Floating (own window)"),
     ("bar.dock_to", "Andocken nach", "Dock to"),
     ("bar.dock_hint", "Doppelklick: wieder andocken", "Double-click: dock again"),
