@@ -244,7 +244,7 @@ impl ShapeApp {
         }
         let mark = |on: bool| {
             let stroke = if on && marking { egui::Stroke::new(2.0, crate::widgets::accent()) } else { egui::Stroke::new(1.0, egui::Color32::from_gray(215)) };
-            egui::Frame::group(&ctx.style()).stroke(stroke)
+            egui::Frame::group(&ctx.global_style()).stroke(stroke)
         };
         let mut page_edit = self.page.clone();
         egui::Window::new(tr(lang, "setup.title"))
