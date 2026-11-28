@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use shapepilot_ui::{LANG_KEY, Lang, PAGE_KEY, ShapeApp, UI_KEY};
+use shapepilot_ui::{FRAMES_KEY, LANG_KEY, Lang, PAGE_KEY, ShapeApp, UI_KEY};
 
 pub(crate) struct ShapeHost {
     app: ShapeApp,
@@ -21,6 +21,9 @@ impl ShapeHost {
         }
         if let Some(page) = cc.storage.and_then(|s| s.get_string(PAGE_KEY)) {
             app.apply_default_page(&page);
+        }
+        if let Some(lib) = cc.storage.and_then(|s| s.get_string(FRAMES_KEY)) {
+            app.apply_library(&lib);
         }
         Self { app }
     }
@@ -48,6 +51,7 @@ impl eframe::App for ShapeHost {
         storage.set_string(LANG_KEY, self.app.lang.code().to_string());
         storage.set_string(UI_KEY, self.app.settings());
         storage.set_string(PAGE_KEY, self.app.default_page_json());
+        storage.set_string(FRAMES_KEY, self.app.library_json());
     }
 }
 

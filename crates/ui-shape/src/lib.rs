@@ -13,10 +13,13 @@ mod canvas;
 mod clines;
 pub mod commands;
 mod dialogs;
+mod framedlg;
+pub mod frames;
 mod guides;
 pub mod i18n;
 pub mod icons;
 pub mod page;
+mod pages;
 mod sidebar;
 mod widgets;
 
@@ -34,6 +37,9 @@ pub const LANG_KEY: &str = "shapepilot.lang";
 
 /// Storage key of the other interface settings ([`ShapeApp::settings`]).
 pub const UI_KEY: &str = "shapepilot.ui";
+
+/// Storage key of the frame template library ([`ShapeApp::library_json`], JSON).
+pub const FRAMES_KEY: &str = "shapepilot.frames";
 
 /// Storage key of the default page settings ([`ShapeApp::default_page`], JSON).
 pub const PAGE_KEY: &str = "shapepilot.page";
@@ -117,6 +123,19 @@ pub struct ShapeApp {
     /// View, pointer and drag state of the drawing area.
     canvas: canvas::Canvas,
     dialog: Option<dialogs::Dialog>,
+    /// The pages of the drawing; the active one's settings are in `page`.
+    pages: Vec<pages::PageEntry>,
+    current: usize,
+    /// Page tab being renamed, with the text typed so far.
+    renaming: Option<(usize, String)>,
+    /// Frames used in this drawing (copies of library templates).
+    frames: Vec<frames::FrameTemplate>,
+    /// The program's frame templates.
+    pub library: Vec<frames::FrameTemplate>,
+    /// Drawing properties (title block fields).
+    doc: frames::DocProps,
+    frame_mgr: Option<framedlg::FrameMgr>,
+    props_dlg: Option<frames::DocProps>,
 }
 
 impl ShapeApp {
@@ -144,6 +163,14 @@ impl ShapeApp {
             wheel: Wheel::default(),
             canvas: canvas::Canvas::default(),
             dialog: None,
+            pages: vec![pages::PageEntry { name: format!("{}-1", tr(lang, "page.prefix")), ..pages::PageEntry::default() }],
+            current: 0,
+            renaming: None,
+            frames: Vec::new(),
+            library: frames::FrameTemplate::presets(),
+            doc: frames::DocProps::default(),
+            frame_mgr: None,
+            props_dlg: None,
         }
     }
 
@@ -265,6 +292,8 @@ impl ShapeApp {
         }
         self.about(ui.ctx());
         self.dialogs(ui.ctx());
+        self.frame_manager(ui.ctx());
+        self.props_dialog(ui.ctx());
         let ctx = ui.ctx().clone();
         self.floating_windows(&ctx);
         self.bar_dnd(ui);
@@ -339,6 +368,9 @@ impl ShapeApp {
                 }
             }
             "window.float_home" => self.bars.home = true,
+            "insert.page" => self.add_page(),
+            "page.frame" => self.open_frames(),
+            "file.properties" => self.props_dlg = Some(self.doc.clone()),
             "view.zoom_in" => self.zoom_center(1.25),
             "view.zoom_out" => self.zoom_center(0.8),
             "view.zoom_100" => self.canvas.view.zoom = page::ZOOM_100,
@@ -735,7 +767,10 @@ impl ShapeApp {
                 let msg = self.status.clone().unwrap_or_else(|| self.t("status.ready"));
                 ui.label(msg);
                 ui.separator();
-                ui.label(self.t("status.page"));
+                let sheet = format!("{} {}", self.t("page.prefix"), self.page_info().sheet);
+                if ui.add(egui::Label::new(sheet).sense(egui::Sense::click())).on_hover_text(self.t("page.frame")).clicked() {
+                    clicked = Some("page.frame".to_string());
+                }
                 ui.separator();
                 let paper = self.paper_text();
                 if ui.add(egui::Label::new(paper).sense(egui::Sense::click())).on_hover_text(self.t("file.page_setup")).clicked() {
@@ -843,14 +878,6 @@ impl ShapeApp {
                     }
                 }
             }
-        });
-    }
-
-    fn page_tabs(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::bottom("sp_pages").exact_size(24.0).show(ui, |ui| {
-            ui.horizontal_centered(|ui| {
-                let _ = ui.selectable_label(true, self.t("page.1"));
-            });
         });
     }
 

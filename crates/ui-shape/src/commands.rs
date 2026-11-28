@@ -110,7 +110,6 @@ pub const COMMANDS: &[Cmd] = &[
     c("shape.connect", "route"),
     // Insert
     c("insert.page", "copy-plus"),
-    c("insert.background_page", "layers-2"),
     c("insert.picture", "image"),
     c("insert.cad", "drafting-compass"),
     c("insert.crop", "crop"),
@@ -238,6 +237,9 @@ pub fn is_active(id: &str) -> bool {
                 | "view.whole_page"
                 | "view.page_width"
                 | "file.page_setup"
+                | "file.properties"
+                | "insert.page"
+                | "page.frame"
                 | "page.size"
                 | "page.orientation"
                 | "page.scale"
@@ -466,7 +468,7 @@ pub const TABS: &[Tab] = &[
     Tab {
         title: "tab.insert",
         groups: &[
-            Group { title: "grp.pages", items: &[Large("insert.page"), Small(&["insert.background_page"])] },
+            Group { title: "grp.pages", items: &[Large("insert.page")] },
             Group { title: "grp.graphics", items: &[Large("insert.picture"), Large("insert.cad"), Small(&["insert.crop"])] },
             Group { title: "grp.text", items: &[Large("insert.textbox"), Small(&["insert.field"])] },
             Group { title: "grp.links", items: &[Large("insert.hyperlink"), Small(&["shape.connect"])] },
@@ -678,7 +680,6 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
         "menu.insert",
         &[
             M("insert.page"),
-            M("insert.background_page"),
             S,
             M("insert.picture"),
             M("insert.cad"),

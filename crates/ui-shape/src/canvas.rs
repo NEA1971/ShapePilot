@@ -162,6 +162,7 @@ impl ShapeApp {
             if self.toggles.contains("view.grid") {
                 self.paint_grid(&painter, canvas, center);
             }
+            self.paint_frame(&painter, center);
             let (pw, ph) = size;
             let a = self.canvas.view.to_screen(center, (0.0, ph));
             let b = self.canvas.view.to_screen(center, (pw, 0.0));
