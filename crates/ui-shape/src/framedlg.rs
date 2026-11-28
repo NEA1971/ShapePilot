@@ -208,15 +208,28 @@ impl ShapeApp {
         let size = self.page.size_mm();
         let info = self.page_info();
         let active = self.pages.get(self.current).and_then(|p| p.frame.clone());
-        egui::Window::new(tr(lang, "page.frame")).id(egui::Id::new("sp_frame_mgr")).open(&mut open).resizable(true).default_width(820.0).show(ctx, |ui| {
+        egui::Window::new(tr(lang, "page.frame"))
+            .id(egui::Id::new("sp_frame_mgr"))
+            .open(&mut open)
+            .resizable(true)
+            .default_size([880.0, 560.0])
+            .min_size([480.0, 280.0])
+            .show(ctx, |ui| {
+            // The content scrolls, so the window can be made smaller than it; the buttons stay below.
+            let list_h = (ui.available_height() - 64.0).max(120.0);
+            egui::ScrollArea::both().id_salt("sp_frame_mgr_scroll").auto_shrink([false, false]).max_height(list_h).show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(190.0);
                     ui.strong(tr(lang, "frame.library"));
                     egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                         for (i, t) in self.library.iter().enumerate() {
-                            let mark = if active.as_deref() == Some(t.name.as_str()) { " ●" } else { "" };
-                            if ui.selectable_label(m.sel == i, format!("{}{mark}", t.name)).clicked() {
+                            let text = if active.as_deref() == Some(t.name.as_str()) {
+                                RichText::new(format!("{} ({})", t.name, tr(lang, "frame.active"))).strong()
+                            } else {
+                                RichText::new(t.name.as_str())
+                            };
+                            if ui.selectable_label(m.sel == i, text).clicked() {
                                 m.sel = i;
                             }
                         }
@@ -240,17 +253,22 @@ impl ShapeApp {
                 ui.separator();
                 if let Some(t) = self.library.get_mut(m.sel) {
                     let before = t.clone();
-                    ui.vertical(|ui| template_ui(ui, lang, t));
+                    ui.vertical(|ui| {
+                        ui.set_max_width(440.0);
+                        template_ui(ui, lang, t);
+                    });
                     if *t != before {
                         changed = Some((m.sel, before.name));
                     }
                     ui.separator();
                     let t = t.clone();
                     ui.vertical(|ui| {
+                        ui.set_width(270.0);
                         ui.strong(tr(lang, "frame.preview"));
                         frame_preview(ui, &t, size, &self.doc, &info, lang);
                     });
                 }
+            });
             });
             ui.separator();
             ui.horizontal(|ui| {

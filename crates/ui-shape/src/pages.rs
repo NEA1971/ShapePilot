@@ -368,7 +368,7 @@ pub(crate) fn paint_frame_on(
 
 /// A small picture of a frame on a page, for the frame manager.
 pub(crate) fn frame_preview(ui: &mut Ui, t: &FrameTemplate, size: (f32, f32), props: &frames::DocProps, info: &PageInfo, lang: crate::Lang) {
-    let w = ui.available_width().clamp(160.0, 360.0);
+    let w = ui.available_width().clamp(160.0, 270.0);
     let scale = (w / size.0).min(260.0 / size.1);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(size.0 * scale, size.1 * scale), egui::Sense::hover());
     let painter = ui.painter_at(rect);
