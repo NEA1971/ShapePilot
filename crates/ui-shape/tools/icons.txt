@@ -5,3 +5,4 @@ pin-off
 chevron-right
 ellipsis-vertical
 list
+plus
