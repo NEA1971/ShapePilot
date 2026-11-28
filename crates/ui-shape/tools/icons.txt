@@ -4,3 +4,4 @@ rotate-ccw refresh-cw squares-unite squares-intersect squares-subtract combine p
 pin-off
 chevron-right
 ellipsis-vertical
+list
