@@ -1074,6 +1074,42 @@ mod tests {
     }
 
     #[test]
+    fn tmp_masters_sheet() {
+        let mut a = ShapeApp::new("t", crate::Lang::De);
+        let mut x = 25.0;
+        let mut y = 180.0;
+        for st in crate::stencil::builtin(false) {
+            for m in st.masters {
+                a.place_master(&m, (x, y));
+                x += 40.0;
+                if x > 270.0 {
+                    x = 25.0;
+                    y -= 40.0;
+                }
+            }
+        }
+        let ctx = egui::Context::default();
+        let mut bytes = Vec::new();
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let (size, shapes) = a.capture_page(ui.ctx(), 0, ColorMode::Color, 0);
+            let defs = ui.ctx().fonts(|f| f.definitions().clone());
+            let k = PT_PER_MM / Z;
+            let page = OutPage { size_pt: (size.0 * PT_PER_MM, size.1 * PT_PER_MM), xf: Transform::from_scale(k, k), shapes };
+            bytes = write_pdf(defs, vec![page], a.metadata(), ColorMode::Color).unwrap_or_default();
+        });
+        const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in bytes.chunks(3) {
+            let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+            for k in 0..4 {
+                out.push(if k <= c.len() { char::from(T[((n >> (18 - 6 * k)) & 63) as usize]) } else { '=' });
+            }
+        }
+        println!("SP_PDF_B64:{out}");
+        assert!(out.is_empty(), "temporary");
+    }
+
+    #[test]
     fn pdf_of_a_drawing() {
         let mut a = ShapeApp::new("t", crate::Lang::De);
         let mut s = Shape::from_drag(0, crate::shapes::Kind::Rect, (10.0, 10.0), (60.0, 40.0));
