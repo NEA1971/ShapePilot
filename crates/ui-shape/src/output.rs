@@ -952,7 +952,7 @@ mod tests {
     fn fitting_keeps_everything_printable() {
         let (s, (x, y), inside) = place((420.0, 297.0), (297.0, 210.0), [5.0; 4], true);
         assert!(inside && s < 1.0 && x >= 5.0 && y >= 5.0);
-        assert!((s - (287.0 / 420.0).min(200.0 / 297.0)).abs() < 1e-4);
+        assert!((s - (287.0_f32 / 420.0).min(200.0 / 297.0)).abs() < 1e-4);
         let (s, _, inside) = place((210.0, 297.0), (210.0, 297.0), [5.0; 4], false);
         assert_eq!(s, 1.0);
         assert!(!inside, "1:1 on the same paper loses the margins");
