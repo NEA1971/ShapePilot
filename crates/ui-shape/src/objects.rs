@@ -46,7 +46,7 @@ pub fn kind_text(k: PointKind) -> &'static str {
 }
 
 impl ShapeApp {
-    fn new_id(&mut self) -> u64 {
+    pub(crate) fn new_id(&mut self) -> u64 {
         self.next_id += 1;
         self.next_id
     }
