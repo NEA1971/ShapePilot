@@ -674,23 +674,45 @@ impl ShapeApp {
             }
             ui.end_row();
         });
-        // Reference point: nine fixed points of the box.
+        // Reference point: a small picture of the shape in its current turn with the points to
+        // choose from (nine for a box, start/middle/end for a line), where they lie on the page.
         ui.label(egui::RichText::new(tr(lang, "sp.ref")).small());
         let mut new_ref = None;
-        egui::Grid::new("sp_sizepos_ref").spacing([2.0, 2.0]).show(ui, |ui| {
-            for yy in [1i8, 0, -1] {
-                for xx in [-1i8, 0, 1] {
-                    let on = r == (xx, yy);
-                    let (rect, resp) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::click());
-                    let c = if on { accent() } else { Color32::from_gray(170) };
-                    ui.painter().circle(rect.center(), if on { 5.0 } else { 3.5 }, if on { c } else { Color32::WHITE }, Stroke::new(1.2, c));
-                    if resp.clicked() {
-                        new_ref = Some((xx, yy));
-                    }
+        let (rect, resp) = ui.allocate_exact_size(vec2(84.0, 84.0), egui::Sense::click());
+        let painter = ui.painter_at(rect);
+        let c = rect.center();
+        let ang = s.angle.to_radians() as f32;
+        let (sn, cs) = ang.sin_cos();
+        // Page directions turned like the shape, y up on the page is y down on screen.
+        let at = |x: f32, y: f32| c + vec2(x * cs - y * sn, -(x * sn + y * cs));
+        let grey = Color32::from_gray(150);
+        let points: Vec<((i8, i8), Pos2)> = if line {
+            painter.line_segment([at(-34.0, 0.0), at(34.0, 0.0)], Stroke::new(2.0, Color32::from_gray(60)));
+            [-1i8, 0, 1].iter().map(|x| ((*x, 0i8), at(f32::from(*x) * 30.0, 0.0))).collect()
+        } else {
+            let k = 24.0;
+            let corners = [at(-k, -k), at(k, -k), at(k, k), at(-k, k)];
+            painter.add(EShape::closed_line(corners.to_vec(), Stroke::new(1.0, grey)));
+            let mut v = Vec::new();
+            for y in [-1i8, 0, 1] {
+                for x in [-1i8, 0, 1] {
+                    v.push(((x, y), at(f32::from(x) * k, f32::from(y) * k)));
                 }
-                ui.end_row();
             }
-        });
+            v
+        };
+        for (p, q) in &points {
+            let on = *p == r;
+            painter.circle(*q, if on { 5.5 } else { 4.0 }, if on { accent() } else { Color32::WHITE }, Stroke::new(1.2, if on { accent() } else { grey }));
+        }
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if resp.clicked()
+            && let Some(m) = resp.interact_pointer_pos()
+        {
+            new_ref = points.iter().map(|(p, q)| (*p, q.distance(m))).filter(|(_, d)| *d <= 10.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(p, _)| p);
+        }
         if let Some(nr) = new_ref
             && nr != r
         {
