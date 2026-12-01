@@ -538,9 +538,14 @@ impl ShapeApp {
             }
             painter.extend(EShape::dashed_line(&closed, Stroke::new(1.0, blue), 5.0, 3.0));
         }
-        // Reference points of the selected shapes, filled.
+        // Reference points of the selected shapes: a filled dot, unless a handle sits there
+        // (then that handle is filled, below).
+        let single = self.selected_shape().map(|s| s.id);
         for s in self.shapes.iter().filter(|s| self.sel.contains(&s.id)) {
-            painter.circle(to(s.ref_point()), 3.5, accent(), Stroke::new(1.0, Color32::WHITE));
+            let on_handle = Some(s.id) == single && s.refp != (0, 0) && !(s.kind == Kind::Line && s.refp.0 == 0);
+            if !on_handle {
+                painter.circle(to(s.ref_point()), 3.5, accent(), Stroke::new(1.0, Color32::WHITE));
+            }
         }
         if let Some(s) = self.selected_shape() {
             let rot_mm = f64::from(ROT_PX / v.zoom.max(page::ZOOM_MIN));
@@ -552,8 +557,14 @@ impl ShapeApp {
                         painter.circle(q, 4.5, Color32::WHITE, Stroke::new(1.5, blue));
                     }
                     _ => {
+                        // The handle at the reference point is filled.
+                        let is_ref = match h {
+                            Handle::Size(x, y) => (x, y) == s.refp,
+                            Handle::LineEnd(e) => s.refp.0 == if e == 0 { -1 } else { 1 },
+                            Handle::Rotate => false,
+                        };
                         let r = Rect::from_center_size(q, vec2(7.0, 7.0));
-                        painter.rect(r, 1.0, Color32::WHITE, Stroke::new(1.2, blue), StrokeKind::Middle);
+                        painter.rect(r, 1.0, if is_ref { blue } else { Color32::WHITE }, Stroke::new(1.2, blue), StrokeKind::Middle);
                     }
                 }
             }
