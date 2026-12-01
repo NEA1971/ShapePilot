@@ -1,0 +1,1040 @@
+//! PDF export and printing.
+//!
+//! Each page is painted exactly as on screen (frame, shapes) into shapes that are not shown, at
+//! [`Z`] units per mm, and these are written as vector PDF: lines and fills as paths, text as
+//! embedded font glyphs at the places egui laid them out. The PDF page is the sheet itself (1:1,
+//! no margins); for printing the sheet is put on the paper (1:1 or fitted into the printable area).
+//!
+//! Printing goes through CUPS (`lpstat`, `lp`); on Windows the PDF opens in the default PDF program
+//! for now.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use egui::{Color32, Pos2, RichText, Shape as EShape, Ui, pos2, vec2};
+use serde::{Deserialize, Serialize};
+
+use craft_pdf::write::backend as kr;
+use craft_pdf::write::{Metadata, Writer};
+use kr::geom::{PathBuilder, Point, Transform};
+use kr::num::NormalizedF32;
+use kr::page::PageSettings;
+use kr::paint::{Fill, FillRule, LineCap, LineJoin, Stroke};
+use kr::surface::Surface;
+use kr::text::{GlyphId, KrillaGlyph};
+
+use crate::shapes::Shape;
+use crate::style::Rgb;
+use crate::{ShapeApp, tr};
+
+/// Capture units per mm.
+pub const Z: f32 = 10.0;
+/// PDF points per mm.
+pub const PT_PER_MM: f32 = 72.0 / 25.4;
+/// Margin assumed when the printer does not tell its own, mm.
+pub const DEFAULT_MARGIN: f32 = 5.0;
+/// Frames an output waits at most for fonts to load.
+const MAX_TRIES: u32 = 30;
+
+/// Colours of the output.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ColorMode {
+    #[default]
+    Color,
+    Gray,
+    /// Lines and text black, fills white.
+    Mono,
+}
+
+/// Which pages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Pages {
+    #[default]
+    All,
+    Current,
+    Range,
+}
+
+/// Paper sizes for printing, portrait mm.
+pub const PAPERS: [(&str, f32, f32); 8] =
+    [("A5", 148.0, 210.0), ("A4", 210.0, 297.0), ("A3", 297.0, 420.0), ("A2", 420.0, 594.0), ("A1", 594.0, 841.0), ("A0", 841.0, 1189.0), ("Letter", 215.9, 279.4), ("Legal", 215.9, 355.6)];
+
+/// Print settings kept between runs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrintPrefs {
+    pub printer: String,
+    pub paper: String,
+    pub fit: bool,
+    pub color: ColorMode,
+    /// Margins set by hand (left, top, right, bottom mm), used when the printer's are not known
+    /// or `manual` is on.
+    pub margins: [f32; 4],
+    pub manual: bool,
+}
+
+impl Default for PrintPrefs {
+    fn default() -> Self {
+        PrintPrefs { printer: String::new(), paper: String::new(), fit: true, color: ColorMode::Color, margins: [DEFAULT_MARGIN; 4], manual: false }
+    }
+}
+
+/// The PDF export window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PdfDlg {
+    pub pages: Pages,
+    pub from: usize,
+    pub to: usize,
+    pub color: ColorMode,
+}
+
+/// The print window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrintDlg {
+    pub printers: Vec<String>,
+    pub prefs: PrintPrefs,
+    pub pages: Pages,
+    pub from: usize,
+    pub to: usize,
+    pub copies: u32,
+    /// Margins of the printer for the paper, if known (left, top, right, bottom mm).
+    pub found: Option<[f32; 4]>,
+    /// For which printer and paper `found` was read.
+    pub found_for: (String, String),
+}
+
+/// What to do with the PDF once all fonts are there.
+#[derive(Clone, Debug, PartialEq)]
+enum Goal {
+    File(PathBuf),
+    Print { printer: String, paper: String, copies: u32, paper_mm: (f32, f32), fit: bool, margins: [f32; 4] },
+    /// Windows: open the PDF in the default program.
+    Open,
+}
+
+/// An output waiting for fonts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Job {
+    goal: Goal,
+    pages: Vec<usize>,
+    color: ColorMode,
+    tries: u32,
+    loads: u64,
+}
+
+/// Output state.
+#[derive(Clone, Debug, Default)]
+pub struct Output {
+    pub pdf: Option<PdfDlg>,
+    pub print: Option<PrintDlg>,
+    pub job: Option<Job>,
+    pub prefs: PrintPrefs,
+}
+
+/// A colour in the output.
+fn map_color(c: Color32, mode: ColorMode, fill: bool) -> (Rgb, f32) {
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    let alpha = f32::from(a) / 255.0;
+    let lum = || (0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b)).round().clamp(0.0, 255.0) as u8;
+    let rgb = match mode {
+        ColorMode::Color => [r, g, b],
+        ColorMode::Gray => {
+            let l = lum();
+            [l, l, l]
+        }
+        ColorMode::Mono => {
+            if fill {
+                let l = lum();
+                [l, l, l]
+            } else if r > 250 && g > 250 && b > 250 {
+                [255, 255, 255]
+            } else {
+                [0, 0, 0]
+            }
+        }
+    };
+    (rgb, alpha)
+}
+
+/// A shape's format for the colour mode (black and white: fills white, lines and text black).
+fn styled(s: &Shape, mode: ColorMode) -> Shape {
+    let mut s = s.clone();
+    match mode {
+        ColorMode::Color | ColorMode::Gray => {}
+        ColorMode::Mono => {
+            if s.style.fill.is_some() {
+                s.style.fill = Some(crate::style::WHITE);
+            }
+            if s.style.line.is_some() {
+                s.style.line = Some(crate::style::BLACK);
+            }
+            s.style.text.color = crate::style::BLACK;
+        }
+    }
+    s
+}
+
+fn paint(rgb: Rgb) -> kr::paint::Paint {
+    kr::color::rgb::Color::new(rgb[0], rgb[1], rgb[2]).into()
+}
+
+fn opacity(a: f32) -> NormalizedF32 {
+    NormalizedF32::new(a.clamp(0.0, 1.0)).unwrap_or(NormalizedF32::ONE)
+}
+
+/// Glyph lookup of a font: Unicode → glyph id.
+#[derive(Clone, Debug, Default)]
+pub struct Cmap(HashMap<u32, u16>);
+
+impl Cmap {
+    pub fn glyph(&self, c: char) -> Option<u16> {
+        self.0.get(&u32::from(c)).copied().filter(|g| *g != 0)
+    }
+}
+
+fn u16_at(b: &[u8], i: usize) -> Option<u16> {
+    Some(u16::from_be_bytes([*b.get(i)?, *b.get(i + 1)?]))
+}
+
+fn u32_at(b: &[u8], i: usize) -> Option<u32> {
+    Some(u32::from_be_bytes([*b.get(i)?, *b.get(i + 1)?, *b.get(i + 2)?, *b.get(i + 3)?]))
+}
+
+/// Read the character map of face `index` of a font file (formats 4 and 12).
+pub fn read_cmap(data: &[u8], index: u32) -> Option<Cmap> {
+    let base = if data.get(0..4) == Some(b"ttcf") { u32_at(data, 12 + 4 * index as usize)? as usize } else { 0 };
+    let n = usize::from(u16_at(data, base + 4)?);
+    let mut table = None;
+    for i in 0..n.min(200) {
+        let r = base + 12 + 16 * i;
+        if data.get(r..r + 4)? == b"cmap" {
+            table = Some(u32_at(data, r + 8)? as usize);
+        }
+    }
+    let t = table?;
+    let count = usize::from(u16_at(data, t + 2)?);
+    let mut best: Option<(u8, usize)> = None;
+    for i in 0..count.min(64) {
+        let r = t + 4 + 8 * i;
+        let (plat, enc, off) = (u16_at(data, r)?, u16_at(data, r + 2)?, u32_at(data, r + 4)? as usize);
+        let format = u16_at(data, t + off)?;
+        let rank = match (plat, enc, format) {
+            (3, 10, 12) | (0, 4, 12) | (0, 6, 12) => 0,
+            (3, 1, 4) | (0, 3, 4) | (0, 1, 4) | (0, 0, 4) => 1,
+            _ => continue,
+        };
+        if best.is_none_or(|b| rank < b.0) {
+            best = Some((rank, t + off));
+        }
+    }
+    let (_, s) = best?;
+    let mut map = HashMap::new();
+    match u16_at(data, s)? {
+        4 => {
+            let segs = usize::from(u16_at(data, s + 6)? / 2);
+            let ends = s + 14;
+            let starts = ends + 2 * segs + 2;
+            let deltas = starts + 2 * segs;
+            let ranges = deltas + 2 * segs;
+            for i in 0..segs {
+                let (end, start) = (u16_at(data, ends + 2 * i)?, u16_at(data, starts + 2 * i)?);
+                let delta = u16_at(data, deltas + 2 * i)?;
+                let ro = usize::from(u16_at(data, ranges + 2 * i)?);
+                if start > end || start == 0xFFFF {
+                    continue;
+                }
+                for c in start..=end {
+                    let g = if ro == 0 {
+                        c.wrapping_add(delta)
+                    } else {
+                        let at = ranges + 2 * i + ro + 2 * usize::from(c - start);
+                        match u16_at(data, at) {
+                            Some(0) | None => 0,
+                            Some(g) => g.wrapping_add(delta),
+                        }
+                    };
+                    if g != 0 {
+                        map.insert(u32::from(c), g);
+                    }
+                }
+            }
+        }
+        12 => {
+            let groups = (u32_at(data, s + 12)? as usize).min(100_000);
+            for i in 0..groups {
+                let r = s + 16 + 12 * i;
+                let (a, b, g) = (u32_at(data, r)?, u32_at(data, r + 4)?, u32_at(data, r + 8)?);
+                if b < a || b - a > 0x10FFFF {
+                    continue;
+                }
+                for (k, c) in (a..=b.min(0x10FFFF)).enumerate() {
+                    if let Ok(gid) = u16::try_from(g as usize + k) {
+                        map.insert(c, gid);
+                    }
+                }
+                if map.len() > 300_000 {
+                    break;
+                }
+            }
+        }
+        _ => return None,
+    }
+    Some(Cmap(map))
+}
+
+/// A font ready for the PDF: the embedded font, its character map and egui's tweaks.
+struct PdfFont {
+    font: kr::text::Font,
+    cmap: Cmap,
+    scale: f32,
+    y_off: f32,
+    y_off_factor: f32,
+}
+
+/// Fonts of the egui definitions, loaded on first use.
+struct FontCache {
+    defs: egui::FontDefinitions,
+    fonts: HashMap<String, Option<PdfFont>>,
+}
+
+impl FontCache {
+    fn get(&mut self, name: &str) -> Option<&PdfFont> {
+        if !self.fonts.contains_key(name) {
+            let made = self.defs.font_data.get(name).and_then(|fd| {
+                let bytes: &[u8] = (*fd.font).as_ref();
+                let cmap = read_cmap(bytes, fd.index)?;
+                let font = craft_pdf::write::font(bytes, fd.index, None).ok()?;
+                Some(PdfFont { font, cmap, scale: fd.tweak.scale, y_off: fd.tweak.y_offset, y_off_factor: fd.tweak.y_offset_factor })
+            });
+            self.fonts.insert(name.to_string(), made);
+        }
+        self.fonts.get(name).and_then(Option::as_ref)
+    }
+
+    /// The first font of `family` that has `c`.
+    fn for_char(&mut self, family: &egui::FontFamily, c: char) -> Option<String> {
+        let chain = self.defs.families.get(family).cloned().unwrap_or_default();
+        chain.into_iter().find(|n| self.get(n).is_some_and(|f| f.cmap.glyph(c).is_some()))
+    }
+}
+
+/// One output page: its size in points, how capture units map onto it, and what to draw.
+pub struct OutPage {
+    pub size_pt: (f32, f32),
+    pub xf: Transform,
+    pub shapes: Vec<EShape>,
+}
+
+/// Write pages as PDF.
+pub fn write_pdf(defs: egui::FontDefinitions, pages: Vec<OutPage>, meta: Metadata, mode: ColorMode) -> Result<Vec<u8>, String> {
+    craft_pdf::write::guard(|| -> Result<Vec<u8>, craft_pdf::write::WriteError> {
+        let settings = kr::SerializeSettings { xmp_metadata: false, enable_tagging: false, ..kr::SerializeSettings::default() };
+        let mut writer = Writer::new(settings, meta);
+        let mut cache = FontCache { defs, fonts: HashMap::new() };
+        for p in &pages {
+            let Some(ps) = PageSettings::from_wh(p.size_pt.0.max(1.0), p.size_pt.1.max(1.0)) else { continue };
+            let mut page = writer.document_mut().start_page_with(ps);
+            let mut s = page.surface();
+            s.push_transform(&p.xf);
+            for sh in &p.shapes {
+                emit(&mut s, sh, &mut cache, mode);
+            }
+            s.pop();
+            s.finish();
+            page.finish();
+        }
+        writer.finish()
+    })
+    .map_err(|e| e.to_string())
+}
+
+fn stroke_of(width: f32, c: Color32, mode: ColorMode) -> Option<Stroke> {
+    if width <= 0.0 || c.a() == 0 {
+        return None;
+    }
+    let (rgb, a) = map_color(c, mode, false);
+    Some(Stroke { paint: paint(rgb), width, miter_limit: 4.0, line_cap: LineCap::Butt, line_join: LineJoin::Miter, opacity: opacity(a), dash: None })
+}
+
+fn fill_of(c: Color32, mode: ColorMode) -> Option<Fill> {
+    if c.a() == 0 {
+        return None;
+    }
+    let (rgb, a) = map_color(c, mode, true);
+    Some(Fill { paint: paint(rgb), opacity: opacity(a), rule: FillRule::NonZero })
+}
+
+fn poly(s: &mut Surface<'_>, pts: &[Pos2], closed: bool, fill: Option<Fill>, stroke: Option<Stroke>) {
+    if pts.len() < 2 || (fill.is_none() && stroke.is_none()) || pts.iter().any(|p| !p.x.is_finite() || !p.y.is_finite()) {
+        return;
+    }
+    let mut pb = PathBuilder::new();
+    pb.move_to(pts[0].x, pts[0].y);
+    for p in &pts[1..] {
+        pb.line_to(p.x, p.y);
+    }
+    if closed {
+        pb.close();
+    }
+    let Some(path) = pb.finish() else { return };
+    s.set_fill(if closed { fill } else { None });
+    s.set_stroke(stroke);
+    s.draw_path(&path);
+}
+
+fn circle_pts(c: Pos2, r: f32) -> Vec<Pos2> {
+    (0..32).map(|i| c + r * egui::Vec2::angled(i as f32 / 32.0 * std::f32::consts::TAU)).collect()
+}
+
+fn emit(s: &mut Surface<'_>, sh: &EShape, cache: &mut FontCache, mode: ColorMode) {
+    match sh {
+        EShape::Vec(v) => {
+            for x in v {
+                emit(s, x, cache, mode);
+            }
+        }
+        EShape::LineSegment { points, stroke } => poly(s, points, false, None, stroke_of(stroke.width, stroke.color, mode)),
+        EShape::Path(p) => {
+            let stroke = match &p.stroke.color {
+                egui::epaint::ColorMode::Solid(c) => stroke_of(p.stroke.width, *c, mode),
+                _ => None,
+            };
+            poly(s, &p.points, p.closed, fill_of(p.fill, mode), stroke);
+        }
+        EShape::Circle(c) => {
+            let pts = circle_pts(c.center, c.radius);
+            poly(s, &pts, true, fill_of(c.fill, mode), stroke_of(c.stroke.width, c.stroke.color, mode));
+        }
+        EShape::Rect(r) => {
+            let q = r.rect;
+            let pts = [q.left_top(), q.right_top(), q.right_bottom(), q.left_bottom()];
+            poly(s, &pts, true, fill_of(r.fill, mode), stroke_of(r.stroke.width, r.stroke.color, mode));
+        }
+        EShape::Text(t) => text(s, t, cache, mode),
+        _ => {}
+    }
+}
+
+/// Text: each row's glyphs at egui's positions, in the font egui used (the first in the family that
+/// has the character).
+fn text(s: &mut Surface<'_>, t: &egui::epaint::TextShape, cache: &mut FontCache, mode: ColorMode) {
+    let Some(section) = t.galley.job.sections.first() else { return };
+    let fmt = &section.format;
+    let size = fmt.font_id.size;
+    if size <= 0.0 || !size.is_finite() {
+        return;
+    }
+    let color = t.override_text_color.unwrap_or(if fmt.color == Color32::PLACEHOLDER { t.fallback_color } else { fmt.color });
+    let Some(fill) = fill_of(color, if mode == ColorMode::Mono { ColorMode::Gray } else { mode }) else { return };
+    let fill = if mode == ColorMode::Mono { Fill { paint: paint(map_color(color, ColorMode::Mono, false).0), ..fill } } else { fill };
+    let (sn, cs) = t.angle.sin_cos();
+    // Galley space → page: turned by the angle around the text position.
+    s.push_transform(&Transform::from_row(cs, sn, -sn, cs, t.pos.x, t.pos.y));
+    for row in &t.galley.rows {
+        let glyphs = &row.row.glyphs;
+        let mut i = 0;
+        while i < glyphs.len() {
+            let c = glyphs[i].chr;
+            if c.is_whitespace() {
+                i += 1;
+                continue;
+            }
+            let Some(name) = cache.for_char(&fmt.font_id.family, c) else {
+                i += 1;
+                continue;
+            };
+            // A run of glyphs in the same font.
+            let mut j = i + 1;
+            while j < glyphs.len() && !glyphs[j].chr.is_whitespace() && cache.for_char(&fmt.font_id.family, glyphs[j].chr).as_deref() == Some(name.as_str()) {
+                j += 1;
+            }
+            let Some(f) = cache.get(&name) else {
+                i = j;
+                continue;
+            };
+            let fs = size * f.scale;
+            let run: String = glyphs[i..j].iter().map(|g| g.chr).collect();
+            let mut kg = Vec::with_capacity(j - i);
+            let mut byte = 0;
+            for k in i..j {
+                let g = &glyphs[k];
+                let gid = f.cmap.glyph(g.chr).unwrap_or(0);
+                let next = if k + 1 < j { glyphs[k + 1].pos.x } else { g.pos.x + g.advance_width };
+                let len = g.chr.len_utf8();
+                kg.push(KrillaGlyph::new(GlyphId::new(u32::from(gid)), (next - g.pos.x) / fs, 0.0, 0.0, 0.0, byte..byte + len, None));
+                byte += len;
+            }
+            let first = &glyphs[i];
+            let x = row.pos.x + first.pos.x;
+            let y = row.pos.y + first.pos.y + f.y_off_factor * size + f.y_off;
+            let font = f.font.clone();
+            s.set_stroke(None);
+            s.set_fill(Some(fill.clone()));
+            if fmt.italics {
+                // Slanted from the baseline.
+                s.push_transform(&Transform::from_row(1.0, 0.0, -0.2, 1.0, 0.2 * y, 0.0));
+                s.draw_glyphs(Point::from_xy(x, y), &kg, font, &run, fs, false);
+                s.pop();
+            } else {
+                s.draw_glyphs(Point::from_xy(x, y), &kg, font, &run, fs, false);
+            }
+            i = j;
+        }
+        // Underline and strikethrough over the whole row.
+        if let (Some(a), Some(b)) = (glyphs.first(), glyphs.last()) {
+            let (x0, x1) = (row.pos.x + a.pos.x, row.pos.x + b.pos.x + b.advance_width);
+            let base = row.pos.y + a.pos.y;
+            for (st, dy) in [(fmt.underline, 0.12 * size), (fmt.strikethrough, -0.28 * size)] {
+                if st.width > 0.0 {
+                    poly(s, &[pos2(x0, base + dy), pos2(x1, base + dy)], false, None, stroke_of(st.width, if st.color == Color32::PLACEHOLDER { color } else { st.color }, mode));
+                }
+            }
+        }
+    }
+    s.pop();
+}
+
+/// Printers known to CUPS and the default one.
+pub fn printers() -> (Vec<String>, Option<String>) {
+    let run = |args: &[&str]| std::process::Command::new("lpstat").args(args).env("LC_ALL", "C").output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).to_string());
+    let list: Vec<String> = run(&["-e"]).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default();
+    let default = run(&["-d"]).and_then(|t| t.split(':').nth(1).map(|s| s.trim().to_string())).filter(|d| !d.is_empty() && list.contains(d));
+    (list, default)
+}
+
+/// The paper a printer uses by default ("A4", …), from `lpoptions`.
+pub fn printer_paper(printer: &str) -> Option<String> {
+    let out = std::process::Command::new("lpoptions").args(["-p", printer]).env("LC_ALL", "C").output().ok()?;
+    let t = String::from_utf8_lossy(&out.stdout).to_lowercase();
+    let media = t.split_whitespace().find_map(|w| w.strip_prefix("media="))?.to_string();
+    PAPERS.iter().map(|p| p.0).find(|n| media.contains(&n.to_lowercase()))
+}
+
+/// The printable area of `paper` on `printer` from its CUPS description (PPD), as margins left,
+/// top, right, bottom in mm (portrait); `None` if it cannot be told for sure.
+pub fn printer_margins(printer: &str, paper: &str) -> Option<[f32; 4]> {
+    let dirs = ["/etc/cups/ppd", "/usr/local/etc/cups/ppd"];
+    let text = dirs.iter().find_map(|d| std::fs::read_to_string(Path::new(d).join(format!("{printer}.ppd"))).ok())?;
+    ppd_margins(&text, paper)
+}
+
+/// Margins from a PPD's `*ImageableArea` and `*PaperDimension` for `paper`.
+pub fn ppd_margins(ppd: &str, paper: &str) -> Option<[f32; 4]> {
+    let value = |key: &str| -> Option<Vec<f32>> {
+        ppd.lines().find_map(|l| {
+            let rest = l.strip_prefix(key)?.trim_start();
+            let (name, v) = rest.split_once(':')?;
+            let name = name.split('/').next()?.trim();
+            if !name.eq_ignore_ascii_case(paper) {
+                return None;
+            }
+            let nums: Vec<f32> = v.trim().trim_matches('"').split_whitespace().filter_map(|n| n.parse().ok()).collect();
+            Some(nums)
+        })
+    };
+    let area = value("*ImageableArea")?;
+    let dim = value("*PaperDimension")?;
+    let (&[llx, lly, urx, ury], &[w, h]) = (area.as_slice(), dim.as_slice()) else { return None };
+    let mm = |pt: f32| (pt / PT_PER_MM).max(0.0);
+    let m = [mm(llx), mm(h - ury), mm(w - urx), mm(lly)];
+    m.iter().all(|v| v.is_finite() && *v < 100.0).then_some(m)
+}
+
+/// Where the sheet goes on the paper: scale and offset (mm), and whether it fits in the printable
+/// area. `paper` and `margins` already in the orientation of the sheet.
+pub fn place(sheet: (f32, f32), paper: (f32, f32), margins: [f32; 4], fit: bool) -> (f32, (f32, f32), bool) {
+    let [l, t, r, b] = margins;
+    let (aw, ah) = ((paper.0 - l - r).max(1.0), (paper.1 - t - b).max(1.0));
+    let s = if fit { (aw / sheet.0).min(ah / sheet.1) } else { 1.0 };
+    let (w, h) = (sheet.0 * s, sheet.1 * s);
+    let (x, y) = if fit { (l + (aw - w) / 2.0, t + (ah - h) / 2.0) } else { ((paper.0 - w) / 2.0, (paper.1 - h) / 2.0) };
+    let inside = x >= l - 0.01 && y >= t - 0.01 && x + w <= paper.0 - r + 0.01 && y + h <= paper.1 - b + 0.01;
+    (s, (x, y), inside)
+}
+
+/// Paper and margins turned like the sheet (landscape sheet → landscape paper). Margins of turned
+/// paper: the larger of opposite sides, since the printer may turn either way.
+pub fn oriented(sheet: (f32, f32), paper: (f32, f32), m: [f32; 4]) -> ((f32, f32), [f32; 4]) {
+    let land = sheet.0 > sheet.1;
+    if land == (paper.0 > paper.1) {
+        (paper, m)
+    } else {
+        let (h, v) = (m[1].max(m[3]), m[0].max(m[2]));
+        ((paper.1, paper.0), [h, v, h, v])
+    }
+}
+
+impl ShapeApp {
+    /// Data of page `i`: settings, frame and shapes (the active page from the live state).
+    fn page_data(&self, i: usize) -> Option<(crate::page::PageSettings, Option<crate::frames::FrameTemplate>, Vec<Shape>)> {
+        let e = self.pages.get(i)?;
+        let (settings, shapes) = if i == self.current { (self.page.clone(), self.shapes.clone()) } else { (e.settings.clone(), e.shapes.clone()) };
+        let frame = e.frame.as_ref().and_then(|n| self.frames.iter().find(|f| &f.name == n)).cloned();
+        Some((settings, frame, shapes))
+    }
+
+    /// Paint page `i` into shapes that are not shown, at [`Z`] units per mm, y down from the top
+    /// left corner of the sheet.
+    pub(crate) fn capture_page(&self, ctx: &egui::Context, i: usize, mode: ColorMode, salt: u64) -> ((f32, f32), Vec<EShape>) {
+        let Some((settings, frame, shapes)) = self.page_data(i) else { return ((0.0, 0.0), Vec::new()) };
+        let (w, h) = settings.size_mm();
+        let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new(("sp_capture", i, salt)));
+        let painter = egui::Painter::new(ctx.clone(), layer, egui::Rect::NOTHING);
+        let to = |p: (f32, f32)| pos2(p.0 * Z, (h - p.1) * Z);
+        if let Some(t) = &frame {
+            let info = self.page_info_for(i, &settings);
+            crate::pages::paint_frame_on(&painter, t, (w, h), &self.doc, &info, Z, to, self.doc_lang());
+        }
+        let to64 = |p: crate::shapes::P| to((p.0 as f32, p.1 as f32));
+        for s in &shapes {
+            crate::format::paint_shape(&painter, &styled(s, mode), &to64, Z, &self.fonts, false);
+        }
+        let out = ctx.graphics(|g| g.get(layer).map(|l| l.all_entries().map(|c| c.shape.clone()).collect()).unwrap_or_default());
+        ((w, h), out)
+    }
+
+    /// The pages an output covers.
+    fn chosen(&self, pages: Pages, from: usize, to: usize) -> Vec<usize> {
+        let n = self.pages.len();
+        match pages {
+            Pages::All => (0..n).collect(),
+            Pages::Current => vec![self.current.min(n.saturating_sub(1))],
+            Pages::Range => {
+                let (a, b) = (from.clamp(1, n.max(1)), to.clamp(1, n.max(1)));
+                (a.min(b) - 1..a.max(b)).collect()
+            }
+        }
+    }
+
+    fn metadata(&self) -> Metadata {
+        let d = &self.doc;
+        let some = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
+        Metadata {
+            creator: format!("ShapePilot {}", self.version),
+            producer: "ShapePilot".into(),
+            title: some(&d.title).or_else(|| Some(self.doc_name())),
+            authors: some(&d.author).into_iter().collect(),
+            description: some(&d.subtitle),
+            ..Metadata::default()
+        }
+    }
+
+    /// Open the PDF export window.
+    pub(crate) fn open_pdf_dialog(&mut self) {
+        self.output.pdf = Some(PdfDlg { pages: Pages::All, from: 1, to: self.pages.len(), color: ColorMode::Color });
+    }
+
+    /// Open the print window.
+    pub(crate) fn open_print_dialog(&mut self) {
+        let mut prefs = self.output.prefs.clone();
+        let (printers, default) = if cfg!(windows) { (Vec::new(), None) } else { printers() };
+        if !printers.contains(&prefs.printer) {
+            prefs.printer = default.or_else(|| printers.first().cloned()).unwrap_or_default();
+        }
+        if !PAPERS.iter().any(|p| p.0 == prefs.paper) {
+            prefs.paper = printer_paper(&prefs.printer).unwrap_or_else(|| "A4".into());
+        }
+        let mut d = PrintDlg { printers, prefs, pages: Pages::All, from: 1, to: self.pages.len(), copies: 1, found: None, found_for: (String::new(), String::new()) };
+        refresh_margins(&mut d);
+        self.output.print = Some(d);
+    }
+
+    /// The export and print windows, and an output waiting for its fonts.
+    pub(crate) fn output_windows(&mut self, ctx: &egui::Context) {
+        self.pdf_window(ctx);
+        self.print_window(ctx);
+        self.run_job(ctx);
+    }
+
+    fn pdf_window(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.output.pdf.clone() else { return };
+        let lang = self.lang;
+        let n = self.pages.len();
+        let mut open = true;
+        let (mut ok, mut cancel) = (false, false);
+        egui::Window::new(tr(lang, "out.pdf_title")).id(egui::Id::new("sp_pdf_dlg")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
+            pages_ui(ui, lang, &mut d.pages, &mut d.from, &mut d.to, n);
+            ui.add_space(6.0);
+            color_ui(ui, lang, &mut d.color);
+            ui.add_space(6.0);
+            ui.label(RichText::new(tr(lang, "out.pdf_hint")).small().weak());
+            ui.separator();
+            ui.horizontal(|ui| {
+                ok = ui.button(tr(lang, "out.export")).clicked();
+                cancel = ui.button(tr(lang, "dlg.cancel")).clicked();
+            });
+        });
+        if ok {
+            let stem = self.files.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| self.t("file.untitled"));
+            let ask = crate::docfile::FileAsk {
+                save: true,
+                title: tr(lang, "out.pdf_title").to_string(),
+                dir: self.files.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)),
+                name: format!("{stem}.pdf"),
+                filters: vec![("PDF".into(), vec!["pdf".into()])],
+            };
+            if let Some(f) = self.file_dialog.as_ref().and_then(|fd| fd(&ask)) {
+                let f = if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) { f } else { crate::doc::with_suffix(&f, ".pdf") };
+                let pages = self.chosen(d.pages, d.from, d.to);
+                self.output.job = Some(Job { goal: Goal::File(f), pages, color: d.color, tries: 0, loads: u64::MAX });
+            }
+        }
+        self.output.pdf = if ok || cancel || !open { None } else { Some(d) };
+    }
+
+    fn print_window(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.output.print.clone() else { return };
+        let lang = self.lang;
+        let n = self.pages.len();
+        let sheet = self.page.size_mm();
+        let mut open = true;
+        let (mut ok, mut cancel) = (false, false);
+        egui::Window::new(tr(lang, "out.print_title")).id(egui::Id::new("sp_print_dlg")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    if cfg!(windows) {
+                        ui.label(RichText::new(tr(lang, "out.windows_hint")).small());
+                        ui.add_space(6.0);
+                    } else {
+                        egui::Grid::new("sp_print_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                            ui.label(tr(lang, "out.printer"));
+                            if d.printers.is_empty() {
+                                ui.label(RichText::new(tr(lang, "out.no_printer")).color(Color32::from_rgb(180, 40, 40)));
+                            } else {
+                                egui::ComboBox::from_id_salt("sp_printer").width(220.0).selected_text(d.prefs.printer.clone()).show_ui(ui, |ui| {
+                                    for p in d.printers.clone() {
+                                        ui.selectable_value(&mut d.prefs.printer, p.clone(), p);
+                                    }
+                                });
+                            }
+                            ui.end_row();
+                            ui.label(tr(lang, "out.paper"));
+                            egui::ComboBox::from_id_salt("sp_paper").width(100.0).selected_text(d.prefs.paper.clone()).show_ui(ui, |ui| {
+                                for p in PAPERS {
+                                    ui.selectable_value(&mut d.prefs.paper, p.0.to_string(), p.0);
+                                }
+                            });
+                            ui.end_row();
+                            ui.label(tr(lang, "out.copies"));
+                            ui.add(egui::DragValue::new(&mut d.copies).range(1..=99));
+                            ui.end_row();
+                        });
+                        ui.add_space(6.0);
+                    }
+                    pages_ui(ui, lang, &mut d.pages, &mut d.from, &mut d.to, n);
+                    ui.add_space(6.0);
+                    if !cfg!(windows) {
+                        ui.strong(tr(lang, "out.size"));
+                        ui.radio_value(&mut d.prefs.fit, false, tr(lang, "out.original"));
+                        ui.radio_value(&mut d.prefs.fit, true, tr(lang, "out.fit"));
+                        ui.add_space(6.0);
+                    }
+                    color_ui(ui, lang, &mut d.prefs.color);
+                    if !cfg!(windows) {
+                        ui.add_space(6.0);
+                        ui.strong(tr(lang, "out.margin"));
+                        match d.found {
+                            Some(m) => {
+                                ui.label(RichText::new(tr(lang, "out.margin_found").replace("{}", &margins_text(m))).small());
+                                ui.checkbox(&mut d.prefs.manual, tr(lang, "out.margin_manual"));
+                            }
+                            None => {
+                                ui.label(RichText::new(tr(lang, "out.margin_unknown")).small().color(Color32::from_rgb(170, 90, 0)));
+                            }
+                        }
+                        if d.found.is_none() || d.prefs.manual {
+                            ui.horizontal(|ui| {
+                                for (k, label) in ["out.left", "out.top", "out.right", "out.bottom"].iter().enumerate() {
+                                    ui.label(RichText::new(tr(lang, label)).small());
+                                    ui.add(egui::DragValue::new(&mut d.prefs.margins[k]).range(0.0..=50.0).speed(0.1).suffix(" mm"));
+                                }
+                            });
+                        }
+                    }
+                });
+                if !cfg!(windows) {
+                    ui.add_space(12.0);
+                    let margins = effective_margins(&d);
+                    preview_ui(ui, lang, sheet, paper_mm(&d.prefs.paper), margins, d.prefs.fit);
+                }
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                ok = ui.add_enabled(cfg!(windows) || !d.printers.is_empty(), egui::Button::new(tr(lang, "out.print"))).clicked();
+                cancel = ui.button(tr(lang, "dlg.cancel")).clicked();
+            });
+        });
+        if (d.found_for.0 != d.prefs.printer || d.found_for.1 != d.prefs.paper) && !cfg!(windows) {
+            refresh_margins(&mut d);
+        }
+        if ok {
+            let pages = self.chosen(d.pages, d.from, d.to);
+            let goal = if cfg!(windows) {
+                Goal::Open
+            } else {
+                Goal::Print { printer: d.prefs.printer.clone(), paper: d.prefs.paper.clone(), copies: d.copies, paper_mm: paper_mm(&d.prefs.paper), fit: d.prefs.fit, margins: effective_margins(&d) }
+            };
+            self.output.job = Some(Job { goal, pages, color: d.prefs.color, tries: 0, loads: u64::MAX });
+            self.output.prefs = d.prefs.clone();
+        }
+        self.output.print = if ok || cancel || !open { None } else { Some(d) };
+    }
+
+    /// Paint the pages until no font is loading any more, then write or print.
+    fn run_job(&mut self, ctx: &egui::Context) {
+        let Some(mut job) = self.output.job.take() else { return };
+        let loads = self.fonts.loads();
+        let mut captured = Vec::new();
+        for (k, i) in job.pages.iter().enumerate() {
+            captured.push(self.capture_page(ctx, *i, job.color, k as u64));
+        }
+        if (loads != job.loads || self.fonts.loads() != loads) && job.tries < MAX_TRIES {
+            // Fonts were asked for: they are there from a later frame.
+            job.tries += 1;
+            job.loads = self.fonts.loads();
+            self.output.job = Some(job);
+            ctx.request_repaint();
+            return;
+        }
+        let defs = ctx.fonts(|f| f.definitions().clone());
+        let k = PT_PER_MM / Z;
+        let pages: Vec<OutPage> = match &job.goal {
+            Goal::File(_) | Goal::Open => captured.into_iter().map(|((w, h), shapes)| OutPage { size_pt: (w * PT_PER_MM, h * PT_PER_MM), xf: Transform::from_scale(k, k), shapes }).collect(),
+            Goal::Print { paper_mm, fit, margins, .. } => captured
+                .into_iter()
+                .map(|((w, h), shapes)| {
+                    let (paper, m) = oriented((w, h), *paper_mm, *margins);
+                    let (s, (x, y), _) = place((w, h), paper, m, *fit);
+                    OutPage { size_pt: (paper.0 * PT_PER_MM, paper.1 * PT_PER_MM), xf: Transform::from_row(k * s, 0.0, 0.0, k * s, x * PT_PER_MM, y * PT_PER_MM), shapes }
+                })
+                .collect(),
+        };
+        let lang = self.lang;
+        let bytes = match write_pdf(defs, pages, self.metadata(), job.color) {
+            Ok(b) => b,
+            Err(e) => {
+                self.files.error = Some(format!("{}\n{e}", tr(lang, "out.failed")));
+                return;
+            }
+        };
+        match job.goal {
+            Goal::File(f) => match crate::doc::save_file(&f, &bytes, &crate::doc::Backup::None) {
+                Ok(_) => self.set_status(tr(lang, "out.pdf_done").replace("{}", &crate::docfile::file_name(&f))),
+                Err(e) => self.files.error = Some(format!("{}\n{}\n{e}", tr(lang, "out.failed"), f.display())),
+            },
+            Goal::Open => {
+                let f = std::env::temp_dir().join(format!("ShapePilot-{}-{}.pdf", std::process::id(), self.doc_name().replace(['/', '\\', ':'], "_")));
+                let opened = std::fs::write(&f, &bytes).map_err(|e| e.to_string()).and_then(|()| open_with_system(&f));
+                match opened {
+                    Ok(()) => self.set_status(tr(lang, "out.opened")),
+                    Err(e) => self.files.error = Some(format!("{}\n{e}", tr(lang, "out.failed"))),
+                }
+            }
+            Goal::Print { printer, paper, copies, .. } => {
+                let f = std::env::temp_dir().join(format!("ShapePilot-print-{}.pdf", std::process::id()));
+                let title = self.doc_name();
+                let done = std::fs::write(&f, &bytes).map_err(|e| e.to_string()).and_then(|()| lp(&printer, &paper, copies, &title, &f));
+                match done {
+                    Ok(()) => self.set_status(tr(lang, "out.printed").replace("{}", &printer)),
+                    Err(e) => self.files.error = Some(format!("{}\n{e}", tr(lang, "out.print_failed"))),
+                }
+            }
+        }
+    }
+}
+
+/// Send a PDF to a CUPS printer.
+fn lp(printer: &str, paper: &str, copies: u32, title: &str, f: &Path) -> Result<(), String> {
+    let out = std::process::Command::new("lp")
+        .args(["-d", printer, "-n", &copies.clamp(1, 99).to_string(), "-t", title, "-o", &format!("media={paper}"), "-o", "print-scaling=none"])
+        .arg(f)
+        .env("LC_ALL", "C")
+        .output()
+        .map_err(|e| format!("lp: {e}"))?;
+    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+}
+
+/// Open a file with the program the system uses for it.
+fn open_with_system(f: &Path) -> Result<(), String> {
+    let r = if cfg!(windows) {
+        std::process::Command::new("explorer").arg(f).spawn()
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(f).spawn()
+    } else {
+        std::process::Command::new("xdg-open").arg(f).spawn()
+    };
+    r.map(|_| ()).map_err(|e| e.to_string())
+}
+
+fn paper_mm(name: &str) -> (f32, f32) {
+    PAPERS.iter().find(|p| p.0 == name).map(|p| (p.1, p.2)).unwrap_or((210.0, 297.0))
+}
+
+fn margins_text(m: [f32; 4]) -> String {
+    m.iter().map(|v| format!("{v:.1}").replace('.', ",")).collect::<Vec<_>>().join(" / ")
+}
+
+fn refresh_margins(d: &mut PrintDlg) {
+    d.found = if d.prefs.printer.is_empty() { None } else { printer_margins(&d.prefs.printer, &d.prefs.paper) };
+    d.found_for = (d.prefs.printer.clone(), d.prefs.paper.clone());
+}
+
+/// The margins in use: the printer's, or the ones set by hand.
+fn effective_margins(d: &PrintDlg) -> [f32; 4] {
+    match d.found {
+        Some(m) if !d.prefs.manual => m,
+        _ => d.prefs.margins,
+    }
+}
+
+fn pages_ui(ui: &mut Ui, lang: crate::Lang, pages: &mut Pages, from: &mut usize, to: &mut usize, n: usize) {
+    ui.strong(tr(lang, "out.pages"));
+    ui.radio_value(pages, Pages::All, tr(lang, "out.all"));
+    ui.radio_value(pages, Pages::Current, tr(lang, "out.current"));
+    ui.horizontal(|ui| {
+        ui.radio_value(pages, Pages::Range, tr(lang, "out.range"));
+        ui.add_enabled(*pages == Pages::Range, egui::DragValue::new(from).range(1..=n.max(1)));
+        ui.label("–");
+        ui.add_enabled(*pages == Pages::Range, egui::DragValue::new(to).range(1..=n.max(1)));
+    });
+}
+
+fn color_ui(ui: &mut Ui, lang: crate::Lang, c: &mut ColorMode) {
+    ui.horizontal(|ui| {
+        ui.label(tr(lang, "out.color"));
+        ui.radio_value(c, ColorMode::Color, tr(lang, "out.color_full"));
+        ui.radio_value(c, ColorMode::Gray, tr(lang, "out.gray"));
+        ui.radio_value(c, ColorMode::Mono, tr(lang, "out.mono"));
+    });
+}
+
+/// Paper with the printable area (dashed) and the sheet on it, with the scale.
+fn preview_ui(ui: &mut Ui, lang: crate::Lang, sheet: (f32, f32), paper: (f32, f32), margins: [f32; 4], fit: bool) {
+    let (paper, m) = oriented(sheet, paper, margins);
+    let (s, (x, y), inside) = place(sheet, paper, m, fit);
+    ui.vertical(|ui| {
+        let box_ = 220.0;
+        let k = box_ / paper.0.max(paper.1);
+        let (rect, _) = ui.allocate_exact_size(vec2(box_, box_), egui::Sense::hover());
+        let o = rect.center() - vec2(paper.0 * k / 2.0, paper.1 * k / 2.0);
+        let at = |px: f32, py: f32| o + vec2(px * k, py * k);
+        let p = ui.painter();
+        p.rect_filled(egui::Rect::from_min_max(at(0.0, 0.0), at(paper.0, paper.1)), 0.0, Color32::WHITE);
+        p.rect_stroke(egui::Rect::from_min_max(at(0.0, 0.0), at(paper.0, paper.1)), 0.0, egui::Stroke::new(1.0, Color32::from_gray(120)), egui::StrokeKind::Inside);
+        let area = [at(m[0], m[1]), at(paper.0 - m[2], m[1]), at(paper.0 - m[2], paper.1 - m[3]), at(m[0], paper.1 - m[3]), at(m[0], m[1])];
+        for w in area.windows(2) {
+            p.extend(EShape::dashed_line(&[w[0], w[1]], egui::Stroke::new(1.0, Color32::from_gray(150)), 4.0, 3.0));
+        }
+        let sheet_r = egui::Rect::from_min_max(at(x, y), at(x + sheet.0 * s, y + sheet.1 * s));
+        p.rect_filled(sheet_r, 0.0, Color32::from_rgba_unmultiplied(70, 120, 200, 40));
+        p.rect_stroke(sheet_r, 0.0, egui::Stroke::new(1.5, crate::widgets::accent()), egui::StrokeKind::Inside);
+        ui.label(tr(lang, "out.scale").replace("{}", &format!("{:.0}", s * 100.0)));
+        if !inside {
+            ui.label(RichText::new(tr(lang, "out.clipped")).small().color(Color32::from_rgb(180, 40, 40)));
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ppd_margins_are_read() {
+        let ppd = "*PaperDimension A4/A4: \"595 842\"\n*ImageableArea Letter/Letter: \"18 36 594 756\"\n*ImageableArea A4/A4: \"14.17 28.35 581 828\"\n";
+        let m = ppd_margins(ppd, "A4").unwrap_or([0.0; 4]);
+        assert!((m[0] - 5.0).abs() < 0.05 && (m[3] - 10.0).abs() < 0.05, "{m:?}");
+        assert!(ppd_margins(ppd, "A3").is_none());
+        assert!(ppd_margins("", "A4").is_none());
+    }
+
+    #[test]
+    fn fitting_keeps_everything_printable() {
+        let (s, (x, y), inside) = place((420.0, 297.0), (297.0, 210.0), [5.0; 4], true);
+        assert!(inside && s < 1.0 && x >= 5.0 && y >= 5.0);
+        assert!((s - (287.0 / 420.0).min(200.0 / 297.0)).abs() < 1e-4);
+        let (s, _, inside) = place((210.0, 297.0), (210.0, 297.0), [5.0; 4], false);
+        assert_eq!(s, 1.0);
+        assert!(!inside, "1:1 on the same paper loses the margins");
+        let (p, m) = oriented((420.0, 297.0), (210.0, 297.0), [3.0, 4.0, 5.0, 6.0]);
+        assert_eq!(p, (297.0, 210.0));
+        assert_eq!(m, [6.0, 5.0, 6.0, 5.0]);
+    }
+
+    #[test]
+    fn colours_for_print() {
+        let red = Color32::from_rgb(255, 0, 0);
+        assert_eq!(map_color(red, ColorMode::Color, false).0, [255, 0, 0]);
+        let g = map_color(red, ColorMode::Gray, false).0;
+        assert!(g[0] == g[1] && g[1] == g[2]);
+        assert_eq!(map_color(red, ColorMode::Mono, false).0, [0, 0, 0]);
+        assert_eq!(map_color(Color32::WHITE, ColorMode::Mono, false).0, [255, 255, 255]);
+        let mut s = Shape::from_drag(1, crate::shapes::Kind::Rect, (0.0, 0.0), (1.0, 1.0));
+        s.style.fill = Some([255, 0, 0]);
+        s.style.line = Some([0, 0, 255]);
+        let m = styled(&s, ColorMode::Mono);
+        assert_eq!((m.style.fill, m.style.line), (Some(crate::style::WHITE), Some(crate::style::BLACK)));
+    }
+
+    #[test]
+    fn cmap_of_a_small_font() {
+        // A format 4 table with one segment 'A'..'C' → 10..12 and the end segment.
+        let mut f = Vec::new();
+        f.extend(0x0001_0000u32.to_be_bytes());
+        f.extend(1u16.to_be_bytes());
+        f.extend([0u8; 6]);
+        let cmap_off = 12 + 16;
+        f.extend(b"cmap");
+        f.extend(0u32.to_be_bytes());
+        f.extend((cmap_off as u32).to_be_bytes());
+        f.extend(0u32.to_be_bytes());
+        // cmap header: version, 1 subtable (3,1) at offset 12.
+        for v in [0u16, 1, 3, 1] {
+            f.extend(v.to_be_bytes());
+        }
+        f.extend(12u32.to_be_bytes());
+        let segs = 2u16;
+        for v in [4u16, 0, 0, segs * 2, 0, 0, 0] {
+            f.extend(v.to_be_bytes());
+        }
+        for v in [0x43u16, 0xFFFF, 0, 0x41, 0xFFFF] {
+            f.extend(v.to_be_bytes());
+        }
+        let delta = 10u16.wrapping_sub(0x41);
+        for v in [delta, 1, 0, 0] {
+            f.extend(v.to_be_bytes());
+        }
+        let m = read_cmap(&f, 0).unwrap_or_default();
+        assert_eq!(m.glyph('A'), Some(10));
+        assert_eq!(m.glyph('C'), Some(12));
+        assert_eq!(m.glyph('D'), None);
+        assert!(read_cmap(b"junk", 0).is_none());
+    }
+
+    #[test]
+    fn pdf_of_a_drawing() {
+        let mut a = ShapeApp::new("t", crate::Lang::De);
+        let mut s = Shape::from_drag(0, crate::shapes::Kind::Rect, (10.0, 10.0), (60.0, 40.0));
+        s.text = "Hallo PDF".into();
+        s.style.text.italic = true;
+        s.style.text.underline = true;
+        a.add_shape(s, false);
+        a.add_shape(Shape::line(0, (0.0, 0.0), (100.0, 50.0)), false);
+        let ctx = egui::Context::default();
+        let mut bytes = Vec::new();
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let (size, shapes) = a.capture_page(ui.ctx(), 0, ColorMode::Color, 0);
+            assert!(!shapes.is_empty());
+            let defs = ui.ctx().fonts(|f| f.definitions().clone());
+            let k = PT_PER_MM / Z;
+            let page = OutPage { size_pt: (size.0 * PT_PER_MM, size.1 * PT_PER_MM), xf: Transform::from_scale(k, k), shapes };
+            bytes = write_pdf(defs, vec![page], a.metadata(), ColorMode::Color).unwrap_or_default();
+        });
+        assert!(bytes.starts_with(b"%PDF"), "{}", bytes.len());
+        // The page is the sheet: A4 by default (595 × 842 pt) or as set up.
+        let size = a.page.size_mm();
+        let want = format!("{}", (size.0 * PT_PER_MM).round() as i32);
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("MediaBox") && text.contains(&want[..want.len().min(3)]));
+    }
+}

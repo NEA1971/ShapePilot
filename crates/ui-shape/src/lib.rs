@@ -15,6 +15,7 @@ pub mod commands;
 mod dialogs;
 pub mod docfile;
 mod fonts;
+pub mod output;
 mod format;
 mod framedlg;
 pub use cadcraft_shapes::doc;
@@ -180,6 +181,8 @@ pub struct ShapeApp {
     files: docfile::Files,
     /// The file dialog of the host (Open, Save As); without one those commands do nothing.
     pub file_dialog: Option<docfile::FileDialog>,
+    /// PDF export and printing.
+    output: output::Output,
 }
 
 impl ShapeApp {
@@ -232,6 +235,7 @@ impl ShapeApp {
             fonts: fonts::FontStore::default(),
             files: docfile::Files::default(),
             file_dialog: None,
+            output: output::Output::default(),
         }
     }
 
@@ -400,6 +404,7 @@ impl ShapeApp {
         self.props_dialog(ui.ctx());
         self.color_dialog(ui.ctx());
         self.file_windows(ui.ctx());
+        self.output_windows(ui.ctx());
         let ctx = ui.ctx().clone();
         self.floating_windows(&ctx);
         self.bar_dnd(ui);
@@ -432,6 +437,9 @@ impl ShapeApp {
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::N)) {
             self.guard(docfile::After::New);
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::P)) {
+            self.run("file.print");
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::O)) {
             self.guard(docfile::After::Open(None));
@@ -543,6 +551,14 @@ impl ShapeApp {
             "file.save_template" => {
                 self.backstage = false;
                 self.save_template();
+            }
+            "file.export" => {
+                self.backstage = false;
+                self.open_pdf_dialog();
+            }
+            "file.print" => {
+                self.backstage = false;
+                self.open_print_dialog();
             }
             "file.close" => {
                 self.backstage = false;

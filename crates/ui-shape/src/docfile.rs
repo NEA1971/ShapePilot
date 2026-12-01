@@ -70,6 +70,7 @@ impl Default for SaveOpts {
 struct Stored {
     opts: SaveOpts,
     recent: Vec<RecentFile>,
+    print: crate::output::PrintPrefs,
 }
 
 /// What to do once unsaved changes are dealt with.
@@ -219,7 +220,7 @@ impl ShapeApp {
 
     /// The recent files and save options to store under [`crate::FILES_KEY`].
     pub fn files_json(&self) -> String {
-        serde_json::to_string(&Stored { opts: self.files.opts.clone(), recent: self.files.recent.clone() }).unwrap_or_default()
+        serde_json::to_string(&Stored { opts: self.files.opts.clone(), recent: self.files.recent.clone(), print: self.output.prefs.clone() }).unwrap_or_default()
     }
 
     /// Use stored [`Self::files_json`].
@@ -229,6 +230,8 @@ impl ShapeApp {
             s.opts.minutes = s.opts.minutes.clamp(1, 120);
             self.files.recent = s.recent;
             self.files.opts = s.opts;
+            s.print.margins = s.print.margins.map(|m| if m.is_finite() { m.clamp(0.0, 50.0) } else { crate::output::DEFAULT_MARGIN });
+            self.output.prefs = s.print;
         }
     }
 

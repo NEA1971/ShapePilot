@@ -37,6 +37,8 @@ struct Inner {
     loaded: BTreeMap<String, u64>,
     /// The pass in which fonts were last handed to egui (one per pass, so none is lost).
     last_set: Option<u64>,
+    /// How many fonts were handed to egui so far.
+    loads: u64,
 }
 
 /// The installed fonts; cheap to clone, shared with the search thread.
@@ -65,6 +67,11 @@ impl FontStore {
     /// Family names, sorted; empty while the search runs.
     pub fn names(&self) -> Vec<String> {
         self.lock().families.as_ref().map(|f| f.keys().cloned().collect()).unwrap_or_default()
+    }
+
+    /// How many fonts were handed to egui so far (output waits until it stops changing).
+    pub fn loads(&self) -> u64 {
+        self.lock().loads
     }
 
     /// Whether the search is done.
@@ -107,6 +114,7 @@ impl FontStore {
         }
         inner.loaded.insert(key.clone(), pass);
         inner.last_set = Some(pass);
+        inner.loads += 1;
         drop(inner);
         ctx.request_repaint();
         let Ok(bytes) = std::fs::read(&face.path) else {

@@ -233,6 +233,8 @@ pub fn is_active(id: &str) -> bool {
                 | "file.save_as"
                 | "file.save_template"
                 | "file.close"
+                | "file.export"
+                | "file.print"
                 | "help.about"
                 | "tools.language"
                 | "tools.open_cad"

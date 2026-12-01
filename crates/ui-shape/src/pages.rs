@@ -165,7 +165,11 @@ impl ShapeApp {
 
     /// "1/3" and friends for the active page.
     pub(crate) fn page_info(&self) -> PageInfo {
-        let p = &self.page;
+        self.page_info_for(self.current, &self.page)
+    }
+
+    /// The page values of page `i` with settings `p`.
+    pub(crate) fn page_info_for(&self, i: usize, p: &crate::page::PageSettings) -> PageInfo {
         let format = if p.format == crate::page::PaperFormat::Custom {
             let (w, h) = p.size_mm();
             format!("{} × {} mm", crate::page::trim_num(w), crate::page::trim_num(h))
@@ -174,9 +178,9 @@ impl ShapeApp {
         };
         let (today, now) = frames::today_now(self.doc.date_fmt);
         PageInfo {
-            page: self.pages.get(self.current).map(|e| e.name.clone()).unwrap_or_default(),
-            sheet: format!("{}/{}", self.current + 1, self.pages.len()),
-            pageno: (self.current + 1).to_string(),
+            page: self.pages.get(i).map(|e| e.name.clone()).unwrap_or_default(),
+            sheet: format!("{}/{}", i + 1, self.pages.len()),
+            pageno: (i + 1).to_string(),
             pages: self.pages.len().to_string(),
             scale: p.scale_text(),
             format,
