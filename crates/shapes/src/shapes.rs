@@ -65,6 +65,13 @@ pub struct Shape {
     pub master: Option<String>,
 }
 
+impl Default for Shape {
+    /// An empty rectangle at the origin.
+    fn default() -> Self {
+        Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (0.0, 0.0))
+    }
+}
+
 fn is_zero(p: &P) -> bool {
     p.0 == 0.0 && p.1 == 0.0
 }
