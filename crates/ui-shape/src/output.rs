@@ -507,7 +507,7 @@ pub fn printer_paper(printer: &str) -> Option<String> {
     let out = std::process::Command::new("lpoptions").args(["-p", printer]).env("LC_ALL", "C").output().ok()?;
     let t = String::from_utf8_lossy(&out.stdout).to_lowercase();
     let media = t.split_whitespace().find_map(|w| w.strip_prefix("media="))?.to_string();
-    PAPERS.iter().map(|p| p.0).find(|n| media.contains(&n.to_lowercase()))
+    PAPERS.iter().map(|p| p.0).find(|n| media.contains(&n.to_lowercase())).map(String::from)
 }
 
 /// The printable area of `paper` on `printer` from its CUPS description (PPD), as margins left,
