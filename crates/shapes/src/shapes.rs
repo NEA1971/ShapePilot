@@ -33,6 +33,10 @@ pub struct Shape {
     pub angle: f64,
     #[serde(default)]
     pub text: String,
+    /// Reference point (−1, 0, 1 across and up in the shape's box): shown in Size & Position,
+    /// the point that snaps when the shape is moved and the centre it turns around.
+    #[serde(default)]
+    pub refp: (i8, i8),
 }
 
 /// The kind of a snap point.
@@ -106,6 +110,7 @@ impl Shape {
                 h: (b.1 - a.1).abs(),
                 angle: 0.0,
                 text: String::new(),
+                refp: (0, 0),
             },
         }
     }
@@ -121,6 +126,7 @@ impl Shape {
             h: 0.0,
             angle: if dx == 0.0 && dy == 0.0 { 0.0 } else { dy.atan2(dx).to_degrees() },
             text: String::new(),
+            refp: (0, 0),
         }
     }
 
@@ -268,7 +274,8 @@ impl Shape {
         let (a, b) = self.ends();
         let (a, b) = if which == 0 { (p, b) } else { (a, p) };
         let text = std::mem::take(&mut self.text);
-        *self = Shape { text, ..Shape::line(self.id, a, b) };
+        let refp = self.refp;
+        *self = Shape { text, refp, ..Shape::line(self.id, a, b) };
     }
 
     /// Turn so that the turning handle points at `p`; with `step` (degrees) in steps.
@@ -282,6 +289,18 @@ impl Shape {
             a = (a / s).round() * s;
         }
         self.angle = norm_angle(a);
+    }
+
+    /// The shape's own reference point on the page.
+    pub fn ref_point(&self) -> P {
+        self.reference(self.refp)
+    }
+
+    /// Turn to `angle` degrees around the reference point.
+    pub fn turn_about_ref(&mut self, angle: f64) {
+        let r = self.ref_point();
+        self.angle = norm_angle(angle);
+        self.set_reference(self.refp, r);
     }
 
     /// Move by (dx, dy).
@@ -308,6 +327,7 @@ impl Shape {
         self.h = if self.kind == Kind::Line { 0.0 } else { fin(self.h).abs() };
         self.angle = norm_angle(fin(self.angle));
         self.text.truncate(10_000);
+        self.refp = (self.refp.0.clamp(-1, 1), self.refp.1.clamp(-1, 1));
     }
 }
 
@@ -449,6 +469,20 @@ mod tests {
         assert!(near(r.pin, (15.0, 10.0)));
         assert_eq!(norm_angle(270.0), -90.0);
         assert_eq!(norm_angle(-180.0), 180.0);
+    }
+
+    #[test]
+    fn turning_about_the_reference_point() {
+        let mut s = Shape::from_drag(13, Kind::Rect, (0.0, 0.0), (20.0, 10.0));
+        s.refp = (-1, -1);
+        s.turn_about_ref(90.0);
+        // The bottom left corner stayed where it was.
+        assert!(near(s.ref_point(), (0.0, 0.0)));
+        assert!(near(s.pin, (-5.0, 10.0)));
+        let mut l = Shape::line(14, (0.0, 0.0), (10.0, 0.0));
+        l.refp = (1, 0);
+        l.move_end(0, (2.0, 0.0));
+        assert_eq!(l.refp, (1, 0), "moving an end keeps the reference point");
     }
 
     #[test]

@@ -155,8 +155,7 @@ pub struct ShapeApp {
     pub keep_tool: bool,
     /// Snap strength in screen points (Ausrichten und Kleben).
     pub snap_px: f32,
-    /// Reference point in Size & Position (−1, 0, 1 across and up) and the time of the last edit there.
-    ref_point: (i8, i8),
+    /// Time of the last edit in Size & Position (one undo step per second of typing).
     sp_last_change: f64,
 }
 
@@ -204,7 +203,6 @@ impl ShapeApp {
             text_edit: None,
             keep_tool: false,
             snap_px: 10.0,
-            ref_point: (0, 0),
             sp_last_change: f64::NEG_INFINITY,
         }
     }

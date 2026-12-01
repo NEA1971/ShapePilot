@@ -20,10 +20,11 @@ pub const TEXT_MM: f64 = 3.5;
 pub enum ObjDrag {
     /// Drawing a new shape from `a` to `b`.
     Draw { kind: Kind, a: shapes::P, b: shapes::P },
-    /// Moving the selection; `orig` is the state before, `grab` where it was taken.
-    Move { grab: shapes::P, orig: Vec<Shape>, copy: bool },
-    /// Changing one shape with a handle.
-    Handle { id: u64, handle: Handle, orig: Vec<Shape> },
+    /// Moving the selection; `orig` is the state before, `grab` where it was taken, `base` the
+    /// grabbed shape's reference point (which snaps), `at` where that point is now.
+    Move { grab: shapes::P, base: shapes::P, at: shapes::P, orig: Vec<Shape>, copy: bool },
+    /// Changing one shape with a handle; `start` is where the handle was taken.
+    Handle { id: u64, handle: Handle, orig: Vec<Shape>, start: shapes::P },
     /// Selecting with a rectangle.
     Rubber { a: shapes::P, b: shapes::P },
 }
@@ -216,9 +217,13 @@ impl ShapeApp {
                         self.obj_drag = Some(ObjDrag::Draw { kind, a, b });
                     }
                 }
-                ObjDrag::Move { grab, ref orig, copy } => {
-                    if let Some(c) = cursor {
-                        let delta = (c.0 - grab.0, c.1 - grab.1);
+                ObjDrag::Move { grab, base, ref orig, copy, .. } => {
+                    if let Some(r) = raw {
+                        // The reference point follows the pointer and snaps; the shapes follow it.
+                        let moved = (base.0 + r.0 - grab.0, base.1 + r.1 - grab.1);
+                        let (sp, _, _) = self.snap_full(p32(moved), &self.sel);
+                        let at = p64(sp);
+                        let delta = (at.0 - base.0, at.1 - base.1);
                         let mut now = orig.clone();
                         for s in &mut now {
                             if self.sel.contains(&s.id) {
@@ -226,16 +231,27 @@ impl ShapeApp {
                             }
                         }
                         self.shapes = now;
-                        let _ = copy;
+                        self.obj_drag = Some(ObjDrag::Move { grab, base, at, orig: orig.clone(), copy });
                     }
                 }
-                ObjDrag::Handle { id, handle, ref orig } => {
+                ObjDrag::Handle { id, handle, ref orig, start } => {
                     if let (Some(c), Some(r), Some(o)) = (cursor, raw, orig.iter().find(|s| s.id == id)) {
                         let mut s = o.clone();
                         match handle {
                             Handle::Size(x, y) => s.resize(x, y, c, mods.shift),
                             Handle::LineEnd(e) => s.move_end(e, if mods.shift { constrain(Kind::Line, o.ends().0, c) } else { c }),
-                            Handle::Rotate => s.rotate_to(r, if mods.shift { Some(15.0) } else { None }),
+                            Handle::Rotate => {
+                                // Turn around the reference point by as much as the pointer turned
+                                // around it since the handle was taken.
+                                let c = o.ref_point();
+                                let a0 = (start.1 - c.1).atan2(start.0 - c.0);
+                                let a1 = (r.1 - c.1).atan2(r.0 - c.0);
+                                let mut ang = o.angle + (a1 - a0).to_degrees();
+                                if mods.shift {
+                                    ang = (ang / 15.0).round() * 15.0;
+                                }
+                                s.turn_about_ref(ang);
+                            }
                         }
                         if let Some(x) = self.shapes.iter_mut().find(|x| x.id == id) {
                             *x = s;
@@ -304,7 +320,7 @@ impl ShapeApp {
             let handle = self.handle_at(center, start);
             let hit = if handle.is_some() { None } else { self.shape_at(start_raw) };
             if let Some((id, h)) = handle {
-                self.obj_drag = Some(ObjDrag::Handle { id, handle: h, orig: self.shapes.clone() });
+                self.obj_drag = Some(ObjDrag::Handle { id, handle: h, orig: self.shapes.clone(), start: start_raw });
             } else if let Some(id) = hit {
                 if !self.sel.contains(&id) {
                     if mods.shift {
@@ -314,8 +330,9 @@ impl ShapeApp {
                     }
                 }
                 self.canvas.selected = None;
-                let base = self.move_base(id, start_raw);
-                self.obj_drag = Some(ObjDrag::Move { grab: base, orig: self.shapes.clone(), copy: mods.command || mods.ctrl });
+                // The grabbed shape's reference point is what snaps while moving.
+                let base = self.shapes.iter().find(|s| s.id == id).map_or(start_raw, Shape::ref_point);
+                self.obj_drag = Some(ObjDrag::Move { grab: start_raw, base, at: base, orig: self.shapes.clone(), copy: mods.command || mods.ctrl });
             } else {
                 self.obj_drag = Some(ObjDrag::Rubber { a: start_raw, b: r });
             }
@@ -350,20 +367,6 @@ impl ShapeApp {
             }
         }
         handle.is_some() || hit.is_some() && !over_line
-    }
-
-    /// The base point of a move, as in CAD: where the shape was taken, or the shape's corner,
-    /// middle or centre if it was taken near one. The base point then goes exactly onto the
-    /// snapped pointer, so a corner taken at a corner lands on a guide cross, a grid point …
-    fn move_base(&self, id: u64, at: shapes::P) -> shapes::P {
-        let Some(s) = self.shapes.iter().find(|s| s.id == id) else { return at };
-        let reach = f64::from(self.snap_px.clamp(2.0, 50.0) / self.canvas.view.zoom.max(page::ZOOM_MIN));
-        s.snap_points()
-            .into_iter()
-            .map(|(p, _)| (p, (p.0 - at.0).hypot(p.1 - at.1)))
-            .filter(|(_, d)| *d <= reach)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map_or(at, |(p, _)| p)
     }
 
     /// End a mouse action on shapes.
@@ -535,6 +538,10 @@ impl ShapeApp {
             }
             painter.extend(EShape::dashed_line(&closed, Stroke::new(1.0, blue), 5.0, 3.0));
         }
+        // Reference points of the selected shapes, filled.
+        for s in self.shapes.iter().filter(|s| self.sel.contains(&s.id)) {
+            painter.circle(to(s.ref_point()), 3.5, accent(), Stroke::new(1.0, Color32::WHITE));
+        }
         if let Some(s) = self.selected_shape() {
             let rot_mm = f64::from(ROT_PX / v.zoom.max(page::ZOOM_MIN));
             for (h, p) in s.handles(rot_mm) {
@@ -552,13 +559,10 @@ impl ShapeApp {
             }
         }
         match &self.obj_drag {
-            Some(ObjDrag::Move { grab, .. }) => {
-                if let Some(c) = self.canvas.cursor {
-                    let q = v.to_screen(center, c);
-                    let q = pos2(q.0, q.1);
-                    painter.circle_stroke(q, 5.0, Stroke::new(2.0, accent()));
-                    painter.line_segment([to(*grab), q], Stroke::new(1.0, accent().gamma_multiply(0.5)));
-                }
+            Some(ObjDrag::Move { base, at, .. }) => {
+                let q = to(*at);
+                painter.circle_stroke(q, 6.0, Stroke::new(2.0, accent()));
+                painter.line_segment([to(*base), q], Stroke::new(1.0, accent().gamma_multiply(0.5)));
             }
             Some(ObjDrag::Rubber { a, b }) => {
                 let r = Rect::from_two_pos(to(*a), to(*b));
@@ -606,7 +610,7 @@ impl ShapeApp {
         let page = self.page.clone();
         let unit = page.unit;
         let suffix = format!(" {}", unit.symbol());
-        let r = self.ref_point;
+        let r = s.refp;
         let rp = s.reference(r);
         let mut x = f64::from(page.show_coord(rp.0 as f32, false));
         let mut y = f64::from(page.show_coord(rp.1 as f32, true));
@@ -676,8 +680,14 @@ impl ShapeApp {
                 ui.end_row();
             }
         });
-        if let Some(nr) = new_ref {
-            self.ref_point = nr;
+        if let Some(nr) = new_ref
+            && nr != r
+        {
+            self.remember();
+            if let Some(x) = self.shapes.iter_mut().find(|x| x.id == s.id) {
+                x.refp = nr;
+            }
+            return;
         }
         if let Some(mut n) = changed {
             n.sanitize();
@@ -773,7 +783,7 @@ mod tests {
         for s in &mut a.shapes {
             s.shift((20.0, 0.0));
         }
-        a.obj_drag = Some(ObjDrag::Move { grab: (5.0, 5.0), orig, copy: true });
+        a.obj_drag = Some(ObjDrag::Move { grab: (5.0, 5.0), base: (5.0, 5.0), at: (25.0, 5.0), orig, copy: true });
         a.finish_obj_drag(false);
         assert_eq!(a.shapes.len(), 2);
         assert!((a.shapes[0].pin.0 - 5.0).abs() < 1e-9 && (a.shapes[1].pin.0 - 25.0).abs() < 1e-9);
@@ -803,17 +813,6 @@ mod tests {
         assert_eq!(k, PointKind::Center);
         let id = a.shapes[0].id;
         assert!(a.snap_to_shapes((50.5, 29.6), 2.5, &[id]).is_none());
-    }
-
-    #[test]
-    fn move_base_is_the_nearest_shape_point() {
-        let mut a = app();
-        a.add_shape(Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (20.0, 10.0)), false);
-        let id = a.shapes[0].id;
-        // Taken near the top right corner: that corner is the base point.
-        assert_eq!(a.move_base(id, (19.5, 9.4)), (20.0, 10.0));
-        // Taken in the open: where it was taken.
-        assert_eq!(a.move_base(id, (6.0, 3.0)), (6.0, 3.0));
     }
 
     #[test]
