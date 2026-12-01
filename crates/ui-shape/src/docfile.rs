@@ -122,6 +122,39 @@ pub struct Files {
     pub window: Option<FilePage>,
     /// An error to show.
     pub error: Option<String>,
+    /// The file this window holds the lock of.
+    locked: Option<PathBuf>,
+    last_lock: f64,
+}
+
+/// Who has a drawing open, by its lock file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LockState {
+    Free,
+    Own,
+    /// Another ShapePilot window (its lock is fresh).
+    Other,
+}
+
+/// The lock file of a drawing: `.~lock.Name.spdx#` next to it (like LibreOffice).
+pub fn lock_path(p: &Path) -> PathBuf {
+    let name = format!(".~lock.{}#", file_name(p));
+    match p.parent() {
+        Some(d) => d.join(name),
+        None => PathBuf::from(name),
+    }
+}
+
+/// Whether `p` is open in this or another window. A lock not refreshed for a while (the window
+/// ended without removing it) counts as free.
+pub fn lock_state(p: &Path) -> LockState {
+    let l = lock_path(p);
+    let Ok(text) = std::fs::read_to_string(&l) else { return LockState::Free };
+    if text.lines().next().and_then(|t| t.trim().parse::<u32>().ok()) == Some(std::process::id()) {
+        return LockState::Own;
+    }
+    let fresh = std::fs::metadata(&l).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e.as_secs_f64() < 3.0 * ALIVE_EVERY);
+    if fresh { LockState::Other } else { LockState::Free }
 }
 
 fn documents_dir() -> Option<PathBuf> {
@@ -202,6 +235,79 @@ impl ShapeApp {
     /// The folder for recovery files and backups (`None`: no recovery files).
     pub fn set_data_dir(&mut self, dir: Option<PathBuf>) {
         self.files.data_dir = dir;
+        self.load_recent();
+    }
+
+    fn recent_file(&self) -> Option<PathBuf> {
+        self.files.data_dir.as_ref().map(|d| d.join("recent.json"))
+    }
+
+    /// Read the recent files all windows share (another window may have changed them).
+    pub(crate) fn load_recent(&mut self) {
+        let Some(f) = self.recent_file() else { return };
+        if let Ok(t) = std::fs::read_to_string(f)
+            && let Ok(mut v) = serde_json::from_str::<Vec<RecentFile>>(&t)
+        {
+            v.truncate(RECENT_MAX);
+            self.files.recent = v;
+        }
+    }
+
+    fn store_recent(&self) {
+        let Some(f) = self.recent_file() else { return };
+        if let Some(d) = f.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if let Ok(t) = serde_json::to_string_pretty(&self.files.recent) {
+            let _ = doc::save_file(&f, t.as_bytes(), &doc::Backup::None);
+        }
+    }
+
+    /// Take the lock of `p` for this window (and give up the previous one).
+    fn take_lock(&mut self, p: &Path) {
+        if self.files.locked.as_deref() != Some(p) {
+            self.release_lock();
+        }
+        if std::fs::write(lock_path(p), format!("{}\nShapePilot\n", std::process::id())).is_ok() {
+            self.files.locked = Some(p.to_path_buf());
+        }
+    }
+
+    /// Give up this window's lock.
+    pub(crate) fn release_lock(&mut self) {
+        if let Some(p) = self.files.locked.take()
+            && lock_state(&p) == LockState::Own
+        {
+            let _ = std::fs::remove_file(lock_path(&p));
+        }
+    }
+
+    /// The drawing is a new, empty, unchanged one: a file opened goes into this window.
+    pub(crate) fn is_blank(&self) -> bool {
+        self.files.path.is_none() && !self.files.dirty && self.pages.len() == 1 && self.shapes.is_empty() && self.pages.iter().all(|p| p.shapes.is_empty())
+    }
+
+    /// Open `p` here if this window is blank, else in a new window; not if it is open elsewhere.
+    fn open_where(&mut self, p: &Path, template: bool) {
+        let template = template || doc::is_template(p);
+        if !template && let Some(cur) = &self.files.path
+            && cur == p
+        {
+            return;
+        }
+        if !template && lock_state(p) == LockState::Other {
+            self.files.error = Some(self.t("file.already_open").replace("{}", &p.display().to_string()));
+            return;
+        }
+        if self.is_blank() {
+            self.open_path(p, template);
+        } else {
+            let abs = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            if !template {
+                self.add_recent_file(&abs);
+            }
+            self.requests.spawn.push(Some(abs));
+        }
     }
 
     /// The drawing's name: the file name or "Zeichnung1".
@@ -302,11 +408,13 @@ impl ShapeApp {
         let d = Drawing { meta: Meta { props, ..Meta::default() }, pages: vec![page], frames: Vec::new() };
         self.load_drawing(d, None);
         self.remove_recovery();
+        self.release_lock();
     }
 
-    /// Do `after`, asking first about unsaved changes.
+    /// Do `after`, asking first about unsaved changes (New and Open go to another window, so only
+    /// Close and Quit ask).
     pub(crate) fn guard(&mut self, after: After) {
-        if self.files.dirty {
+        if self.files.dirty && matches!(after, After::Close | After::Quit) {
             self.files.ask = Some(after);
         } else {
             self.perform(after);
@@ -315,9 +423,10 @@ impl ShapeApp {
 
     fn perform(&mut self, after: After) {
         match after {
-            After::New | After::Close => self.new_drawing(),
-            After::NewFrom(p) => self.open_path(&p, true),
-            After::Open(Some(p)) => self.open_path(&p, false),
+            After::New => self.requests.spawn.push(None),
+            After::Close => self.new_drawing(),
+            After::NewFrom(p) => self.open_where(&p, true),
+            After::Open(Some(p)) => self.open_where(&p, false),
             After::Open(None) => {
                 let ask = FileAsk {
                     save: false,
@@ -327,11 +436,12 @@ impl ShapeApp {
                     filters: vec![(self.t("file.filter_any"), vec![doc::EXT.into(), doc::TEMPLATE_EXT.into()])],
                 };
                 if let Some(p) = self.ask_file(&ask) {
-                    self.open_path(&p, false);
+                    self.open_where(&p, false);
                 }
             }
             After::Quit => {
                 self.remove_recovery();
+                self.release_lock();
                 self.files.allow_close = true;
                 self.requests.quit = true;
             }
@@ -347,13 +457,20 @@ impl ShapeApp {
 
     /// Open a file; a template (or `as_template`) becomes a new drawing without a name.
     pub(crate) fn open_path(&mut self, p: &Path, as_template: bool) {
+        if !as_template && !doc::is_template(p) && lock_state(p) == LockState::Other {
+            self.files.error = Some(self.t("file.already_open").replace("{}", &p.display().to_string()));
+            return;
+        }
         match doc::load_file(p) {
             Ok((d, warnings)) => {
                 let template = as_template || doc::is_template(p) || d.meta.template;
                 self.load_drawing(d, if template { None } else { Some(p.to_path_buf()) });
                 self.remove_recovery();
-                if !template {
+                if template {
+                    self.release_lock();
+                } else {
                     self.add_recent_file(p);
+                    self.take_lock(p);
                 }
                 let mut msg = self.t(if template { "file.opened_template" } else { "file.opened" }).replace("{}", &file_name(p));
                 if warnings.iter().any(|w| w.starts_with("newer:")) {
@@ -371,6 +488,7 @@ impl ShapeApp {
 
     /// Put `p` first in the recent files (pinned ones stay).
     pub(crate) fn add_recent_file(&mut self, p: &Path) {
+        self.load_recent();
         let pinned = self.files.recent.iter().any(|r| r.path == p && r.pinned);
         self.files.recent.retain(|r| r.path != p);
         self.files.recent.insert(0, RecentFile { path: p.to_path_buf(), pinned });
@@ -383,10 +501,15 @@ impl ShapeApp {
                 None => break,
             }
         }
+        self.store_recent();
     }
 
     /// Save to `path`; a template does not change the drawing's name. True on success.
     pub(crate) fn save_to(&mut self, path: &Path, template: bool) -> bool {
+        if lock_state(path) == LockState::Other {
+            self.files.error = Some(self.t("file.already_open").replace("{}", &path.display().to_string()));
+            return false;
+        }
         self.sync_page();
         let mut d = self.drawing();
         d.meta.template = template;
@@ -406,6 +529,7 @@ impl ShapeApp {
                     self.set_status(self.t("file.saved_template").replace("{}", &file_name(path)));
                 } else {
                     self.files.path = Some(path.to_path_buf());
+                    self.take_lock(path);
                     self.mark_saved();
                     self.add_recent_file(path);
                     self.remove_recovery();
@@ -552,6 +676,13 @@ impl ShapeApp {
         let now = ctx.input(|i| i.time);
         self.check_dirty(now);
         self.auto_save(now);
+        // Keep the lock fresh, so other windows see the drawing is open.
+        if now - self.files.last_lock >= ALIVE_EVERY
+            && let Some(p) = self.files.locked.clone()
+        {
+            self.files.last_lock = now;
+            let _ = std::fs::write(lock_path(&p), format!("{}\nShapePilot\n", std::process::id()));
+        }
         let title = format!("{}{} – ShapePilot", self.doc_name(), if self.files.dirty { "*" } else { "" });
         if title != self.files.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
@@ -565,6 +696,7 @@ impl ShapeApp {
                 }
             } else {
                 self.remove_recovery();
+                self.release_lock();
             }
         }
     }
@@ -629,7 +761,11 @@ impl ShapeApp {
                     self.files.recovery.remove(0);
                     match doc::load_file(&r.file) {
                         Ok((d, _)) => {
-                            self.load_drawing(d, r.original.clone());
+                            let original = r.original.clone().filter(|p| lock_state(p) != LockState::Other);
+                            self.load_drawing(d, original.clone());
+                            if let Some(p) = &original {
+                                self.take_lock(p);
+                            }
                             // Restored work is not saved yet.
                             self.files.saved = Some(String::new());
                             self.files.dirty = true;
@@ -749,11 +885,17 @@ impl ShapeApp {
                 self.guard(after);
             }
             FileAct::Pin(p) => {
+                self.load_recent();
                 if let Some(r) = self.files.recent.iter_mut().find(|r| r.path == p) {
                     r.pinned = !r.pinned;
                 }
+                self.store_recent();
             }
-            FileAct::Forget(p) => self.files.recent.retain(|r| r.path != p),
+            FileAct::Forget(p) => {
+                self.load_recent();
+                self.files.recent.retain(|r| r.path != p);
+                self.store_recent();
+            }
         }
     }
 }
@@ -846,17 +988,91 @@ mod tests {
     fn unsaved_changes_ask_first() {
         let mut a = app_with_drawing();
         a.check_dirty(10.0);
-        a.guard(After::New);
-        assert_eq!(a.files.ask, Some(After::New));
+        a.guard(After::Close);
+        assert_eq!(a.files.ask, Some(After::Close));
         assert_eq!(a.pages.len(), 2, "nothing happened yet");
         a.files.ask = None;
-        a.perform(After::New);
+        a.perform(After::Close);
         assert_eq!(a.pages.len(), 1);
         assert!(a.shapes.is_empty() && a.files.path.is_none());
         a.check_dirty(20.0);
         assert!(!a.files.dirty);
         a.guard(After::Quit);
         assert!(a.requests.quit && a.files.allow_close);
+    }
+
+    #[test]
+    fn new_and_open_use_another_window_unless_blank() {
+        let d = tmp("spawn");
+        let mut a = app_with_drawing();
+        a.check_dirty(10.0);
+        a.guard(After::New);
+        assert_eq!(a.files.ask, None, "no question, the drawing stays open");
+        assert_eq!(a.requests.spawn, vec![None]);
+        assert_eq!(a.pages.len(), 2);
+        let f = d.join("x.spdx");
+        assert!(a.save_to(&f, false));
+        let g = d.join("y.spdx");
+        let mut b = ShapeApp::new("t", crate::Lang::De);
+        b.add_shape(Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (10.0, 10.0)), false);
+        assert!(b.save_to(&g, false));
+        drop(b);
+        a.requests.spawn.clear();
+        a.guard(After::Open(Some(g.clone())));
+        assert_eq!(a.requests.spawn.len(), 1, "not blank: a new window");
+        let mut c = ShapeApp::new("t", crate::Lang::De);
+        c.check_dirty(0.0);
+        assert!(c.is_blank());
+        c.guard(After::Open(Some(g.clone())));
+        assert!(c.requests.spawn.is_empty());
+        assert_eq!(c.files.path.as_deref(), Some(g.as_path()), "blank: opened here");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_drawing_open_elsewhere_is_not_opened_again() {
+        let d = tmp("lock");
+        let mut a = app_with_drawing();
+        let f = d.join("z.spdx");
+        assert!(a.save_to(&f, false));
+        assert!(lock_path(&f).is_file());
+        assert_eq!(lock_state(&f), LockState::Own);
+        // Another window holds it.
+        let _ = std::fs::write(lock_path(&f), "1\nShapePilot\n");
+        assert_eq!(lock_state(&f), LockState::Other);
+        let mut b = ShapeApp::new("t", crate::Lang::De);
+        b.open_path(&f, false);
+        assert!(b.files.error.is_some() && b.files.path.is_none());
+        b.files.error = None;
+        b.guard(After::Open(Some(f.clone())));
+        assert!(b.files.error.is_some() && b.requests.spawn.is_empty());
+        // A lock not refreshed for long is left over from a crash.
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+        if let Ok(fh) = std::fs::File::options().write(true).open(lock_path(&f)) {
+            let _ = fh.set_modified(old);
+        }
+        assert_eq!(lock_state(&f), LockState::Free);
+        let mut c = ShapeApp::new("t", crate::Lang::De);
+        c.open_path(&f, false);
+        assert_eq!(c.files.path.as_deref(), Some(f.as_path()));
+        assert_eq!(lock_state(&f), LockState::Own);
+        c.new_drawing();
+        assert!(!lock_path(&f).exists(), "closing gives the lock up");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn recent_list_is_shared_between_windows() {
+        let d = tmp("shared");
+        let mut a = ShapeApp::new("t", crate::Lang::De);
+        a.set_data_dir(Some(d.clone()));
+        let mut b = ShapeApp::new("t", crate::Lang::De);
+        b.set_data_dir(Some(d.clone()));
+        a.add_recent_file(Path::new("/one.spdx"));
+        b.add_recent_file(Path::new("/two.spdx"));
+        a.load_recent();
+        assert_eq!(a.files.recent.iter().map(|r| r.path.clone()).collect::<Vec<_>>(), vec![PathBuf::from("/two.spdx"), PathBuf::from("/one.spdx")]);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

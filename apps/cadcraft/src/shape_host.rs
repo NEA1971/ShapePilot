@@ -45,9 +45,22 @@ impl ShapeHost {
 }
 
 impl eframe::App for ShapeHost {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.app.ui(ui);
         let requests = std::mem::take(&mut self.app.requests);
+        if !requests.spawn.is_empty() {
+            // The new window starts with the settings of this one.
+            if let Some(storage) = frame.storage_mut() {
+                eframe::App::save(self, storage);
+                storage.flush();
+            }
+            for file in &requests.spawn {
+                if let Err(e) = start_again(&[], file.as_deref()) {
+                    log::warn!("could not open a new window: {e}");
+                    self.app.set_status(format!("{e}"));
+                }
+            }
+        }
         if requests.open_cad {
             match open_cad() {
                 Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
@@ -88,15 +101,22 @@ fn file_dialog(ask: &FileAsk) -> Option<PathBuf> {
     }
 }
 
-/// Start this program again with `--cad`. Inside an AppImage the AppImage file is started (the
-/// mounted copy disappears when this process ends); its runtime sets its own variables again.
+/// Start this program again with `--cad`.
 fn open_cad() -> std::io::Result<()> {
+    start_again(&["--cad"], None)
+}
+
+/// Start this program again with `args` and maybe a file. Inside an AppImage the AppImage file is
+/// started (the mounted copy disappears when this process ends); its runtime sets its own
+/// variables again.
+fn start_again(args: &[&str], file: Option<&std::path::Path>) -> std::io::Result<()> {
     let exe = match std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file()) {
         Some(appimage) => appimage,
         None => std::env::current_exe()?,
     };
     std::process::Command::new(exe)
-        .arg("--cad")
+        .args(args)
+        .args(file)
         .env_remove("APPIMAGE")
         .env_remove("APPDIR")
         .env_remove("ARGV0")

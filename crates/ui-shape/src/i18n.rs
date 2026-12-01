@@ -83,6 +83,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("file.save_as", "Speichern unter…", "Save As…"),
     ("file.save_template", "Als Vorlage speichern…", "Save as Template…"),
     ("file.close", "Schließen", "Close"),
+    ("file.already_open", "Die Datei ist bereits in einem anderen ShapePilot-Fenster geöffnet:\n{}", "The file is already open in another ShapePilot window:\n{}"),
     ("file.untitled", "Zeichnung1", "Drawing1"),
     ("file.filter_any", "ShapePilot-Zeichnungen und -Vorlagen", "ShapePilot drawings and templates"),
     ("file.filter_drawing", "ShapePilot-Zeichnung", "ShapePilot drawing"),

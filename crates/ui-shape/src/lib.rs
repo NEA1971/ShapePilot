@@ -58,12 +58,14 @@ pub const FILES_KEY: &str = "shapepilot.files";
 pub const STYLE_KEY: &str = "shapepilot.style";
 
 /// What the host should do after a frame.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Requests {
     /// Close the window (Exit).
     pub quit: bool,
     /// Start the CAD interface and close this window (Open CAD Interface).
     pub open_cad: bool,
+    /// Open new ShapePilot windows: with a drawing or template, or blank (`None`).
+    pub spawn: Vec<Option<std::path::PathBuf>>,
 }
 
 /// How commands are offered.
@@ -522,6 +524,7 @@ impl ShapeApp {
                 }
             }
             "file.recent" => {
+                self.load_recent();
                 if self.mode == Mode::ClassicMenu {
                     self.files.window = Some(docfile::FilePage::Open);
                 } else {
@@ -690,6 +693,9 @@ impl ShapeApp {
                     let file = egui::Button::new(egui::RichText::new(self.t("tab.file")).color(Color32::WHITE)).fill(accent());
                     if ui.add(file).clicked() {
                         self.backstage = !self.backstage;
+                        if self.backstage {
+                            self.load_recent();
+                        }
                     }
                     for (i, tab) in commands::TABS.iter().enumerate() {
                         let selected = i == self.tab && !self.backstage && !self.collapsed;
