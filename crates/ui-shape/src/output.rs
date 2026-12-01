@@ -1012,7 +1012,7 @@ mod tests {
     }
 
     #[test]
-    fn pdf_sample_for_review() {
+    fn pdf_with_frame_and_formats() {
         let mut a = ShapeApp::new("t", crate::Lang::De);
         if let Some(t) = crate::frames::FrameTemplate::presets().into_iter().next() {
             a.pages[0].frame = Some(t.name.clone());
@@ -1067,16 +1067,7 @@ mod tests {
             let page = OutPage { size_pt: (size.0 * PT_PER_MM, size.1 * PT_PER_MM), xf: Transform::from_scale(k, k), shapes };
             bytes = write_pdf(defs, vec![page], a.metadata(), ColorMode::Color).unwrap_or_default();
         });
-        const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for c in bytes.chunks(3) {
-            let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
-            for k in 0..4 {
-                out.push(if k <= c.len() { char::from(T[((n >> (18 - 6 * k)) & 63) as usize]) } else { '=' });
-            }
-        }
-        println!("SP_PDF_B64:{out}");
-        assert!(out.is_empty(), "temporary: show the sample PDF");
+        assert!(bytes.starts_with(b"%PDF") && bytes.len() > 5000, "{}", bytes.len());
     }
 
     #[test]
