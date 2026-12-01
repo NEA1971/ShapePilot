@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Pos2, Rect, RichText, Sense, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::shapes::Shape;
@@ -320,9 +320,8 @@ impl ShapeApp {
 }
 
 /// The masters of one stencil in the chosen view; drag starts a drop, double click places.
-fn masters_ui(ui: &mut Ui, salt: impl std::hash::Hash, masters: &[Master], view: View, fonts: &crate::fonts::FontStore) -> Option<Act> {
+fn masters_ui(ui: &mut Ui, _salt: impl std::hash::Hash, masters: &[Master], view: View, fonts: &crate::fonts::FontStore) -> Option<Act> {
     let mut act = None;
-    let _ = egui::Id::new(salt);
     let cell = match view {
         View::IconsNames => vec2(72.0, 64.0),
         View::Icons => vec2(44.0, 44.0),
@@ -370,7 +369,6 @@ fn masters_ui(ui: &mut Ui, salt: impl std::hash::Hash, masters: &[Master], view:
             }
         });
     }
-    let _ = Stroke::NONE;
     act
 }
 
