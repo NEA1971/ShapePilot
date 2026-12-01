@@ -263,7 +263,7 @@ mod tests {
     fn content_is_readable_json() {
         let bytes = write(&sample()).unwrap_or_default();
         let mut z = zip::ZipArchive::new(Cursor::new(bytes)).expect("zip");
-        let names: Vec<String> = z.file_names().map(str::to_string).collect();
+        let names: Vec<String> = z.file_names().filter_map(|n| n.ok().map(|c| c.to_string())).collect();
         assert!(names.contains(&"document.json".to_string()) && names.contains(&"frames.json".to_string()));
         let mut s = String::new();
         z.by_name("pages/seite-1.json").expect("page").read_to_string(&mut s).expect("text");
