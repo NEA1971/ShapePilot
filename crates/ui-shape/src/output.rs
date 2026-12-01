@@ -1012,6 +1012,53 @@ mod tests {
     }
 
     #[test]
+    fn pdf_sample_for_review() {
+        let mut a = ShapeApp::new("t", crate::Lang::De);
+        if let Some(t) = crate::frames::FrameTemplate::presets().into_iter().next() {
+            a.pages[0].frame = Some(t.name.clone());
+            a.frames.push(t);
+        }
+        let mut r = Shape::from_drag(0, crate::shapes::Kind::Rect, (30.0, 150.0), (110.0, 200.0));
+        r.text = "Fett und kursiv ÄÖÜß".into();
+        r.style.text.bold = true;
+        r.style.text.italic = true;
+        r.style.radius = 5.0;
+        r.style.fill = Some([200, 230, 255]);
+        a.add_shape(r, false);
+        let mut e = Shape::from_drag(0, crate::shapes::Kind::Ellipse, (120.0, 150.0), (180.0, 190.0));
+        e.style.fill = Some([255, 0, 0]);
+        e.style.transparency = 50;
+        e.text = "Unterstrichen".into();
+        e.style.text.underline = true;
+        a.add_shape(e, false);
+        let mut l = Shape::line(0, (30.0, 100.0), (180.0, 130.0));
+        l.style.dash = crate::style::Dash::DashDot;
+        l.style.line_w = 0.5;
+        l.style.end.kind = crate::style::EndKind::Filled;
+        l.text = "Linie gedreht".into();
+        a.add_shape(l, false);
+        let ctx = egui::Context::default();
+        let mut bytes = Vec::new();
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let (size, shapes) = a.capture_page(ui.ctx(), 0, ColorMode::Color, 0);
+            let defs = ui.ctx().fonts(|f| f.definitions().clone());
+            let k = PT_PER_MM / Z;
+            let page = OutPage { size_pt: (size.0 * PT_PER_MM, size.1 * PT_PER_MM), xf: Transform::from_scale(k, k), shapes };
+            bytes = write_pdf(defs, vec![page], a.metadata(), ColorMode::Color).unwrap_or_default();
+        });
+        const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in bytes.chunks(3) {
+            let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+            for k in 0..4 {
+                out.push(if k <= c.len() { char::from(T[((n >> (18 - 6 * k)) & 63) as usize]) } else { '=' });
+            }
+        }
+        println!("SP_PDF_B64:{out}");
+        assert!(out.is_empty(), "temporary: show the sample PDF");
+    }
+
+    #[test]
     fn pdf_of_a_drawing() {
         let mut a = ShapeApp::new("t", crate::Lang::De);
         let mut s = Shape::from_drag(0, crate::shapes::Kind::Rect, (10.0, 10.0), (60.0, 40.0));
