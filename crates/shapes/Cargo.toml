@@ -13,3 +13,5 @@ workspace = true
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The .spdx drawing file is a ZIP; the same version and features as craft-update uses on Windows.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

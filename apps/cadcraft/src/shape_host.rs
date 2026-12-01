@@ -5,14 +5,16 @@
 
 use std::path::PathBuf;
 
-use shapepilot_ui::{FRAMES_KEY, LANG_KEY, Lang, PAGE_KEY, STYLE_KEY, ShapeApp, UI_KEY};
+use shapepilot_ui::docfile::FileAsk;
+use shapepilot_ui::{FILES_KEY, FRAMES_KEY, LANG_KEY, Lang, PAGE_KEY, STYLE_KEY, ShapeApp, UI_KEY};
 
 pub(crate) struct ShapeHost {
     app: ShapeApp,
 }
 
 impl ShapeHost {
-    pub(crate) fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    /// `file`: a drawing or template to open; `data_dir`: folder for recovery files and backups.
+    pub(crate) fn new(cc: &eframe::CreationContext<'_>, file: Option<PathBuf>, data_dir: Option<PathBuf>) -> Self {
         ShapeApp::setup(&cc.egui_ctx);
         let lang = cc.storage.and_then(|s| s.get_string(LANG_KEY)).map(|c| Lang::from_code(&c)).unwrap_or_default();
         let mut app = ShapeApp::new(cadcraft_engine::build_version(), lang);
@@ -27,6 +29,15 @@ impl ShapeHost {
         }
         if let Some(style) = cc.storage.and_then(|s| s.get_string(STYLE_KEY)) {
             app.apply_style_json(&style);
+        }
+        if let Some(files) = cc.storage.and_then(|s| s.get_string(FILES_KEY)) {
+            app.apply_files_json(&files);
+        }
+        app.file_dialog = Some(Box::new(file_dialog));
+        app.set_data_dir(data_dir);
+        app.find_recovery();
+        if let Some(f) = file {
+            app.open_file(&f);
         }
         app.start_fonts();
         Self { app }
@@ -57,6 +68,23 @@ impl eframe::App for ShapeHost {
         storage.set_string(PAGE_KEY, self.app.default_page_json());
         storage.set_string(FRAMES_KEY, self.app.library_json());
         storage.set_string(STYLE_KEY, self.app.style_json());
+        storage.set_string(FILES_KEY, self.app.files_json());
+    }
+}
+
+/// The system's file dialog.
+fn file_dialog(ask: &FileAsk) -> Option<PathBuf> {
+    let mut d = rfd::FileDialog::new().set_title(&ask.title);
+    for (label, exts) in &ask.filters {
+        d = d.add_filter(label, exts.as_slice());
+    }
+    if let Some(dir) = &ask.dir {
+        d = d.set_directory(dir);
+    }
+    if ask.save {
+        d.set_file_name(&ask.name).save_file()
+    } else {
+        d.pick_file()
     }
 }
 

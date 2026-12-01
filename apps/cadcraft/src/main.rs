@@ -299,7 +299,10 @@ fn main() -> eframe::Result {
     let (control_port, sample, files) = (launch.control, launch.sample, launch.files);
     // ShapePilot: the new interface is the default. The CAD interface opens with `--cad`, and for
     // what only it can do yet: files to open, the sample drawing and the control port.
-    let cad_interface = launch.cad || sample || control_port.is_some() || !files.is_empty();
+    // ShapePilot drawings (.spdx, .sptx) open in the ShapePilot interface.
+    let drawing_files = !files.is_empty() && files.iter().all(|f| shapepilot_ui::doc::is_drawing(f));
+    let cad_interface = launch.cad || sample || control_port.is_some() || (!files.is_empty() && !drawing_files);
+    let shape_file = if drawing_files { files.first().cloned() } else { None };
     // The log file lives under the settings directory; opened after the arguments, so `--version`
     // leaves no file behind. Records logged until now are written to it first.
     if let Some(logger) = logger {
@@ -368,7 +371,8 @@ fn main() -> eframe::Result {
         }));
     }
     if !cad_interface {
-        return eframe::run_native("ShapePilot", options, Box::new(|cc| Ok(Box::new(shape_host::ShapeHost::new(cc)))));
+        let data_dir = vars.config_dir.as_ref().map(|d| d.join("shapepilot"));
+        return eframe::run_native("ShapePilot", options, Box::new(move |cc| Ok(Box::new(shape_host::ShapeHost::new(cc, shape_file, data_dir)))));
     }
     eframe::run_native(
         "ShapePilot",

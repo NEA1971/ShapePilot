@@ -21,6 +21,8 @@ pub const COMMANDS: &[Cmd] = &[
     c("file.recent", "clock"),
     c("file.save", "save"),
     c("file.save_as", "save-all"),
+    c("file.save_template", "stamp"),
+    c("file.close", "x"),
     c("file.export", "file-output"),
     c("file.page_setup", "file-cog"),
     c("file.print", "printer"),
@@ -224,6 +226,13 @@ pub fn is_active(id: &str) -> bool {
         || matches!(
             id,
             "file.exit"
+                | "file.new"
+                | "file.open"
+                | "file.recent"
+                | "file.save"
+                | "file.save_as"
+                | "file.save_template"
+                | "file.close"
                 | "help.about"
                 | "tools.language"
                 | "tools.open_cad"
@@ -359,6 +368,7 @@ pub fn shortcut(id: &str) -> Option<&'static str> {
         "file.new" => "Strg+N",
         "file.open" => "Strg+O",
         "file.save" => "Strg+S",
+        "file.save_as" => "Strg+Umschalt+S",
         "file.print" => "Strg+P",
         "edit.undo" => "Strg+Z",
         "edit.redo" => "Strg+Y",
@@ -602,7 +612,9 @@ pub const BACKSTAGE: &[Option<&str>] = &[
     None,
     Some("file.save"),
     Some("file.save_as"),
+    Some("file.save_template"),
     Some("file.export"),
+    Some("file.close"),
     None,
     Some("file.page_setup"),
     Some("file.print"),
@@ -636,7 +648,10 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("file.recent"),
             M("file.save"),
             M("file.save_as"),
+            M("file.save_template"),
             M("file.export"),
+            S,
+            M("file.close"),
             S,
             M("file.page_setup"),
             M("file.print"),

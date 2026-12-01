@@ -13,9 +13,11 @@ mod canvas;
 mod clines;
 pub mod commands;
 mod dialogs;
+pub mod docfile;
 mod fonts;
 mod format;
 mod framedlg;
+pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::frames;
 mod guides;
 mod objects;
@@ -48,6 +50,9 @@ pub const FRAMES_KEY: &str = "shapepilot.frames";
 
 /// Storage key of the default page settings ([`ShapeApp::default_page`], JSON).
 pub const PAGE_KEY: &str = "shapepilot.page";
+
+/// Storage key of the recent files and save options (JSON).
+pub const FILES_KEY: &str = "shapepilot.files";
 
 /// Storage key of the default format for new shapes and the recent colours (JSON).
 pub const STYLE_KEY: &str = "shapepilot.style";
@@ -169,6 +174,10 @@ pub struct ShapeApp {
     fmt: format::FormatState,
     /// Fonts installed on the computer.
     fonts: fonts::FontStore,
+    /// The drawing file: name, changes, recent files, save options.
+    files: docfile::Files,
+    /// The file dialog of the host (Open, Save As); without one those commands do nothing.
+    pub file_dialog: Option<docfile::FileDialog>,
 }
 
 impl ShapeApp {
@@ -219,6 +228,8 @@ impl ShapeApp {
             default_style: style::Style::default(),
             fmt: format::FormatState { last_change: f64::NEG_INFINITY, ..format::FormatState::default() },
             fonts: fonts::FontStore::default(),
+            files: docfile::Files::default(),
+            file_dialog: None,
         }
     }
 
@@ -361,6 +372,7 @@ impl ShapeApp {
     /// Draw the whole window for one frame.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let mut clicked: Option<String> = None;
+        self.files_frame(ui.ctx());
         self.keys(ui.ctx());
         if self.mode == Mode::ClassicMenu {
             self.classic_menu(ui, &mut clicked);
@@ -385,6 +397,7 @@ impl ShapeApp {
         self.frame_manager(ui.ctx());
         self.props_dialog(ui.ctx());
         self.color_dialog(ui.ctx());
+        self.file_windows(ui.ctx());
         let ctx = ui.ctx().clone();
         self.floating_windows(&ctx);
         self.bar_dnd(ui);
@@ -408,6 +421,18 @@ impl ShapeApp {
         }
         if self.canvas.tool.is_some() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.end_cline_tool();
+        }
+        // File shortcuts work while typing too.
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::S)) {
+            self.run("file.save_as");
+        } else if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::S)) {
+            self.run("file.save");
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::N)) {
+            self.guard(docfile::After::New);
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::O)) {
+            self.guard(docfile::After::Open(None));
         }
         if ctx.egui_wants_keyboard_input() {
             return;
@@ -479,7 +504,47 @@ impl ShapeApp {
             return;
         }
         match id {
-            "file.exit" => self.requests.quit = true,
+            "file.exit" => self.guard(docfile::After::Quit),
+            "file.new" => {
+                if self.backstage {
+                    self.files.page = docfile::FilePage::New;
+                } else if self.mode == Mode::ClassicMenu {
+                    self.files.window = Some(docfile::FilePage::New);
+                } else {
+                    self.guard(docfile::After::New);
+                }
+            }
+            "file.open" => {
+                if self.backstage {
+                    self.files.page = docfile::FilePage::Open;
+                } else {
+                    self.guard(docfile::After::Open(None));
+                }
+            }
+            "file.recent" => {
+                if self.mode == Mode::ClassicMenu {
+                    self.files.window = Some(docfile::FilePage::Open);
+                } else {
+                    self.backstage = true;
+                    self.files.page = docfile::FilePage::Open;
+                }
+            }
+            "file.save" => {
+                self.backstage = false;
+                self.save();
+            }
+            "file.save_as" => {
+                self.backstage = false;
+                self.save_as();
+            }
+            "file.save_template" => {
+                self.backstage = false;
+                self.save_template();
+            }
+            "file.close" => {
+                self.backstage = false;
+                self.guard(docfile::After::Close);
+            }
             "help.about" => {
                 self.backstage = false;
                 self.show_about = true;
@@ -608,6 +673,9 @@ impl ShapeApp {
                             }
                         }
                     });
+                    ui.add_space(8.0);
+                    let name = format!("{}{}", self.doc_name(), if self.files.dirty { "*" } else { "" });
+                    ui.label(egui::RichText::new(name).color(Color32::from_gray(90))).on_hover_text(self.files.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default());
                     // The command search in the middle of the bar.
                     let w = 260.0;
                     let mid = ui.max_rect().center().x;
@@ -906,9 +974,10 @@ impl ShapeApp {
             }
         });
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::WHITE).inner_margin(egui::Margin::same(24))).show(ui, |ui| {
-            ui.heading(self.t("file.recent"));
-            ui.add_space(8.0);
-            ui.label(egui::RichText::new(self.t("backstage.recent_empty")).weak());
+            let page = self.files.page;
+            if let Some(a) = self.file_page_ui(ui, page) {
+                self.file_act(a);
+            }
         });
     }
 

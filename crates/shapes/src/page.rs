@@ -533,7 +533,7 @@ pub const ZOOM_MIN: f32 = 0.02;
 pub const ZOOM_MAX: f32 = 400.0;
 
 /// The view onto the page: which page point is at the centre of the canvas, and the zoom.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct View {
     /// Page mm at the centre of the canvas.
     pub center: (f32, f32),

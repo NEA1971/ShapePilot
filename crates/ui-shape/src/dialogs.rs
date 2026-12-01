@@ -11,7 +11,7 @@ use crate::{Lang, ShapeApp, tr};
 pub enum Dialog {
     RulerGrid(PageSettings),
     /// Mouse wheel, drawing language (English?) and date format for new drawings.
-    Options(Wheel, bool, crate::frames::DateFmt, bool),
+    Options(Wheel, bool, crate::frames::DateFmt, bool, crate::docfile::SaveOpts),
     /// Snap & Glue: switches the toggles directly.
     SnapGlue,
     /// A construction line (index, edited copy).
@@ -399,7 +399,7 @@ impl ShapeApp {
     /// Open the dialog that belongs to command `id`.
     pub(crate) fn open_dialog(&mut self, id: &str) {
         self.dialog = Some(match id {
-            "tools.options" => Dialog::Options(self.wheel, self.default_english, self.default_date, self.keep_tool),
+            "tools.options" => Dialog::Options(self.wheel, self.default_english, self.default_date, self.keep_tool, self.files.opts.clone()),
             _ => Dialog::RulerGrid(self.page.clone()),
         });
     }
@@ -471,7 +471,7 @@ impl ShapeApp {
                         b.close = true;
                     }
                 }
-                Dialog::Options(w, en, df, keep) => {
+                Dialog::Options(w, en, df, keep, so) => {
                     ui.checkbox(keep, tr(lang, "dlg.keep_tool"));
                     ui.add_space(6.0);
                     ui.strong(tr(lang, "dlg.wheel"));
@@ -493,6 +493,25 @@ impl ShapeApp {
                         }
                     });
                     ui.label(RichText::new(tr(lang, "opt.new_drawings_hint")).weak().small());
+                    ui.add_space(8.0);
+                    ui.strong(tr(lang, "opt.save"));
+                    ui.checkbox(&mut so.backup, tr(lang, "opt.backup"));
+                    ui.add_enabled_ui(so.backup, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.add_space(18.0);
+                            ui.radio_value(&mut so.beside, true, tr(lang, "opt.backup_beside"));
+                            ui.radio_value(&mut so.beside, false, tr(lang, "opt.backup_dir"));
+                        });
+                    });
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut so.auto, tr(lang, "opt.auto"));
+                        ui.add_enabled(so.auto, egui::DragValue::new(&mut so.minutes).range(1..=120));
+                        ui.label(tr(lang, "opt.minutes"));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(tr(lang, "opt.template_dir"));
+                        ui.add(egui::TextEdit::singleline(&mut so.template_dir).desired_width(260.0).hint_text(tr(lang, "opt.template_dir_hint")));
+                    });
                     b = buttons(ui, lang, false);
                 }
             });
@@ -513,7 +532,8 @@ impl ShapeApp {
             match &dialog {
                 Dialog::RulerGrid(p) => self.apply_page(p.clone()),
                 Dialog::SnapGlue => {}
-                Dialog::Options(w, en, df, keep) => {
+                Dialog::Options(w, en, df, keep, so) => {
+                    self.files.opts = so.clone();
                     self.keep_tool = *keep;
                     self.wheel = *w;
                     self.default_english = *en;

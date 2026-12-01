@@ -77,7 +77,7 @@ impl ShapeApp {
     }
 
     /// Take the shapes and history of the active page out of its entry.
-    fn load_page_shapes(&mut self) {
+    pub(crate) fn load_page_shapes(&mut self) {
         if let Some(e) = self.pages.get(self.current) {
             self.shapes = e.shapes.clone();
             self.history = e.history.clone();

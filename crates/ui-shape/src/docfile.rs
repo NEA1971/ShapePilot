@@ -1,0 +1,905 @@
+//! Drawing files: New, Open, Save, Save As, Save as Template, Close; the question about unsaved
+//! changes, recent files, backup copies, automatic recovery files and templates.
+//!
+//! File dialogs come from the host ([`ShapeApp::file_dialog`]), so this crate needs no dialog
+//! library.
+
+use std::path::{Path, PathBuf};
+
+use egui::{Color32, RichText, Ui};
+use serde::{Deserialize, Serialize};
+
+use crate::doc::{self, Drawing, Meta, PageFile};
+use crate::pages::PageEntry;
+use crate::{ShapeApp, tr};
+
+/// Recent files kept.
+pub const RECENT_MAX: usize = 10;
+/// Seconds between checks whether the drawing changed.
+const CHECK_EVERY: f64 = 0.5;
+/// Seconds between signs of life next to a recovery file.
+const ALIVE_EVERY: f64 = 30.0;
+
+/// What the host's file dialog is asked for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileAsk {
+    pub save: bool,
+    pub title: String,
+    pub dir: Option<PathBuf>,
+    /// Suggested file name (Save).
+    pub name: String,
+    /// (label, extensions without dot).
+    pub filters: Vec<(String, Vec<String>)>,
+}
+
+/// The host's file dialog: the chosen file or `None` when cancelled.
+pub type FileDialog = Box<dyn Fn(&FileAsk) -> Option<PathBuf>>;
+
+/// A recent file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct RecentFile {
+    pub path: PathBuf,
+    pub pinned: bool,
+}
+
+/// Save options (Options > Save).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SaveOpts {
+    /// Keep the previous version as backup copy.
+    pub backup: bool,
+    /// Backup next to the file (else in the program folder).
+    pub beside: bool,
+    /// Write a recovery file now and then.
+    pub auto: bool,
+    pub minutes: u32,
+    /// Template folder; empty is Documents/ShapePilot/Vorlagen.
+    pub template_dir: String,
+}
+
+impl Default for SaveOpts {
+    fn default() -> Self {
+        SaveOpts { backup: true, beside: true, auto: true, minutes: 5, template_dir: String::new() }
+    }
+}
+
+/// Stored under [`crate::FILES_KEY`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Stored {
+    opts: SaveOpts,
+    recent: Vec<RecentFile>,
+}
+
+/// What to do once unsaved changes are dealt with.
+#[derive(Clone, Debug, PartialEq)]
+pub enum After {
+    New,
+    NewFrom(PathBuf),
+    Open(Option<PathBuf>),
+    Close,
+    Quit,
+}
+
+/// Which page the backstage (Datei) shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum FilePage {
+    New,
+    #[default]
+    Open,
+}
+
+/// A recovery file found at start.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recovery {
+    pub file: PathBuf,
+    /// The drawing it belongs to, if it had a name.
+    pub original: Option<PathBuf>,
+}
+
+/// File state of the drawing.
+#[derive(Default)]
+pub struct Files {
+    pub path: Option<PathBuf>,
+    /// The drawing as last saved (without views), `None` until the first check.
+    saved: Option<String>,
+    pub dirty: bool,
+    last_check: f64,
+    pub ask: Option<After>,
+    pub recent: Vec<RecentFile>,
+    pub opts: SaveOpts,
+    /// Folder for recovery files and backups (from the host).
+    pub data_dir: Option<PathBuf>,
+    last_auto: f64,
+    last_alive: f64,
+    pub recovery: Vec<Recovery>,
+    /// The window may close now.
+    pub allow_close: bool,
+    title: String,
+    pub page: FilePage,
+    /// Classic menu: the New / Recent window.
+    pub window: Option<FilePage>,
+    /// An error to show.
+    pub error: Option<String>,
+}
+
+fn documents_dir() -> Option<PathBuf> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)?;
+    if !cfg!(windows) {
+        // The folder the desktop calls Documents (e.g. Dokumente), from user-dirs.dirs.
+        let cfg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+        if let Ok(t) = std::fs::read_to_string(cfg.join("user-dirs.dirs")) {
+            for l in t.lines() {
+                if let Some(v) = l.trim().strip_prefix("XDG_DOCUMENTS_DIR=") {
+                    let v = v.trim().trim_matches('"');
+                    let p = match v.strip_prefix("$HOME") {
+                        Some(rest) => home.join(rest.trim_start_matches('/')),
+                        None => PathBuf::from(v),
+                    };
+                    if p.is_dir() {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+        for n in ["Dokumente", "Documents"] {
+            if home.join(n).is_dir() {
+                return Some(home.join(n));
+            }
+        }
+    }
+    Some(home.join("Documents"))
+}
+
+/// The default template folder: Documents/ShapePilot/Vorlagen.
+pub fn default_template_dir() -> Option<PathBuf> {
+    documents_dir().map(|d| d.join("ShapePilot").join("Vorlagen"))
+}
+
+/// The name shown for a file.
+pub fn file_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.display().to_string())
+}
+
+/// `path` with extension `ext` if it has none of the drawing extensions.
+fn with_ext(path: PathBuf, ext: &str) -> PathBuf {
+    if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ext)) { path } else { doc::with_suffix(&path, &format!(".{ext}")) }
+}
+
+impl ShapeApp {
+    /// The template folder in use.
+    pub(crate) fn template_dir(&self) -> Option<PathBuf> {
+        let t = self.files.opts.template_dir.trim();
+        if t.is_empty() { default_template_dir() } else { Some(PathBuf::from(t)) }
+    }
+
+    /// Templates in the template folder, sorted by name.
+    pub(crate) fn templates(&self) -> Vec<PathBuf> {
+        let Some(d) = self.template_dir() else { return Vec::new() };
+        let Ok(rd) = std::fs::read_dir(d) else { return Vec::new() };
+        let mut v: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| doc::is_template(p)).collect();
+        v.sort();
+        v.truncate(200);
+        v
+    }
+
+    /// The recent files and save options to store under [`crate::FILES_KEY`].
+    pub fn files_json(&self) -> String {
+        serde_json::to_string(&Stored { opts: self.files.opts.clone(), recent: self.files.recent.clone() }).unwrap_or_default()
+    }
+
+    /// Use stored [`Self::files_json`].
+    pub fn apply_files_json(&mut self, json: &str) {
+        if let Ok(mut s) = serde_json::from_str::<Stored>(json) {
+            s.recent.truncate(RECENT_MAX);
+            s.opts.minutes = s.opts.minutes.clamp(1, 120);
+            self.files.recent = s.recent;
+            self.files.opts = s.opts;
+        }
+    }
+
+    /// The folder for recovery files and backups (`None`: no recovery files).
+    pub fn set_data_dir(&mut self, dir: Option<PathBuf>) {
+        self.files.data_dir = dir;
+    }
+
+    /// The drawing's name: the file name or "Zeichnung1".
+    pub(crate) fn doc_name(&self) -> String {
+        match &self.files.path {
+            Some(p) => file_name(p),
+            None => self.t("file.untitled"),
+        }
+    }
+
+    /// The whole drawing as it is now (the active page from the live state).
+    pub(crate) fn drawing(&self) -> Drawing {
+        let pages = self
+            .pages
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                if i == self.current {
+                    PageFile { name: e.name.clone(), settings: self.page.clone(), frame: e.frame.clone(), view: Some(self.canvas.view), shapes: self.shapes.clone() }
+                } else {
+                    PageFile { name: e.name.clone(), settings: e.settings.clone(), frame: e.frame.clone(), view: e.view, shapes: e.shapes.clone() }
+                }
+            })
+            .collect();
+        let meta = Meta { program: format!("ShapePilot {}", self.version), current: self.current, props: self.doc.clone(), ..Meta::default() };
+        Drawing { meta, pages, frames: self.frames.clone() }
+    }
+
+    /// What decides whether the drawing changed: everything but the views.
+    fn content_key(&self) -> String {
+        let mut d = self.drawing();
+        for p in &mut d.pages {
+            p.view = None;
+        }
+        d.meta.current = 0;
+        d.meta.program.clear();
+        serde_json::to_string(&(&d.meta, &d.pages, &d.frames)).unwrap_or_default()
+    }
+
+    /// The current state counts as saved.
+    pub(crate) fn mark_saved(&mut self) {
+        self.files.saved = Some(self.content_key());
+        self.files.dirty = false;
+    }
+
+    /// Check now and then whether the drawing changed since it was saved.
+    pub(crate) fn check_dirty(&mut self, now: f64) {
+        if now - self.files.last_check < CHECK_EVERY && self.files.saved.is_some() {
+            return;
+        }
+        self.files.last_check = now;
+        let key = self.content_key();
+        match &self.files.saved {
+            None => self.files.saved = Some(key),
+            Some(s) => self.files.dirty = *s != key,
+        }
+    }
+
+    /// Put a drawing into the interface.
+    pub(crate) fn load_drawing(&mut self, d: Drawing, path: Option<PathBuf>) {
+        self.finish_text_edit();
+        let mut max_id = 0;
+        self.pages = d
+            .pages
+            .into_iter()
+            .map(|p| {
+                max_id = p.shapes.iter().map(|s| s.id).fold(max_id, u64::max);
+                PageEntry { name: p.name, settings: p.settings, frame: p.frame, view: p.view, shapes: p.shapes, history: Default::default() }
+            })
+            .collect();
+        if self.pages.is_empty() {
+            self.pages.push(PageEntry { name: format!("{}-1", self.t("page.prefix")), settings: self.default_page.clone(), ..PageEntry::default() });
+        }
+        self.current = d.meta.current.min(self.pages.len() - 1);
+        self.page = self.pages[self.current].settings.clone();
+        self.load_page_shapes();
+        match self.pages[self.current].view {
+            Some(v) => self.canvas.view = v,
+            None => self.canvas.fit = Some(crate::canvas::Fit::WholePage),
+        }
+        self.frames = d.frames;
+        self.doc = d.meta.props;
+        self.next_id = max_id + 1;
+        self.sel.clear();
+        self.obj_drag = None;
+        self.text_edit = None;
+        self.canvas.selected = None;
+        self.canvas.drag = crate::canvas::Drag::None;
+        self.end_cline_tool();
+        self.files.path = path;
+        self.mark_saved();
+    }
+
+    /// A new, empty drawing.
+    pub(crate) fn new_drawing(&mut self) {
+        let page = PageFile { name: format!("{}-1", self.t("page.prefix")), settings: self.default_page.clone(), ..PageFile::default() };
+        let props = crate::frames::DocProps { english: self.default_english, date_fmt: self.default_date, ..Default::default() };
+        let d = Drawing { meta: Meta { props, ..Meta::default() }, pages: vec![page], frames: Vec::new() };
+        self.load_drawing(d, None);
+        self.remove_recovery();
+    }
+
+    /// Do `after`, asking first about unsaved changes.
+    pub(crate) fn guard(&mut self, after: After) {
+        if self.files.dirty {
+            self.files.ask = Some(after);
+        } else {
+            self.perform(after);
+        }
+    }
+
+    fn perform(&mut self, after: After) {
+        match after {
+            After::New | After::Close => self.new_drawing(),
+            After::NewFrom(p) => self.open_path(&p, true),
+            After::Open(Some(p)) => self.open_path(&p, false),
+            After::Open(None) => {
+                let ask = FileAsk {
+                    save: false,
+                    title: self.t("file.open"),
+                    dir: self.files.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)),
+                    name: String::new(),
+                    filters: vec![(self.t("file.filter_any"), vec![doc::EXT.into(), doc::TEMPLATE_EXT.into()])],
+                };
+                if let Some(p) = self.ask_file(&ask) {
+                    self.open_path(&p, false);
+                }
+            }
+            After::Quit => {
+                self.remove_recovery();
+                self.files.allow_close = true;
+                self.requests.quit = true;
+            }
+        }
+    }
+
+    fn ask_file(&self, ask: &FileAsk) -> Option<PathBuf> {
+        match &self.file_dialog {
+            Some(f) => f(ask),
+            None => None,
+        }
+    }
+
+    /// Open a file; a template (or `as_template`) becomes a new drawing without a name.
+    pub(crate) fn open_path(&mut self, p: &Path, as_template: bool) {
+        match doc::load_file(p) {
+            Ok((d, warnings)) => {
+                let template = as_template || doc::is_template(p) || d.meta.template;
+                self.load_drawing(d, if template { None } else { Some(p.to_path_buf()) });
+                self.remove_recovery();
+                if !template {
+                    self.add_recent(p);
+                }
+                let mut msg = self.t(if template { "file.opened_template" } else { "file.opened" }).replace("{}", &file_name(p));
+                if warnings.iter().any(|w| w.starts_with("newer:")) {
+                    msg = self.t("file.newer");
+                } else if !warnings.is_empty() {
+                    msg = format!("{msg} ({})", self.t("file.partly"));
+                }
+                self.set_status(msg);
+            }
+            Err(e) => {
+                self.files.error = Some(format!("{}\n{}\n{e}", self.t("file.open_failed"), p.display()));
+            }
+        }
+    }
+
+    /// Put `p` first in the recent files (pinned ones stay).
+    pub(crate) fn add_recent(&mut self, p: &Path) {
+        let pinned = self.files.recent.iter().any(|r| r.path == p && r.pinned);
+        self.files.recent.retain(|r| r.path != p);
+        self.files.recent.insert(0, RecentFile { path: p.to_path_buf(), pinned });
+        // Drop the oldest unpinned ones beyond the limit.
+        while self.files.recent.len() > RECENT_MAX {
+            match self.files.recent.iter().rposition(|r| !r.pinned) {
+                Some(i) => {
+                    self.files.recent.remove(i);
+                }
+                None => break,
+            }
+        }
+    }
+
+    /// Save to `path`; a template does not change the drawing's name. True on success.
+    pub(crate) fn save_to(&mut self, path: &Path, template: bool) -> bool {
+        self.sync_page();
+        let mut d = self.drawing();
+        d.meta.template = template;
+        let backup = match (&self.files.opts, &self.files.data_dir) {
+            (o, _) if !o.backup => doc::Backup::None,
+            (o, _) if o.beside => doc::Backup::Beside,
+            (_, Some(dir)) => doc::Backup::Dir(dir.join("backups")),
+            (_, None) => doc::Backup::Beside,
+        };
+        if template && let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let result = doc::write(&d).and_then(|bytes| doc::save_file(path, &bytes, if template { &doc::Backup::None } else { &backup }));
+        match result {
+            Ok(warning) => {
+                if template {
+                    self.set_status(self.t("file.saved_template").replace("{}", &file_name(path)));
+                } else {
+                    self.files.path = Some(path.to_path_buf());
+                    self.mark_saved();
+                    self.add_recent(path);
+                    self.remove_recovery();
+                    let mut msg = self.t("file.saved").replace("{}", &file_name(path));
+                    if let Some(w) = warning {
+                        msg = format!("{msg} – {}: {w}", self.t("file.backup_failed"));
+                    }
+                    self.set_status(msg);
+                }
+                true
+            }
+            Err(e) => {
+                self.files.error = Some(format!("{}\n{}\n{e}", self.t("file.save_failed"), path.display()));
+                false
+            }
+        }
+    }
+
+    /// Save; without a name like Save As. True if saved.
+    pub(crate) fn save(&mut self) -> bool {
+        match self.files.path.clone() {
+            Some(p) => self.save_to(&p, false),
+            None => self.save_as(),
+        }
+    }
+
+    /// Save under a new name. True if saved.
+    pub(crate) fn save_as(&mut self) -> bool {
+        let dir = self.files.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
+        let name = match &self.files.path {
+            Some(p) => file_name(p),
+            None => format!("{}.{}", self.t("file.untitled"), doc::EXT),
+        };
+        let ask = FileAsk { save: true, title: self.t("file.save_as"), dir, name, filters: vec![(self.t("file.filter_drawing"), vec![doc::EXT.into()])] };
+        match self.ask_file(&ask) {
+            Some(p) => self.save_to(&with_ext(p, doc::EXT), false),
+            None => false,
+        }
+    }
+
+    /// Save as template (into the template folder by default).
+    pub(crate) fn save_template(&mut self) {
+        let stem = self.files.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| self.t("file.untitled"));
+        let dir = self.template_dir();
+        if let Some(d) = &dir {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let ask = FileAsk {
+            save: true,
+            title: self.t("file.save_template"),
+            dir,
+            name: format!("{stem}.{}", doc::TEMPLATE_EXT),
+            filters: vec![(self.t("file.filter_template"), vec![doc::TEMPLATE_EXT.into()])],
+        };
+        if let Some(p) = self.ask_file(&ask) {
+            self.save_to(&with_ext(p, doc::TEMPLATE_EXT), true);
+        }
+    }
+
+    fn recovery_base(&self) -> Option<PathBuf> {
+        self.files.data_dir.as_ref().map(|d| d.join("recovery").join(format!("recovery-{}", std::process::id())))
+    }
+
+    /// Open a drawing or template given at start.
+    pub fn open_file(&mut self, p: &Path) {
+        self.open_path(p, false);
+    }
+
+    /// Delete this window's recovery file.
+    pub(crate) fn remove_recovery(&mut self) {
+        if let Some(b) = self.recovery_base() {
+            for s in [".spdx", ".json", ".alive"] {
+                let _ = std::fs::remove_file(doc::with_suffix(&b, s));
+            }
+        }
+        // The next recovery file comes a full interval after this.
+        self.files.last_auto = 0.0;
+    }
+
+    /// Write a recovery file now and then while there are unsaved changes.
+    pub(crate) fn auto_save(&mut self, now: f64) {
+        let Some(base) = self.recovery_base() else { return };
+        if !self.files.opts.auto {
+            return;
+        }
+        if self.files.last_auto == 0.0 {
+            self.files.last_auto = now;
+        }
+        if self.files.dirty && now - self.files.last_auto >= f64::from(self.files.opts.minutes.clamp(1, 120)) * 60.0 {
+            self.files.last_auto = now;
+            if let Some(dir) = base.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let d = self.drawing();
+            if let Ok(bytes) = doc::write(&d) {
+                let _ = doc::save_file(&doc::with_suffix(&base, ".spdx"), &bytes, &doc::Backup::None);
+                let info = serde_json::json!({ "original": self.files.path });
+                let _ = std::fs::write(doc::with_suffix(&base, ".json"), info.to_string());
+            }
+        }
+        // A sign of life, so another window does not offer this file as left over.
+        if now - self.files.last_alive >= ALIVE_EVERY && doc::with_suffix(&base, ".spdx").exists() {
+            self.files.last_alive = now;
+            let _ = std::fs::write(doc::with_suffix(&base, ".alive"), "1");
+        }
+    }
+
+    /// Recovery files left by windows that ended without saving (call once at start).
+    pub fn find_recovery(&mut self) {
+        let Some(dir) = self.files.data_dir.as_ref().map(|d| d.join("recovery")) else { return };
+        let Ok(rd) = std::fs::read_dir(&dir) else { return };
+        let own = format!("recovery-{}.spdx", std::process::id());
+        let fresh = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e.as_secs_f64() < 3.0 * ALIVE_EVERY);
+        let mut found = Vec::new();
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = file_name(&p);
+            if !name.starts_with("recovery-") || !name.ends_with(".spdx") || name == own {
+                continue;
+            }
+            let base = p.with_extension("");
+            if fresh(&doc::with_suffix(&base, ".alive")) {
+                continue;
+            }
+            let original = std::fs::read_to_string(doc::with_suffix(&base, ".json"))
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .and_then(|v| v.get("original").and_then(|o| o.as_str()).map(PathBuf::from));
+            found.push(Recovery { file: p, original });
+        }
+        found.truncate(10);
+        self.files.recovery = found;
+    }
+
+    fn drop_recovery_file(r: &Recovery) {
+        let base = r.file.with_extension("");
+        for s in [".spdx", ".json", ".alive"] {
+            let _ = std::fs::remove_file(doc::with_suffix(&base, s));
+        }
+    }
+
+    /// Run the file part of a frame: dirty check, automatic saving, window title, close request.
+    pub(crate) fn files_frame(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        self.check_dirty(now);
+        self.auto_save(now);
+        let title = format!("{}{} – ShapePilot", self.doc_name(), if self.files.dirty { "*" } else { "" });
+        if title != self.files.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.files.title = title;
+        }
+        if ctx.input(|i| i.viewport().close_requested()) {
+            if self.files.dirty && !self.files.allow_close {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                if self.files.ask.is_none() {
+                    self.files.ask = Some(After::Quit);
+                }
+            } else {
+                self.remove_recovery();
+            }
+        }
+    }
+
+    /// The windows of this part: unsaved changes, recovery, errors, New/Recent in the classic menu.
+    pub(crate) fn file_windows(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        if let Some(after) = self.files.ask.clone() {
+            let mut choice = None;
+            egui::Window::new(tr(lang, "file.ask_title")).id(egui::Id::new("sp_ask_save")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+                ui.label(tr(lang, "file.ask").replace("{}", &self.doc_name()));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(tr(lang, "file.ask_save")).clicked() {
+                        choice = Some(0);
+                    }
+                    if ui.button(tr(lang, "file.ask_discard")).clicked() {
+                        choice = Some(1);
+                    }
+                    if ui.button(tr(lang, "dlg.cancel")).clicked() {
+                        choice = Some(2);
+                    }
+                });
+            });
+            match choice {
+                Some(0) => {
+                    self.files.ask = None;
+                    if self.save() {
+                        self.perform(after);
+                    }
+                }
+                Some(1) => {
+                    self.files.ask = None;
+                    self.perform(after);
+                }
+                Some(_) => self.files.ask = None,
+                None => {}
+            }
+        }
+        if let Some(r) = self.files.recovery.first().cloned() {
+            let mut choice = None;
+            egui::Window::new(tr(lang, "file.recover_title")).id(egui::Id::new("sp_recover")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+                ui.label(tr(lang, "file.recover"));
+                ui.add_space(4.0);
+                let name = r.original.as_deref().map(file_name).unwrap_or_else(|| tr(lang, "file.untitled").to_string());
+                ui.strong(name);
+                if let Some(t) = std::fs::metadata(&r.file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()) {
+                    ui.label(RichText::new(tr(lang, "file.recover_age").replace("{}", &(t.as_secs() / 60).to_string())).small().weak());
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(tr(lang, "file.recover_yes")).clicked() {
+                        choice = Some(true);
+                    }
+                    if ui.button(tr(lang, "file.recover_no")).clicked() {
+                        choice = Some(false);
+                    }
+                });
+            });
+            match choice {
+                Some(true) => {
+                    self.files.recovery.remove(0);
+                    match doc::load_file(&r.file) {
+                        Ok((d, _)) => {
+                            self.load_drawing(d, r.original.clone());
+                            // Restored work is not saved yet.
+                            self.files.saved = Some(String::new());
+                            self.files.dirty = true;
+                            self.set_status(tr(lang, "file.recovered"));
+                        }
+                        Err(e) => self.files.error = Some(format!("{}\n{e}", tr(lang, "file.open_failed"))),
+                    }
+                    Self::drop_recovery_file(&r);
+                }
+                Some(false) => {
+                    self.files.recovery.remove(0);
+                    Self::drop_recovery_file(&r);
+                }
+                None => {}
+            }
+        }
+        if let Some(e) = self.files.error.clone() {
+            let mut ok = false;
+            egui::Window::new(tr(lang, "file.error_title")).id(egui::Id::new("sp_file_error")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+                ui.label(e);
+                ui.add_space(8.0);
+                ok = ui.button(tr(lang, "dlg.ok")).clicked();
+            });
+            if ok {
+                self.files.error = None;
+            }
+        }
+        if let Some(page) = self.files.window {
+            let mut open = true;
+            let title = tr(lang, if page == FilePage::New { "file.new" } else { "file.recent" });
+            let mut act = None;
+            egui::Window::new(title).id(egui::Id::new("sp_files_window")).collapsible(false).open(&mut open).default_width(460.0).show(ctx, |ui| {
+                act = self.file_page_ui(ui, page);
+            });
+            if act.is_some() || !open {
+                self.files.window = None;
+            }
+            if let Some(a) = act {
+                self.file_act(a);
+            }
+        }
+    }
+
+    /// The New or Open page (backstage, or a window in the classic menu).
+    pub(crate) fn file_page_ui(&mut self, ui: &mut Ui, page: FilePage) -> Option<FileAct> {
+        let lang = self.lang;
+        let mut act = None;
+        match page {
+            FilePage::New => {
+                ui.heading(tr(lang, "file.new"));
+                ui.add_space(8.0);
+                if ui.button(RichText::new(tr(lang, "file.blank")).size(15.0)).clicked() {
+                    act = Some(FileAct::Run(After::New));
+                }
+                ui.add_space(12.0);
+                ui.strong(tr(lang, "file.templates"));
+                let dir = self.template_dir();
+                ui.label(RichText::new(dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default()).small().weak());
+                ui.add_space(4.0);
+                let list = self.templates();
+                if list.is_empty() {
+                    ui.label(RichText::new(tr(lang, "file.no_templates")).weak());
+                }
+                for t in list {
+                    let name = t.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                    if ui.link(name).on_hover_text(t.display().to_string()).clicked() {
+                        act = Some(FileAct::Run(After::NewFrom(t)));
+                    }
+                }
+            }
+            FilePage::Open => {
+                ui.horizontal(|ui| {
+                    ui.heading(tr(lang, "file.recent"));
+                    ui.add_space(16.0);
+                    if ui.button(tr(lang, "file.browse")).clicked() {
+                        act = Some(FileAct::Run(After::Open(None)));
+                    }
+                });
+                ui.add_space(8.0);
+                if self.files.recent.is_empty() {
+                    ui.label(RichText::new(tr(lang, "backstage.recent_empty")).weak());
+                }
+                let mut order: Vec<(usize, RecentFile)> = self.files.recent.iter().cloned().enumerate().collect();
+                order.sort_by_key(|(i, r)| (!r.pinned, *i));
+                egui::Grid::new("sp_recent").num_columns(3).spacing([10.0, 4.0]).show(ui, |ui| {
+                    for (_, r) in order {
+                        let exists = r.path.is_file();
+                        let pin = crate::widgets::icon_button(ui, if r.pinned { "pin" } else { "pin-off" }, true).on_hover_text(tr(lang, if r.pinned { "file.unpin" } else { "file.pin" }));
+                        if pin.clicked() {
+                            act = Some(FileAct::Pin(r.path.clone()));
+                        }
+                        ui.vertical(|ui| {
+                            let name = RichText::new(file_name(&r.path));
+                            let name = if exists { name } else { name.strikethrough().color(Color32::from_gray(140)) };
+                            if ui.link(name).clicked() && exists {
+                                act = Some(FileAct::Run(After::Open(Some(r.path.clone()))));
+                            }
+                            let parent = r.path.parent().map(|p| p.display().to_string()).unwrap_or_default();
+                            ui.label(RichText::new(if exists { parent } else { format!("{parent} – {}", tr(lang, "file.missing")) }).small().weak());
+                        });
+                        if crate::widgets::icon_button(ui, "x", true).on_hover_text(tr(lang, "file.remove_recent")).clicked() {
+                            act = Some(FileAct::Forget(r.path.clone()));
+                        }
+                        ui.end_row();
+                    }
+                });
+            }
+        }
+        act
+    }
+
+    /// Do what the New / Open page asked for.
+    pub(crate) fn file_act(&mut self, a: FileAct) {
+        match a {
+            FileAct::Run(after) => {
+                self.backstage = false;
+                self.guard(after);
+            }
+            FileAct::Pin(p) => {
+                if let Some(r) = self.files.recent.iter_mut().find(|r| r.path == p) {
+                    r.pinned = !r.pinned;
+                }
+            }
+            FileAct::Forget(p) => self.files.recent.retain(|r| r.path != p),
+        }
+    }
+}
+
+/// An action from the New / Open page.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FileAct {
+    Run(After),
+    Pin(PathBuf),
+    Forget(PathBuf),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shapes::{Kind, Shape};
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("sp-files-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::create_dir_all(&d);
+        d
+    }
+
+    fn app_with_drawing() -> ShapeApp {
+        let mut a = ShapeApp::new("t", crate::Lang::De);
+        a.check_dirty(0.0);
+        a.add_shape(Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (10.0, 10.0)), false);
+        a.run("insert.page");
+        a.add_shape(Shape::from_drag(0, Kind::Ellipse, (5.0, 5.0), (20.0, 10.0)), false);
+        a.doc.title = "Plan".into();
+        a
+    }
+
+    #[test]
+    fn changes_make_it_dirty_and_saving_clean() {
+        let d = tmp("dirty");
+        let mut a = app_with_drawing();
+        a.check_dirty(10.0);
+        assert!(a.files.dirty);
+        let f = d.join("plan.spdx");
+        assert!(a.save_to(&f, false));
+        assert!(!a.files.dirty && a.files.path.as_deref() == Some(f.as_path()));
+        assert_eq!(a.files.recent.first().map(|r| r.path.clone()), Some(f.clone()));
+        // A changed view alone is no change.
+        a.canvas.view.zoom *= 2.0;
+        a.check_dirty(20.0);
+        assert!(!a.files.dirty);
+        a.shapes.clear();
+        a.check_dirty(30.0);
+        assert!(a.files.dirty);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn save_and_open_give_the_same_drawing() {
+        let d = tmp("round");
+        let mut a = app_with_drawing();
+        let f = d.join("plan.spdx");
+        assert!(a.save_to(&f, false));
+        let before = a.drawing();
+        let mut b = ShapeApp::new("t", crate::Lang::De);
+        b.open_path(&f, false);
+        assert_eq!(b.files.error, None);
+        let after = b.drawing();
+        assert_eq!(after.pages.len(), 2);
+        assert_eq!(after.pages.iter().map(|p| &p.shapes).collect::<Vec<_>>(), before.pages.iter().map(|p| &p.shapes).collect::<Vec<_>>());
+        assert_eq!(after.meta.props.title, "Plan");
+        assert_eq!(b.current, a.current);
+        assert!(b.next_id > b.drawing().pages.iter().flat_map(|p| p.shapes.iter()).map(|s| s.id).max().unwrap_or(0));
+        assert!(!b.files.dirty);
+        // As template: a copy without a name.
+        let t = d.join("plan.sptx");
+        assert!(a.save_to(&t, true));
+        assert_eq!(a.files.path.as_deref(), Some(f.as_path()), "the drawing keeps its name");
+        let mut c = ShapeApp::new("t", crate::Lang::De);
+        c.open_path(&t, false);
+        assert_eq!(c.files.path, None);
+        assert_eq!(c.drawing().pages.len(), 2);
+        // Broken file: an error, nothing changes.
+        let bad = d.join("bad.spdx");
+        let _ = std::fs::write(&bad, b"broken");
+        c.open_path(&bad, false);
+        assert!(c.files.error.is_some());
+        assert_eq!(c.drawing().pages.len(), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn unsaved_changes_ask_first() {
+        let mut a = app_with_drawing();
+        a.check_dirty(10.0);
+        a.guard(After::New);
+        assert_eq!(a.files.ask, Some(After::New));
+        assert_eq!(a.pages.len(), 2, "nothing happened yet");
+        a.files.ask = None;
+        a.perform(After::New);
+        assert_eq!(a.pages.len(), 1);
+        assert!(a.shapes.is_empty() && a.files.path.is_none());
+        a.check_dirty(20.0);
+        assert!(!a.files.dirty);
+        a.guard(After::Quit);
+        assert!(a.requests.quit && a.files.allow_close);
+    }
+
+    #[test]
+    fn recent_files_keep_pinned_ones() {
+        let mut a = ShapeApp::new("t", crate::Lang::De);
+        a.add_recent(Path::new("/a.spdx"));
+        a.file_act(FileAct::Pin(PathBuf::from("/a.spdx")));
+        for i in 0..15 {
+            a.add_recent(&PathBuf::from(format!("/f{i}.spdx")));
+        }
+        assert_eq!(a.files.recent.len(), RECENT_MAX);
+        assert!(a.files.recent.iter().any(|r| r.path == Path::new("/a.spdx") && r.pinned));
+        a.file_act(FileAct::Forget(PathBuf::from("/a.spdx")));
+        assert!(!a.files.recent.iter().any(|r| r.path == Path::new("/a.spdx")));
+        let json = a.files_json();
+        let mut b = ShapeApp::new("t", crate::Lang::De);
+        b.apply_files_json(&json);
+        assert_eq!(b.files.recent, a.files.recent);
+        assert_eq!(with_ext(PathBuf::from("x"), "spdx"), PathBuf::from("x.spdx"));
+        assert_eq!(with_ext(PathBuf::from("x.SPDX"), "spdx"), PathBuf::from("x.SPDX"));
+    }
+
+    #[test]
+    fn recovery_files_are_written_and_offered() {
+        let d = tmp("rec");
+        let mut a = app_with_drawing();
+        a.set_data_dir(Some(d.clone()));
+        a.files.opts.minutes = 1;
+        a.check_dirty(1.0);
+        a.auto_save(1.0);
+        a.auto_save(100.0);
+        let base = d.join("recovery").join(format!("recovery-{}", std::process::id()));
+        assert!(doc::with_suffix(&base, ".spdx").is_file());
+        // Left over by another (ended) window.
+        let other = d.join("recovery").join("recovery-1.spdx");
+        let _ = std::fs::copy(doc::with_suffix(&base, ".spdx"), &other);
+        let mut b = ShapeApp::new("t", crate::Lang::De);
+        b.set_data_dir(Some(d.clone()));
+        b.find_recovery();
+        assert_eq!(b.files.recovery.len(), 1, "{:?}", b.files.recovery);
+        assert_eq!(b.files.recovery[0].file, other);
+        a.remove_recovery();
+        assert!(!doc::with_suffix(&base, ".spdx").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
