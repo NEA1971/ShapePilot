@@ -801,6 +801,7 @@ dependencies = [
 name = "cadcraft-shapes"
 version = "0.5.6"
 dependencies = [
+ "flate2",
  "serde",
  "serde_json",
  "zip",
