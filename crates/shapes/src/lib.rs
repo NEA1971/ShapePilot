@@ -1,0 +1,7 @@
+//! The ShapePilot drawing model: page settings ([`page`]), drawing frames and drawing properties
+//! ([`frames`]) and shapes with their geometry and undo history ([`shapes`]). No user interface:
+//! the egui interface, file formats, Visio/draw.io import and the MCP server build on this.
+
+pub mod frames;
+pub mod page;
+pub mod shapes;

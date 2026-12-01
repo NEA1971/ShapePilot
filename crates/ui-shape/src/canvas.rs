@@ -10,8 +10,6 @@ use crate::{ShapeApp, tr};
 
 /// Ruler thickness in points.
 const RULER: f32 = 22.0;
-/// Snap strength in points.
-const SNAP_PX: f32 = 10.0;
 /// Margin around the page when fitting.
 const FIT_MARGIN: f32 = 28.0;
 
@@ -95,6 +93,8 @@ pub struct Canvas {
     pub hover_line: Option<page::CLine>,
     /// Last angle used with "point and angle".
     pub last_angle: f32,
+    /// Kind of shape point the pointer snapped to, shown next to it.
+    pub snap_kind: Option<crate::shapes::PointKind>,
 }
 
 impl Default for Canvas {
@@ -115,6 +115,7 @@ impl Default for Canvas {
             selected: None,
             hover_line: None,
             last_angle: 0.0,
+            snap_kind: None,
         }
     }
 }
@@ -163,6 +164,7 @@ impl ShapeApp {
                 self.paint_grid(&painter, canvas, center);
             }
             self.paint_frame(&painter, center);
+            self.paint_shapes(&painter, center);
             let (pw, ph) = size;
             let a = self.canvas.view.to_screen(center, (0.0, ph));
             let b = self.canvas.view.to_screen(center, (pw, 0.0));
@@ -171,10 +173,14 @@ impl ShapeApp {
                 self.paint_guides(&painter, canvas, center);
             }
             self.paint_clines(&painter, canvas, center);
+            self.paint_selection(&painter, center);
             self.paint_cursor(&painter, center);
 
             if rulers {
                 self.rulers(ui, full, canvas, center);
+            }
+            {
+                self.text_editor(ui, center);
             }
         });
     }
@@ -211,15 +217,24 @@ impl ShapeApp {
         // Pointer position, snapped.
         self.canvas.cursor = None;
         self.canvas.snapped = (false, false);
-        if let Some(p) = resp.hover_pos().or_else(|| if self.canvas.drag != Drag::None { pointer } else { None }) {
+        self.canvas.snap_kind = None;
+        let busy = self.canvas.drag != Drag::None || self.obj_drag.is_some();
+        if let Some(p) = resp.hover_pos().or_else(|| if busy { pointer } else { None }) {
             let raw = self.canvas.view.to_page(center, (p.x, p.y));
-            let (snapped, flags) = self.snap(raw);
+            let exclude = self.snap_exclude();
+            let (snapped, flags, kind) = self.snap_full(raw, &exclude);
             self.canvas.cursor = Some(snapped);
             self.canvas.snapped = flags;
+            self.canvas.snap_kind = kind;
         }
 
+        // Shapes first (handles, shapes, drawing tools); guide lines lying over a shape still win.
+        let over_line = self.canvas.drag != Drag::None
+            || pointer.is_some_and(|p| self.cross_at(center, p).is_some() || self.guide_at(center, p).is_some() || self.cline_at(center, p).is_some());
+        let objects_busy = self.object_input(ui, resp, center, pointer, over_line);
+
         // Guide crosses, guides and construction lines: hover, select, drag with the left button.
-        let tool = self.canvas.tool.is_some();
+        let tool = self.canvas.tool.is_some() || objects_busy;
         let hovered_cross = if tool { None } else { pointer.and_then(|p| self.cross_at(center, p)) };
         let hovered_guide = if tool || hovered_cross.is_some() { None } else { pointer.and_then(|p| self.guide_at(center, p)) };
         let hovered_cline =
@@ -233,7 +248,9 @@ impl ShapeApp {
                 None => {}
             }
         }
-        if tool {
+        if objects_busy {
+            self.canvas.hover_line = None;
+        } else if tool {
             let wants_line = self.canvas.tool.as_ref().is_some_and(ClDraft::wants_line);
             self.canvas.hover_line = if wants_line { pointer.and_then(|p| self.line_ref_at(center, p)) } else { None };
             if wants_line {
@@ -418,13 +435,23 @@ impl ShapeApp {
     /// Snap a page point per axis to what is switched on, within the snap strength: guides
     /// first, then the grid, then the ruler subdivisions.
     pub(crate) fn snap(&self, raw: (f32, f32)) -> ((f32, f32), (bool, bool)) {
+        let (p, f, _) = self.snap_full(raw, &[]);
+        (p, f)
+    }
+
+    /// Snap with everything that is switched on: shape points first (not the shapes in
+    /// `exclude`), then intersections and construction lines, then guides, grid and ruler.
+    pub(crate) fn snap_full(&self, raw: (f32, f32), exclude: &[u64]) -> ((f32, f32), (bool, bool), Option<crate::shapes::PointKind>) {
         if !self.toggles.contains("snap.enabled") {
-            return (raw, (false, false));
+            return (raw, (false, false), None);
         }
         let zoom = self.canvas.view.zoom.max(page::ZOOM_MIN);
-        let reach = SNAP_PX / zoom;
+        let reach = self.snap_px.clamp(2.0, 50.0) / zoom;
+        if let Some((p, k)) = self.snap_to_shapes(raw, reach, exclude) {
+            return (p, (true, true), Some(k));
+        }
         if let Some(p) = self.snap_to_lines(raw, reach) {
-            return (p, (true, true));
+            return (p, (true, true), None);
         }
         let raw_axis = |axis: usize| if axis == 0 { raw.0 } else { raw.1 };
         let mut out = [None::<f32>, None::<f32>];
@@ -461,7 +488,7 @@ impl ShapeApp {
                 }
             }
         }
-        ((out[0].unwrap_or(raw.0), out[1].unwrap_or(raw.1)), (out[0].is_some(), out[1].is_some()))
+        ((out[0].unwrap_or(raw.0), out[1].unwrap_or(raw.1)), (out[0].is_some(), out[1].is_some()), None)
     }
 
     /// Distance between labelled ruler ticks, in page mm.

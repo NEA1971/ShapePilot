@@ -20,11 +20,15 @@ pub struct PageEntry {
     /// Where the view was when the page was left.
     #[serde(skip)]
     pub view: Option<View>,
+    /// Shapes while the page is not the active one (the active page's are in `ShapeApp::shapes`).
+    pub shapes: Vec<crate::shapes::Shape>,
+    #[serde(skip)]
+    pub history: crate::shapes::History,
 }
 
 impl Default for PageEntry {
     fn default() -> Self {
-        PageEntry { name: "Seite-1".into(), settings: PageSettings::default(), frame: None, view: None }
+        PageEntry { name: "Seite-1".into(), settings: PageSettings::default(), frame: None, view: None, shapes: Vec::new(), history: Default::default() }
     }
 }
 
@@ -45,9 +49,12 @@ impl ShapeApp {
     /// Write the active page back into its entry.
     pub(crate) fn sync_page(&mut self) {
         let view = self.canvas.view;
+        self.finish_text_edit();
         if let Some(e) = self.pages.get_mut(self.current) {
             e.settings = self.page.clone();
             e.view = Some(view);
+            e.shapes = self.shapes.clone();
+            e.history = self.history.clone();
         }
     }
 
@@ -59,6 +66,7 @@ impl ShapeApp {
         self.sync_page();
         self.current = i;
         self.page = self.pages[i].settings.clone();
+        self.load_page_shapes();
         match self.pages[i].view {
             Some(v) => self.canvas.view = v,
             None => self.canvas.fit = Some(crate::canvas::Fit::WholePage),
@@ -66,6 +74,17 @@ impl ShapeApp {
         self.canvas.selected = None;
         self.canvas.drag = crate::canvas::Drag::None;
         self.end_cline_tool();
+    }
+
+    /// Take the shapes and history of the active page out of its entry.
+    fn load_page_shapes(&mut self) {
+        if let Some(e) = self.pages.get(self.current) {
+            self.shapes = e.shapes.clone();
+            self.history = e.history.clone();
+        }
+        self.sel.clear();
+        self.obj_drag = None;
+        self.text_edit = None;
     }
 
     /// A page name not used yet: Seite-n.
@@ -85,12 +104,13 @@ impl ShapeApp {
         settings.crosses.clear();
         settings.clines.clear();
         let frame = self.pages.get(self.current).and_then(|p| p.frame.clone());
-        let entry = PageEntry { name: self.new_page_name(), settings, frame, view: None };
+        let entry = PageEntry { name: self.new_page_name(), settings, frame, ..PageEntry::default() };
         let at = (self.current + 1).min(self.pages.len());
         self.pages.insert(at, entry);
         // Make it active without writing the old page over it.
         self.current = at;
         self.page = self.pages[at].settings.clone();
+        self.load_page_shapes();
         self.canvas.fit = Some(crate::canvas::Fit::WholePage);
         self.canvas.selected = None;
     }
@@ -105,6 +125,7 @@ impl ShapeApp {
         let next = if self.current > i || self.current >= self.pages.len() { self.current.saturating_sub(1) } else { self.current };
         self.current = next.min(self.pages.len() - 1);
         self.page = self.pages[self.current].settings.clone();
+        self.load_page_shapes();
         match self.pages[self.current].view {
             Some(v) => self.canvas.view = v,
             None => self.canvas.fit = Some(crate::canvas::Fit::WholePage),
@@ -490,6 +511,18 @@ mod tests {
         a.delete_page(0);
         assert_eq!(a.pages.len(), 1, "the last page stays");
         assert_eq!(a.page_info().sheet, "1/1");
+    }
+
+    #[test]
+    fn shapes_belong_to_their_page() {
+        let mut a = ShapeApp::new("x", Lang::De);
+        a.add_shape(crate::shapes::Shape::from_drag(0, crate::shapes::Kind::Rect, (0.0, 0.0), (10.0, 10.0)), false);
+        a.add_page();
+        assert!(a.shapes.is_empty());
+        a.switch_page(0);
+        assert_eq!(a.shapes.len(), 1);
+        a.undo();
+        assert!(a.shapes.is_empty(), "the history went along with the page");
     }
 
     #[test]

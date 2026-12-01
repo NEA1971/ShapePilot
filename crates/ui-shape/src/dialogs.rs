@@ -11,7 +11,9 @@ use crate::{Lang, ShapeApp, tr};
 pub enum Dialog {
     RulerGrid(PageSettings),
     /// Mouse wheel, drawing language (English?) and date format for new drawings.
-    Options(Wheel, bool, crate::frames::DateFmt),
+    Options(Wheel, bool, crate::frames::DateFmt, bool),
+    /// Snap & Glue: switches the toggles directly.
+    SnapGlue,
     /// A construction line (index, edited copy).
     CLine(usize, CLine),
     /// A guide cross (index, edited copy).
@@ -329,10 +331,75 @@ fn cline_ui(ui: &mut Ui, lang: Lang, page: &PageSettings, l: &mut CLine) -> bool
 }
 
 impl ShapeApp {
+    /// Snap & Glue: the switches for snapping, gluing and extension lines, and the strength.
+    fn snap_glue_ui(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        let mut flip: Option<&'static str> = None;
+        let col = |ui: &mut Ui, ids: &[&'static str], flip: &mut Option<&'static str>, toggles: &std::collections::BTreeSet<String>| {
+            for id in ids {
+                let mut on = toggles.contains(*id);
+                if ui.checkbox(&mut on, tr(lang, id)).changed() {
+                    *flip = Some(*id);
+                }
+            }
+        };
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.strong(tr(lang, "sg.snap"));
+                col(ui, &["snap.enabled"], &mut flip, &self.toggles);
+                ui.separator();
+                col(
+                    ui,
+                    &[
+                        "snap.to_vertices",
+                        "snap.to_geometry",
+                        "snap.to_intersections",
+                        "snap.to_guides",
+                        "snap.to_clines",
+                        "snap.to_grid",
+                        "snap.to_ruler",
+                        "snap.to_alignment_box",
+                        "snap.to_handles",
+                        "snap.to_connection_points",
+                        "snap.to_extensions",
+                    ],
+                    &mut flip,
+                    &self.toggles,
+                );
+            });
+            ui.separator();
+            ui.vertical(|ui| {
+                ui.strong(tr(lang, "sg.glue"));
+                col(ui, &["glue.enabled"], &mut flip, &self.toggles);
+                ui.separator();
+                col(ui, &["glue.to_geometry", "glue.to_guides", "glue.to_handles", "glue.to_vertices", "glue.to_connection_points"], &mut flip, &self.toggles);
+            });
+            ui.separator();
+            ui.vertical(|ui| {
+                ui.strong(tr(lang, "sg.ext"));
+                col(
+                    ui,
+                    &["ext.endpoint", "ext.midpoint", "ext.linear", "ext.tangent", "ext.alignment_box", "ext.center_axes", "ext.horz_endpoint", "ext.vert_endpoint", "ext.ellipse_center", "ext.isometric"],
+                    &mut flip,
+                    &self.toggles,
+                );
+            });
+        });
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(tr(lang, "sg.strength"));
+            ui.add(egui::Slider::new(&mut self.snap_px, 2.0..=50.0).suffix(" px"));
+        });
+        ui.label(RichText::new(tr(lang, "sg.hint")).small().weak());
+        if let Some(id) = flip {
+            self.run(id);
+        }
+    }
+
     /// Open the dialog that belongs to command `id`.
     pub(crate) fn open_dialog(&mut self, id: &str) {
         self.dialog = Some(match id {
-            "tools.options" => Dialog::Options(self.wheel, self.default_english, self.default_date),
+            "tools.options" => Dialog::Options(self.wheel, self.default_english, self.default_date, self.keep_tool),
             _ => Dialog::RulerGrid(self.page.clone()),
         });
     }
@@ -368,6 +435,7 @@ impl ShapeApp {
         let (title, id) = match &dialog {
             Dialog::RulerGrid(_) => ("tools.ruler_grid", "sp_dlg_ruler"),
             Dialog::Options(..) => ("tools.options", "sp_dlg_options"),
+            Dialog::SnapGlue => ("tools.snap", "sp_dlg_snap"),
             Dialog::CLine(..) => ("cl.properties", "sp_dlg_cline"),
             Dialog::Cross(..) => ("cross.title", "sp_dlg_cross"),
         };
@@ -396,7 +464,16 @@ impl ShapeApp {
                     cross_act = cross_ui(ui, lang, &page, c);
                     b = buttons(ui, lang, false);
                 }
-                Dialog::Options(w, en, df) => {
+                Dialog::SnapGlue => {
+                    self.snap_glue_ui(ui);
+                    ui.separator();
+                    if ui.button(tr(lang, "dlg.ok")).clicked() {
+                        b.close = true;
+                    }
+                }
+                Dialog::Options(w, en, df, keep) => {
+                    ui.checkbox(keep, tr(lang, "dlg.keep_tool"));
+                    ui.add_space(6.0);
                     ui.strong(tr(lang, "dlg.wheel"));
                     ui.radio_value(w, Wheel::Cad, tr(lang, "dlg.wheel_cad"));
                     ui.radio_value(w, Wheel::Visio, tr(lang, "dlg.wheel_visio"));
@@ -429,13 +506,15 @@ impl ShapeApp {
         if b.reset {
             match &mut dialog {
                 Dialog::RulerGrid(p) => *p = self.default_page.clone(),
-                Dialog::Options(..) | Dialog::CLine(..) | Dialog::Cross(..) => {}
+                Dialog::Options(..) | Dialog::CLine(..) | Dialog::Cross(..) | Dialog::SnapGlue => {}
             }
         }
         if b.apply || b.default {
             match &dialog {
                 Dialog::RulerGrid(p) => self.apply_page(p.clone()),
-                Dialog::Options(w, en, df) => {
+                Dialog::SnapGlue => {}
+                Dialog::Options(w, en, df, keep) => {
+                    self.keep_tool = *keep;
                     self.wheel = *w;
                     self.default_english = *en;
                     self.default_date = *df;

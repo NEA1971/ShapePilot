@@ -1,0 +1,826 @@
+//! Shapes in the drawing: the drawing tools, selecting, moving, copying, resizing, turning,
+//! editing text, undo/redo, snapping to shapes, and painting them.
+
+use egui::{Align, Color32, CursorIcon, FontId, PointerButton, Pos2, Rect, Shape as EShape, Stroke, StrokeKind, Ui, pos2, vec2};
+
+use crate::shapes::{self, Handle, Kind, PointKind, Shape};
+use crate::widgets::accent;
+use crate::{ShapeApp, page, tr};
+
+/// Pick distance for shapes and handles, in screen points.
+const PICK_PX: f32 = 5.0;
+const HANDLE_PX: f32 = 7.0;
+/// Distance of the turning handle above the top edge, in screen points.
+const ROT_PX: f32 = 22.0;
+/// Text height inside shapes for now (mm on paper); formatting comes with 0.5.1.
+pub const TEXT_MM: f64 = 3.5;
+
+/// What the mouse is doing with shapes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ObjDrag {
+    /// Drawing a new shape from `a` to `b`.
+    Draw { kind: Kind, a: shapes::P, b: shapes::P },
+    /// Moving the selection; `orig` is the state before, `grab` where it was taken.
+    Move { grab: shapes::P, orig: Vec<Shape>, copy: bool },
+    /// Changing one shape with a handle.
+    Handle { id: u64, handle: Handle, orig: Vec<Shape> },
+    /// Selecting with a rectangle.
+    Rubber { a: shapes::P, b: shapes::P },
+}
+
+fn p64(p: (f32, f32)) -> shapes::P {
+    (f64::from(p.0), f64::from(p.1))
+}
+
+fn p32(p: shapes::P) -> (f32, f32) {
+    (p.0 as f32, p.1 as f32)
+}
+
+/// The text id for a kind of snap point.
+pub fn kind_text(k: PointKind) -> &'static str {
+    match k {
+        PointKind::End => "snapk.end",
+        PointKind::Mid => "snapk.mid",
+        PointKind::Center => "snapk.center",
+        PointKind::Intersection => "snapk.cross",
+    }
+}
+
+impl ShapeApp {
+    fn new_id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
+    /// Remember the shapes as they are before a change (for undo).
+    pub(crate) fn remember(&mut self) {
+        self.history.push(self.shapes.clone());
+    }
+
+    pub(crate) fn undo(&mut self) {
+        if let Some(s) = self.history.undo(self.shapes.clone()) {
+            self.shapes = s;
+            self.keep_selection_valid();
+        }
+    }
+
+    pub(crate) fn redo(&mut self) {
+        if let Some(s) = self.history.redo(self.shapes.clone()) {
+            self.shapes = s;
+            self.keep_selection_valid();
+        }
+    }
+
+    fn keep_selection_valid(&mut self) {
+        let ids: Vec<u64> = self.shapes.iter().map(|s| s.id).collect();
+        self.sel.retain(|id| ids.contains(id));
+    }
+
+    /// Choose a drawing tool (`None` = pointer).
+    pub(crate) fn set_draw_tool(&mut self, kind: Option<Kind>) {
+        self.end_cline_tool();
+        self.draw_tool = kind;
+        self.obj_drag = None;
+    }
+
+    pub(crate) fn delete_selected_shapes(&mut self) {
+        if self.sel.is_empty() {
+            return;
+        }
+        self.remember();
+        let sel = std::mem::take(&mut self.sel);
+        self.shapes.retain(|s| !sel.contains(&s.id));
+    }
+
+    pub(crate) fn select_all_shapes(&mut self) {
+        self.sel = self.shapes.iter().map(|s| s.id).collect();
+    }
+
+    /// Move the selection by `d` page mm (arrow keys).
+    pub(crate) fn nudge(&mut self, d: shapes::P) {
+        if self.sel.is_empty() {
+            return;
+        }
+        self.remember();
+        for s in &mut self.shapes {
+            if self.sel.contains(&s.id) {
+                s.shift(d);
+            }
+        }
+    }
+
+    /// The single selected shape.
+    pub(crate) fn selected_shape(&self) -> Option<&Shape> {
+        match self.sel.as_slice() {
+            [id] => self.shapes.iter().find(|s| s.id == *id),
+            _ => None,
+        }
+    }
+
+    /// Shapes left out of snapping while they are moved or changed.
+    pub(crate) fn snap_exclude(&self) -> Vec<u64> {
+        match &self.obj_drag {
+            Some(ObjDrag::Move { .. }) => self.sel.clone(),
+            Some(ObjDrag::Handle { id, .. }) => vec![*id],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The best shape snap point near `raw` within `reach` mm: corners/ends (snap.to_vertices),
+    /// middles and centres (snap.to_geometry), crossings (snap.to_intersections).
+    pub(crate) fn snap_to_shapes(&self, raw: (f32, f32), reach: f32, exclude: &[u64]) -> Option<((f32, f32), PointKind)> {
+        let ends = self.toggles.contains("snap.to_vertices");
+        let geo = self.toggles.contains("snap.to_geometry");
+        let cross = self.toggles.contains("snap.to_intersections");
+        if !(ends || geo || cross) {
+            return None;
+        }
+        let r = p64(raw);
+        let reach = f64::from(reach);
+        let near: Vec<&Shape> = self
+            .shapes
+            .iter()
+            .filter(|s| !exclude.contains(&s.id))
+            .filter(|s| {
+                let (x0, y0, x1, y1) = s.bounds();
+                r.0 >= x0 - reach && r.0 <= x1 + reach && r.1 >= y0 - reach && r.1 <= y1 + reach
+            })
+            .collect();
+        let mut best: Option<(shapes::P, PointKind, f64)> = None;
+        let mut offer = |p: shapes::P, k: PointKind| {
+            let d = (p.0 - r.0).hypot(p.1 - r.1);
+            if d <= reach && best.is_none_or(|b| d < b.2) {
+                best = Some((p, k, d));
+            }
+        };
+        for s in &near {
+            for (p, k) in s.snap_points() {
+                let on = match k {
+                    PointKind::End => ends,
+                    PointKind::Mid | PointKind::Center => geo,
+                    PointKind::Intersection => cross,
+                };
+                if on {
+                    offer(p, k);
+                }
+            }
+        }
+        if cross {
+            for (i, a) in near.iter().enumerate() {
+                for b in near.iter().skip(i + 1) {
+                    for p in shapes::crossings(a, b) {
+                        offer(p, PointKind::Intersection);
+                    }
+                }
+            }
+        }
+        best.map(|(p, k, _)| (p32(p), k))
+    }
+
+    /// The topmost shape under page point `p`.
+    fn shape_at(&self, p: shapes::P) -> Option<u64> {
+        let tol = f64::from(PICK_PX / self.canvas.view.zoom.max(page::ZOOM_MIN));
+        self.shapes.iter().rev().find(|s| s.hit(p, tol)).map(|s| s.id)
+    }
+
+    /// The handle of the single selected shape under screen position `p`.
+    fn handle_at(&self, center: (f32, f32), p: Pos2) -> Option<(u64, Handle)> {
+        let s = self.selected_shape()?;
+        let rot_mm = f64::from(ROT_PX / self.canvas.view.zoom.max(page::ZOOM_MIN));
+        s.handles(rot_mm).into_iter().find_map(|(h, q)| {
+            let sp = self.canvas.view.to_screen(center, p32(q));
+            ((sp.0 - p.x).abs() <= HANDLE_PX && (sp.1 - p.y).abs() <= HANDLE_PX).then_some((s.id, h))
+        })
+    }
+
+    /// Mouse work with shapes. Returns true when it took the pointer (so guides do not).
+    pub(crate) fn object_input(&mut self, ui: &mut Ui, resp: &egui::Response, center: (f32, f32), pointer: Option<Pos2>, over_line: bool) -> bool {
+        if self.canvas.tool.is_some() || self.text_edit.is_some() && resp.clicked() && self.finish_text_edit() {
+            return false;
+        }
+        let mods = ui.input(|i| i.modifiers);
+        let raw = pointer.map(|p| p64(self.canvas.view.to_page(center, (p.x, p.y))));
+        let cursor = self.canvas.cursor.map(p64);
+        let ctx = ui.ctx().clone();
+
+        // A shape being drawn, moved, changed or a selection rectangle.
+        if let Some(d) = self.obj_drag.clone() {
+            match d {
+                ObjDrag::Draw { kind, a, .. } => {
+                    if let Some(c) = cursor {
+                        let b = if mods.shift { constrain(kind, a, c) } else { c };
+                        self.obj_drag = Some(ObjDrag::Draw { kind, a, b });
+                    }
+                }
+                ObjDrag::Move { grab, ref orig, copy } => {
+                    if let Some(r) = raw {
+                        let delta = self.move_delta(grab, r, orig);
+                        let mut now = orig.clone();
+                        for s in &mut now {
+                            if self.sel.contains(&s.id) {
+                                s.shift(delta);
+                            }
+                        }
+                        self.shapes = now;
+                        let _ = copy;
+                    }
+                }
+                ObjDrag::Handle { id, handle, ref orig } => {
+                    if let (Some(c), Some(r), Some(o)) = (cursor, raw, orig.iter().find(|s| s.id == id)) {
+                        let mut s = o.clone();
+                        match handle {
+                            Handle::Size(x, y) => s.resize(x, y, c, mods.shift),
+                            Handle::LineEnd(e) => s.move_end(e, if mods.shift { constrain(Kind::Line, o.ends().0, c) } else { c }),
+                            Handle::Rotate => s.rotate_to(r, if mods.shift { Some(15.0) } else { None }),
+                        }
+                        if let Some(x) = self.shapes.iter_mut().find(|x| x.id == id) {
+                            *x = s;
+                        }
+                    }
+                }
+                ObjDrag::Rubber { a, .. } => {
+                    if let Some(r) = raw {
+                        self.obj_drag = Some(ObjDrag::Rubber { a, b: r });
+                    }
+                }
+            }
+            ctx.set_cursor_icon(CursorIcon::Grabbing);
+            if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
+                self.finish_obj_drag(mods.shift);
+            }
+            return true;
+        }
+
+        // Drawing tool: drag to draw, a click with the text tool makes a text box.
+        if let Some(kind) = self.draw_tool {
+            if resp.hovered() {
+                ctx.set_cursor_icon(CursorIcon::Crosshair);
+            }
+            if resp.drag_started_by(PointerButton::Primary)
+                && let Some(c) = cursor
+            {
+                self.obj_drag = Some(ObjDrag::Draw { kind, a: c, b: c });
+            } else if resp.clicked()
+                && kind == Kind::Text
+                && let Some(c) = cursor
+            {
+                self.add_shape(Shape::from_drag(0, Kind::Text, (c.0 - 20.0, c.1 - 5.0), (c.0 + 20.0, c.1 + 5.0)), true);
+            }
+            return resp.hovered();
+        }
+
+        let Some(p) = pointer else { return false };
+        let Some(r) = raw else { return false };
+        let handle = self.handle_at(center, p);
+        if handle.is_none() && over_line {
+            return false;
+        }
+        let hit = self.shape_at(r);
+        if self.canvas.drag == crate::canvas::Drag::None {
+            match handle {
+                Some((_, Handle::Rotate)) => ctx.set_cursor_icon(CursorIcon::Alias),
+                Some((_, Handle::LineEnd(_))) => ctx.set_cursor_icon(CursorIcon::Crosshair),
+                Some((_, Handle::Size(x, y))) => ctx.set_cursor_icon(match (x, y) {
+                    (0, _) => CursorIcon::ResizeVertical,
+                    (_, 0) => CursorIcon::ResizeHorizontal,
+                    (a, b) if a == b => CursorIcon::ResizeNeSw,
+                    _ => CursorIcon::ResizeNwSe,
+                }),
+                None if hit.is_some() => ctx.set_cursor_icon(CursorIcon::Move),
+                None => {}
+            }
+        }
+        if resp.drag_started_by(PointerButton::Primary) {
+            if let Some((id, h)) = handle {
+                self.obj_drag = Some(ObjDrag::Handle { id, handle: h, orig: self.shapes.clone() });
+            } else if let Some(id) = hit {
+                if !self.sel.contains(&id) {
+                    if mods.shift {
+                        self.sel.push(id);
+                    } else {
+                        self.sel = vec![id];
+                    }
+                }
+                self.canvas.selected = None;
+                self.obj_drag = Some(ObjDrag::Move { grab: r, orig: self.shapes.clone(), copy: mods.command || mods.ctrl });
+            } else {
+                self.obj_drag = Some(ObjDrag::Rubber { a: r, b: r });
+            }
+            return true;
+        }
+        if resp.double_clicked()
+            && let Some(id) = hit
+        {
+            self.start_text_edit(id);
+            return true;
+        }
+        if resp.clicked() {
+            match hit {
+                Some(id) => {
+                    if mods.shift {
+                        if let Some(i) = self.sel.iter().position(|x| *x == id) {
+                            self.sel.remove(i);
+                        } else {
+                            self.sel.push(id);
+                        }
+                    } else {
+                        self.sel = vec![id];
+                    }
+                    self.canvas.selected = None;
+                    return true;
+                }
+                None => {
+                    if !mods.shift {
+                        self.sel.clear();
+                    }
+                }
+            }
+        }
+        handle.is_some() || hit.is_some() && !over_line
+    }
+
+    /// The move of the selection for a pointer at `r` taken at `grab`, snapped so that a corner,
+    /// middle or centre of the grabbed shape lands on a snap point.
+    fn move_delta(&self, grab: shapes::P, r: shapes::P, orig: &[Shape]) -> shapes::P {
+        let d = (r.0 - grab.0, r.1 - grab.1);
+        if !self.toggles.contains("snap.enabled") {
+            return d;
+        }
+        let zoom = self.canvas.view.zoom.max(page::ZOOM_MIN);
+        let tol = f64::from(PICK_PX / zoom);
+        let Some(main) = orig.iter().rev().find(|s| self.sel.contains(&s.id) && s.hit(grab, tol)).or_else(|| orig.iter().find(|s| self.sel.contains(&s.id))) else {
+            return d;
+        };
+        let mut best: Option<(shapes::P, f64)> = None;
+        for (p, _) in main.snap_points() {
+            let moved = (p.0 + d.0, p.1 + d.1);
+            let (s, f, _) = self.snap_full(p32(moved), &self.sel);
+            if !(f.0 || f.1) {
+                continue;
+            }
+            let corr = (if f.0 { f64::from(s.0) - moved.0 } else { 0.0 }, if f.1 { f64::from(s.1) - moved.1 } else { 0.0 });
+            let len = corr.0.hypot(corr.1);
+            if best.is_none_or(|b| len < b.1) {
+                best = Some((corr, len));
+            }
+        }
+        match best {
+            Some((c, _)) => (d.0 + c.0, d.1 + c.1),
+            None => d,
+        }
+    }
+
+    /// End a mouse action on shapes.
+    fn finish_obj_drag(&mut self, shift: bool) {
+        let Some(d) = self.obj_drag.take() else { return };
+        match d {
+            ObjDrag::Draw { kind, a, b } => {
+                let small = (b.0 - a.0).abs() < 0.5 && (b.1 - a.1).abs() < 0.5;
+                if small {
+                    if kind == Kind::Text {
+                        self.add_shape(Shape::from_drag(0, Kind::Text, (a.0 - 20.0, a.1 - 5.0), (a.0 + 20.0, a.1 + 5.0)), true);
+                    }
+                    return;
+                }
+                self.add_shape(Shape::from_drag(0, kind, a, b), kind == Kind::Text);
+            }
+            ObjDrag::Move { orig, copy, .. } => {
+                if orig == self.shapes {
+                    return;
+                }
+                if copy {
+                    // The originals stay, the moved ones become new shapes.
+                    let moved: Vec<Shape> = self.shapes.iter().filter(|s| self.sel.contains(&s.id)).cloned().collect();
+                    self.shapes = orig.clone();
+                    let mut new_sel = Vec::new();
+                    for mut s in moved {
+                        s.id = self.new_id();
+                        new_sel.push(s.id);
+                        self.shapes.push(s);
+                    }
+                    self.sel = new_sel;
+                }
+                self.history.push(orig);
+            }
+            ObjDrag::Handle { orig, .. } => {
+                if orig != self.shapes {
+                    self.history.push(orig);
+                }
+            }
+            ObjDrag::Rubber { a, b } => {
+                let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
+                let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
+                let inside: Vec<u64> = self
+                    .shapes
+                    .iter()
+                    .filter(|s| {
+                        let (bx0, by0, bx1, by1) = s.bounds();
+                        bx0 >= x0 && bx1 <= x1 && by0 >= y0 && by1 <= y1
+                    })
+                    .map(|s| s.id)
+                    .collect();
+                if shift {
+                    for id in inside {
+                        if !self.sel.contains(&id) {
+                            self.sel.push(id);
+                        }
+                    }
+                } else {
+                    self.sel = inside;
+                }
+            }
+        }
+    }
+
+    /// Add a new shape (undoable), select it; back to the pointer unless the tool stays.
+    pub(crate) fn add_shape(&mut self, mut s: Shape, edit_text: bool) {
+        self.remember();
+        s.id = self.new_id();
+        s.sanitize();
+        let id = s.id;
+        self.shapes.push(s);
+        self.sel = vec![id];
+        if !self.keep_tool {
+            self.draw_tool = None;
+        }
+        if edit_text {
+            self.start_text_edit(id);
+        }
+    }
+
+    pub(crate) fn start_text_edit(&mut self, id: u64) {
+        if let Some(s) = self.shapes.iter().find(|s| s.id == id) {
+            self.text_edit = Some((id, s.text.clone(), true));
+            self.sel = vec![id];
+        }
+    }
+
+    /// Take over the edited text; true if an edit was open.
+    pub(crate) fn finish_text_edit(&mut self) -> bool {
+        let Some((id, text, _)) = self.text_edit.take() else { return false };
+        if self.shapes.iter().any(|s| s.id == id && s.text != text) {
+            self.remember();
+            if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
+                s.text = text;
+            }
+        }
+        true
+    }
+
+    /// The text box over a shape whose text is being edited.
+    pub(crate) fn text_editor(&mut self, ui: &mut Ui, center: (f32, f32)) {
+        let Some((id, mut text, first)) = self.text_edit.clone() else { return };
+        let Some(s) = self.shapes.iter().find(|s| s.id == id).cloned() else {
+            self.text_edit = None;
+            return;
+        };
+        let zoom = self.canvas.view.zoom;
+        let c = self.canvas.view.to_screen(center, p32(s.pin));
+        let w = ((s.w as f32) * zoom).max(80.0);
+        let font = FontId::proportional((TEXT_MM as f32 * zoom).clamp(9.0, 60.0));
+        let mut done = false;
+        egui::Area::new(egui::Id::new(("sp_text_edit", id))).order(egui::Order::Foreground).fixed_pos(pos2(c.0 - w / 2.0, c.1 - 14.0)).show(ui.ctx(), |ui| {
+            let r = ui.add(egui::TextEdit::multiline(&mut text).desired_width(w).desired_rows(1).font(font).horizontal_align(Align::Center));
+            if first {
+                r.request_focus();
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) || (!first && r.lost_focus()) {
+                done = true;
+            }
+        });
+        self.text_edit = Some((id, text, false));
+        if done {
+            self.finish_text_edit();
+        }
+    }
+
+    /// Paint all shapes of the page.
+    pub(crate) fn paint_shapes(&self, painter: &egui::Painter, center: (f32, f32)) {
+        let v = self.canvas.view;
+        let zoom = v.zoom;
+        let to = |p: shapes::P| {
+            let s = v.to_screen(center, p32(p));
+            pos2(s.0, s.1)
+        };
+        let ink = Color32::from_gray(25);
+        let stroke = Stroke::new((0.25 * zoom).max(1.0), ink);
+        for s in &self.shapes {
+            let editing = self.text_edit.as_ref().is_some_and(|t| t.0 == s.id);
+            match s.kind {
+                Kind::Line => {
+                    let (a, b) = s.ends();
+                    painter.line_segment([to(a), to(b)], stroke);
+                }
+                Kind::Rect | Kind::Ellipse => {
+                    let pts: Vec<Pos2> = s.outline().into_iter().map(to).collect();
+                    painter.add(EShape::convex_polygon(pts, Color32::WHITE, stroke));
+                }
+                Kind::Text => {}
+            }
+            if !s.text.is_empty() && !editing {
+                paint_text(painter, s, &to, zoom);
+            }
+        }
+    }
+
+    /// Selection marks, handles, the selection rectangle and the shape being drawn.
+    pub(crate) fn paint_selection(&self, painter: &egui::Painter, center: (f32, f32)) {
+        let v = self.canvas.view;
+        let to = |p: shapes::P| {
+            let s = v.to_screen(center, p32(p));
+            pos2(s.0, s.1)
+        };
+        let blue = Color32::from_rgb(30, 120, 230);
+        for s in self.shapes.iter().filter(|s| self.sel.contains(&s.id)) {
+            let pts: Vec<Pos2> = if s.kind == Kind::Line { s.outline().into_iter().map(to).collect() } else { s.corners().iter().map(|p| to(*p)).collect() };
+            let mut closed = pts.clone();
+            if s.kind != Kind::Line && let Some(f) = pts.first() {
+                closed.push(*f);
+            }
+            painter.extend(EShape::dashed_line(&closed, Stroke::new(1.0, blue), 5.0, 3.0));
+        }
+        if let Some(s) = self.selected_shape() {
+            let rot_mm = f64::from(ROT_PX / v.zoom.max(page::ZOOM_MIN));
+            for (h, p) in s.handles(rot_mm) {
+                let q = to(p);
+                match h {
+                    Handle::Rotate => {
+                        painter.line_segment([to(s.reference((0, 1))), q], Stroke::new(1.0, blue));
+                        painter.circle(q, 4.5, Color32::WHITE, Stroke::new(1.5, blue));
+                    }
+                    _ => {
+                        let r = Rect::from_center_size(q, vec2(7.0, 7.0));
+                        painter.rect(r, 1.0, Color32::WHITE, Stroke::new(1.2, blue), StrokeKind::Middle);
+                    }
+                }
+            }
+        }
+        match &self.obj_drag {
+            Some(ObjDrag::Rubber { a, b }) => {
+                let r = Rect::from_two_pos(to(*a), to(*b));
+                painter.rect(r, 0.0, blue.gamma_multiply(0.08), Stroke::new(1.0, blue), StrokeKind::Middle);
+            }
+            Some(ObjDrag::Draw { kind, a, b }) => {
+                let s = Shape::from_drag(0, *kind, *a, *b);
+                let pts: Vec<Pos2> = s.outline().into_iter().map(to).collect();
+                let st = Stroke::new(1.5, accent());
+                if *kind == Kind::Line {
+                    if let [p, q] = pts[..] {
+                        painter.line_segment([p, q], st);
+                    }
+                } else {
+                    let mut closed = pts.clone();
+                    if let Some(f) = pts.first() {
+                        closed.push(*f);
+                    }
+                    painter.add(EShape::line(closed, st));
+                }
+            }
+            _ => {}
+        }
+        // Kind of snap point next to the pointer.
+        if let (Some(k), Some(c)) = (self.canvas.snap_kind, self.canvas.cursor) {
+            let s = v.to_screen(center, c);
+            let p = pos2(s.0 + 12.0, s.1 + 12.0);
+            let galley = painter.layout_no_wrap(tr(self.lang, kind_text(k)).to_string(), FontId::proportional(11.0), Color32::WHITE);
+            painter.rect_filled(Rect::from_min_size(p, galley.size()).expand(3.0), 3.0, Color32::from_rgb(200, 70, 30));
+            painter.galley(p, galley, Color32::WHITE);
+        }
+    }
+}
+
+impl ShapeApp {
+    /// Size & Position: X, Y of a reference point, width, height (length), angle of the one
+    /// selected shape, in the page's unit and scale; typed values take effect at once.
+    pub(crate) fn size_position_ui(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        let Some(s) = self.selected_shape().cloned() else {
+            let t = if self.sel.len() > 1 { format!("{} {}", self.sel.len(), tr(lang, "sp.many")) } else { tr(lang, "sp.none").to_string() };
+            ui.label(egui::RichText::new(t).small().weak());
+            return;
+        };
+        let page = self.page.clone();
+        let unit = page.unit;
+        let suffix = format!(" {}", unit.symbol());
+        let r = self.ref_point;
+        let rp = s.reference(r);
+        let mut x = f64::from(page.show_coord(rp.0 as f32, false));
+        let mut y = f64::from(page.show_coord(rp.1 as f32, true));
+        let to_len = |v: f64| f64::from(page.to_drawing(v as f32) / unit.mm());
+        let from_len = |v: f64| f64::from(page.to_page((v * f64::from(unit.mm())) as f32));
+        let mut w = to_len(s.w);
+        let mut h = to_len(s.h);
+        let mut a = s.angle;
+        let mut changed: Option<Shape> = None;
+        let line = s.kind == Kind::Line;
+        egui::Grid::new("sp_sizepos").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+            ui.label("X");
+            if ui.add(dv(&mut x, &suffix)).changed() && x.is_finite() {
+                let mut n = s.clone();
+                n.set_reference(r, (f64::from(page.from_shown(x as f32, false)), rp.1));
+                changed = Some(n);
+            }
+            ui.end_row();
+            ui.label("Y");
+            if ui.add(dv(&mut y, &suffix)).changed() && y.is_finite() {
+                let mut n = s.clone();
+                n.set_reference(r, (rp.0, f64::from(page.from_shown(y as f32, true))));
+                changed = Some(n);
+            }
+            ui.end_row();
+            ui.label(tr(lang, if line { "sp.length" } else { "sp.width" }));
+            if ui.add(dv(&mut w, &suffix).range(0.0..=1e9)).changed() && w.is_finite() {
+                let mut n = s.clone();
+                n.w = from_len(w);
+                n.set_reference(r, rp);
+                changed = Some(n);
+            }
+            ui.end_row();
+            if !line {
+                ui.label(tr(lang, "sp.height"));
+                if ui.add(dv(&mut h, &suffix).range(0.0..=1e9)).changed() && h.is_finite() {
+                    let mut n = s.clone();
+                    n.h = from_len(h);
+                    n.set_reference(r, rp);
+                    changed = Some(n);
+                }
+                ui.end_row();
+            }
+            ui.label(tr(lang, "sp.angle"));
+            if ui.add(dv(&mut a, " °")).changed() && a.is_finite() {
+                let mut n = s.clone();
+                n.angle = shapes::norm_angle(a);
+                n.set_reference(r, rp);
+                changed = Some(n);
+            }
+            ui.end_row();
+        });
+        // Reference point: nine fixed points of the box.
+        ui.label(egui::RichText::new(tr(lang, "sp.ref")).small());
+        let mut new_ref = None;
+        egui::Grid::new("sp_sizepos_ref").spacing([2.0, 2.0]).show(ui, |ui| {
+            for yy in [1i8, 0, -1] {
+                for xx in [-1i8, 0, 1] {
+                    let on = r == (xx, yy);
+                    let (rect, resp) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::click());
+                    let c = if on { accent() } else { Color32::from_gray(170) };
+                    ui.painter().circle(rect.center(), if on { 5.0 } else { 3.5 }, if on { c } else { Color32::WHITE }, Stroke::new(1.2, c));
+                    if resp.clicked() {
+                        new_ref = Some((xx, yy));
+                    }
+                }
+                ui.end_row();
+            }
+        });
+        if let Some(nr) = new_ref {
+            self.ref_point = nr;
+        }
+        if let Some(mut n) = changed {
+            n.sanitize();
+            // Typing goes into one undo step per second of editing.
+            let now = ui.input(|i| i.time);
+            if now - self.sp_last_change > 1.0 {
+                self.remember();
+            }
+            self.sp_last_change = now;
+            if let Some(x) = self.shapes.iter_mut().find(|x| x.id == n.id) {
+                *x = n;
+            }
+        }
+    }
+}
+
+fn dv<'a>(v: &'a mut f64, suffix: &str) -> egui::DragValue<'a> {
+    egui::DragValue::new(v).speed(0.1).max_decimals(4).suffix(suffix.to_string())
+}
+
+/// Square/circle or 45° steps with Shift while drawing.
+fn constrain(kind: Kind, a: shapes::P, b: shapes::P) -> shapes::P {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    if kind == Kind::Line {
+        let len = dx.hypot(dy);
+        let ang = (dy.atan2(dx).to_degrees() / 45.0).round() * 45.0;
+        let (s, c) = ang.to_radians().sin_cos();
+        return (a.0 + len * c, a.1 + len * s);
+    }
+    let m = dx.abs().max(dy.abs());
+    (a.0 + m * dx.signum(), a.1 + m * dy.signum())
+}
+
+/// The text of a shape, centred and turned with it.
+fn paint_text(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32) {
+    let px = TEXT_MM as f32 * zoom;
+    if px < 3.0 {
+        return;
+    }
+    let wrap = if s.kind == Kind::Line { f32::INFINITY } else { ((s.w as f32) * zoom).max(px) };
+    let mut job = egui::text::LayoutJob::simple(s.text.clone(), FontId::proportional(px), Color32::from_gray(20), wrap);
+    job.halign = Align::Center;
+    let galley = painter.layout_job(job);
+    let c = to(s.pin);
+    let ang = -(s.angle as f32).to_radians();
+    let h = galley.size().y;
+    // From the centre up by half the height, turned like the shape.
+    let off = vec2(0.0, -h / 2.0);
+    let (sn, cs) = ang.sin_cos();
+    let rot = vec2(off.x * cs - off.y * sn, off.x * sn + off.y * cs);
+    let pos = c + rot;
+    painter.add(egui::epaint::TextShape::new(pos, galley, Color32::from_gray(20)).with_angle(ang));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Lang;
+    use crate::page::View;
+
+    fn app() -> ShapeApp {
+        let mut a = ShapeApp::new("x", Lang::De);
+        a.canvas.view = View { center: (100.0, 100.0), zoom: 4.0 };
+        a.canvas.center = (400.0, 300.0);
+        a
+    }
+
+    #[test]
+    fn draw_undo_redo_delete() {
+        let mut a = app();
+        a.set_draw_tool(Some(Kind::Rect));
+        a.obj_drag = Some(ObjDrag::Draw { kind: Kind::Rect, a: (10.0, 10.0), b: (50.0, 30.0) });
+        a.finish_obj_drag(false);
+        assert_eq!(a.shapes.len(), 1);
+        assert_eq!(a.sel.len(), 1);
+        assert_eq!(a.draw_tool, None, "back to the pointer");
+        a.undo();
+        assert!(a.shapes.is_empty() && a.sel.is_empty());
+        a.redo();
+        assert_eq!(a.shapes.len(), 1);
+        a.select_all_shapes();
+        a.delete_selected_shapes();
+        assert!(a.shapes.is_empty());
+        a.undo();
+        assert_eq!(a.shapes.len(), 1);
+    }
+
+    #[test]
+    fn copy_by_moving_with_ctrl() {
+        let mut a = app();
+        a.add_shape(Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (10.0, 10.0)), false);
+        let orig = a.shapes.clone();
+        for s in &mut a.shapes {
+            s.shift((20.0, 0.0));
+        }
+        a.obj_drag = Some(ObjDrag::Move { grab: (5.0, 5.0), orig, copy: true });
+        a.finish_obj_drag(false);
+        assert_eq!(a.shapes.len(), 2);
+        assert!((a.shapes[0].pin.0 - 5.0).abs() < 1e-9 && (a.shapes[1].pin.0 - 25.0).abs() < 1e-9);
+        assert_eq!(a.sel, vec![a.shapes[1].id]);
+    }
+
+    #[test]
+    fn rubber_band_selects_inside() {
+        let mut a = app();
+        a.add_shape(Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (10.0, 10.0)), false);
+        a.add_shape(Shape::from_drag(0, Kind::Ellipse, (20.0, 0.0), (30.0, 10.0)), false);
+        a.obj_drag = Some(ObjDrag::Rubber { a: (-1.0, -1.0), b: (15.0, 15.0) });
+        a.finish_obj_drag(false);
+        assert_eq!(a.sel, vec![a.shapes[0].id]);
+    }
+
+    #[test]
+    fn snaps_to_shape_points() {
+        let mut a = app();
+        a.add_shape(Shape::from_drag(0, Kind::Rect, (10.0, 10.0), (50.0, 30.0)), false);
+        a.toggles.insert("snap.to_vertices".into());
+        a.toggles.insert("snap.to_geometry".into());
+        let (p, k) = a.snap_to_shapes((50.5, 29.6), 2.5, &[]).unwrap();
+        assert_eq!(k, PointKind::End);
+        assert!((p.0 - 50.0).abs() < 1e-4 && (p.1 - 30.0).abs() < 1e-4);
+        let (_, k) = a.snap_to_shapes((30.4, 20.3), 2.5, &[]).unwrap();
+        assert_eq!(k, PointKind::Center);
+        let id = a.shapes[0].id;
+        assert!(a.snap_to_shapes((50.5, 29.6), 2.5, &[id]).is_none());
+    }
+
+    #[test]
+    fn shift_constrains() {
+        let b = constrain(Kind::Rect, (0.0, 0.0), (10.0, -4.0));
+        assert_eq!(b, (10.0, -10.0));
+        let l = constrain(Kind::Line, (0.0, 0.0), (10.0, 1.0));
+        assert!((l.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn text_edit_is_undoable() {
+        let mut a = app();
+        a.add_shape(Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (10.0, 10.0)), false);
+        let id = a.shapes[0].id;
+        a.start_text_edit(id);
+        if let Some(t) = a.text_edit.as_mut() {
+            t.1 = "Pumpe".into();
+        }
+        assert!(a.finish_text_edit());
+        assert_eq!(a.shapes[0].text, "Pumpe");
+        a.undo();
+        assert_eq!(a.shapes[0].text, "");
+    }
+}

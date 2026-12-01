@@ -11,6 +11,7 @@ publish = false
 workspace = true
 
 [dependencies]
+cadcraft-shapes = { workspace = true }
 egui = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

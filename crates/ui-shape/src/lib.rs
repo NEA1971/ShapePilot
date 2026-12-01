@@ -14,11 +14,13 @@ mod clines;
 pub mod commands;
 mod dialogs;
 mod framedlg;
-pub mod frames;
+pub use cadcraft_shapes::frames;
 mod guides;
+mod objects;
 pub mod i18n;
 pub mod icons;
-pub mod page;
+pub use cadcraft_shapes::page;
+pub use cadcraft_shapes::shapes;
 mod pages;
 mod sidebar;
 mod widgets;
@@ -139,6 +141,23 @@ pub struct ShapeApp {
     doc: frames::DocProps,
     frame_mgr: Option<framedlg::FrameMgr>,
     props_dlg: Option<frames::DocProps>,
+    /// Shapes of the active page, its undo history, the selected shape ids.
+    shapes: Vec<shapes::Shape>,
+    history: shapes::History,
+    sel: Vec<u64>,
+    next_id: u64,
+    /// The drawing tool in use (None = pointer).
+    draw_tool: Option<shapes::Kind>,
+    obj_drag: Option<objects::ObjDrag>,
+    /// Shape whose text is being edited, the text so far, and whether the editor is new.
+    text_edit: Option<(u64, String, bool)>,
+    /// Keep a drawing tool after drawing (Extras > Optionen).
+    pub keep_tool: bool,
+    /// Snap strength in screen points (Ausrichten und Kleben).
+    pub snap_px: f32,
+    /// Reference point in Size & Position (−1, 0, 1 across and up) and the time of the last edit there.
+    ref_point: (i8, i8),
+    sp_last_change: f64,
 }
 
 impl ShapeApp {
@@ -176,6 +195,17 @@ impl ShapeApp {
             doc: frames::DocProps { english: true, ..frames::DocProps::default() },
             frame_mgr: None,
             props_dlg: None,
+            shapes: Vec::new(),
+            history: shapes::History::default(),
+            sel: Vec::new(),
+            next_id: 0,
+            draw_tool: None,
+            obj_drag: None,
+            text_edit: None,
+            keep_tool: false,
+            snap_px: 10.0,
+            ref_point: (0, 0),
+            sp_last_change: f64::NEG_INFINITY,
         }
     }
 
@@ -208,7 +238,7 @@ impl ShapeApp {
     pub fn settings(&self) -> String {
         let toggles: Vec<&str> = self.toggles.iter().map(String::as_str).collect();
         format!(
-            "mode={};collapsed={};qat={};toggles={};seen={};polar={};bars={};sb={};measures={};wheel={};dlang={};dfmt={}",
+            "mode={};collapsed={};qat={};toggles={};seen={};polar={};bars={};sb={};measures={};wheel={};dlang={};dfmt={};keeptool={};snappx={};objsnap=1",
             self.mode.code(),
             u8::from(self.collapsed),
             self.qat.join(","),
@@ -220,7 +250,9 @@ impl ShapeApp {
             u8::from(self.show_measures),
             if self.wheel == Wheel::Visio { "visio" } else { "cad" },
             if self.default_english { "en" } else { "de" },
-            self.default_date.code()
+            self.default_date.code(),
+            u8::from(self.keep_tool),
+            self.snap_px.round()
         )
     }
 
@@ -256,6 +288,14 @@ impl ShapeApp {
                 "wheel" => self.wheel = if v.trim() == "visio" { Wheel::Visio } else { Wheel::Cad },
                 "dlang" => self.default_english = v.trim() != "de",
                 "dfmt" => self.default_date = frames::DateFmt::from_code(v.trim()),
+                "keeptool" => self.keep_tool = v.trim() == "1",
+                "snappx" => {
+                    if let Ok(px) = v.trim().parse::<f32>()
+                        && px.is_finite()
+                    {
+                        self.snap_px = px.clamp(2.0, 50.0);
+                    }
+                }
                 _ => {}
             }
         }
@@ -264,6 +304,11 @@ impl ShapeApp {
         self.doc.date_fmt = self.default_date;
         // Switches that are newer than the stored settings start with their default.
         if let Some(mut toggles) = stored {
+            // Snapping to shape points (0.5): on once for settings from before.
+            if !text.contains("objsnap=1") {
+                toggles.insert("snap.to_vertices".to_string());
+                toggles.insert("snap.to_geometry".to_string());
+            }
             let seen = seen.unwrap_or_else(|| {
                 commands::all_toggles().into_iter().filter(|id| !commands::TOGGLES_SINCE_0_4.contains(id)).map(String::from).collect()
             });
@@ -330,8 +375,40 @@ impl ShapeApp {
         if self.canvas.tool.is_some() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.end_cline_tool();
         }
-        if let Some(sel) = self.canvas.selected
-            && !ctx.egui_wants_keyboard_input()
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            if self.draw_tool.is_some() {
+                self.set_draw_tool(None);
+            } else {
+                self.sel.clear();
+                self.canvas.selected = None;
+            }
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z)) {
+            self.undo();
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Y) || i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)) {
+            self.redo();
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A)) {
+            self.select_all_shapes();
+        }
+        if !self.sel.is_empty() {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete)) {
+                self.delete_selected_shapes();
+            }
+            // Arrow keys: a grid step, with Shift a tenth of it.
+            let step = f64::from(self.page.grid_step_page(self.canvas.view.zoom.max(page::ZOOM_MIN)).0.max(0.01));
+            for (key, d) in [(Key::ArrowLeft, (-1.0, 0.0)), (Key::ArrowRight, (1.0, 0.0)), (Key::ArrowUp, (0.0, 1.0)), (Key::ArrowDown, (0.0, -1.0))] {
+                for (m, f) in [(Modifiers::NONE, 1.0), (Modifiers::SHIFT, 0.1)] {
+                    if ctx.input_mut(|i| i.consume_key(m, key)) {
+                        self.nudge((d.0 * step * f, d.1 * step * f));
+                    }
+                }
+            }
+        } else if let Some(sel) = self.canvas.selected
             && ctx.input_mut(|inp| inp.consume_key(Modifiers::NONE, Key::Delete))
         {
             self.delete_sel(sel);
@@ -380,6 +457,16 @@ impl ShapeApp {
                 }
             }
             "window.float_home" => self.bars.home = true,
+            "draw.rectangle" => self.set_draw_tool(Some(shapes::Kind::Rect)),
+            "draw.ellipse" => self.set_draw_tool(Some(shapes::Kind::Ellipse)),
+            "draw.line" => self.set_draw_tool(Some(shapes::Kind::Line)),
+            "tool.text" => self.set_draw_tool(Some(shapes::Kind::Text)),
+            "tool.pointer" => self.set_draw_tool(None),
+            "edit.undo" => self.undo(),
+            "edit.redo" => self.redo(),
+            "edit.delete" => self.delete_selected_shapes(),
+            "edit.select_all" => self.select_all_shapes(),
+            "tools.snap" => self.dialog = Some(dialogs::Dialog::SnapGlue),
             "insert.page" => self.add_page(),
             "page.frame" => self.open_setup(false),
             "file.properties" => self.props_dlg = Some(self.doc.clone()),
@@ -404,6 +491,11 @@ impl ShapeApp {
             "view.ribbon_simple" => self.mode == Mode::RibbonSimple,
             "view.classic_menu" => self.mode == Mode::ClassicMenu,
             "view.ribbon_collapse" => self.collapsed,
+            "tool.pointer" => self.draw_tool.is_none() && self.canvas.tool.is_none(),
+            "draw.rectangle" => self.draw_tool == Some(shapes::Kind::Rect),
+            "draw.ellipse" => self.draw_tool == Some(shapes::Kind::Ellipse),
+            "draw.line" => self.draw_tool == Some(shapes::Kind::Line),
+            "tool.text" => self.draw_tool == Some(shapes::Kind::Text),
             _ if commands::is_toggle(id) => self.toggles.contains(id),
             _ => {
                 if let Some(step) = id.strip_prefix("polar.").and_then(|v| v.parse::<u16>().ok()) {
@@ -804,24 +896,36 @@ impl ShapeApp {
                     let text = egui::RichText::new(format!("X: {x} {sym}   Y: {y} {sym}")).monospace();
                     ui.label(if snapped { text.color(Color32::from_rgb(190, 50, 30)) } else { text })
                         .on_hover_text(self.t("sb.snapped_hint"));
-                    // Values of a selected shape follow with drawing (version 0.4).
-                    let none = "–";
+                    // Values of the selected shape.
                     let w = |id: &str| tr(self.lang, id).to_string();
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "{} {none}  {} {none}  {} {none}  ·  {} {none}  {} {none}  Dx {none}  Dy {none}  ·  {} {none}  {} {none}  {} {none}  {} {none}",
-                            w("sb.width"),
-                            w("sb.height"),
-                            w("sb.angle"),
-                            w("sb.begin"),
-                            w("sb.end"),
-                            w("sb.top"),
-                            w("sb.bottom"),
-                            w("sb.left"),
-                            w("sb.right")
-                        ))
-                        .weak(),
-                    );
+                    let text = match self.selected_shape() {
+                        Some(sh) => {
+                            let len = |v: f64| num_text(self.page.to_drawing(v as f32) / unit.mm(), unit.decimals(), self.lang);
+                            let (x0, y0, x1, y1) = sh.bounds();
+                            let cx = |v: f64| num_text(self.page.show_coord(v as f32, false), unit.decimals(), self.lang);
+                            let cy = |v: f64| num_text(self.page.show_coord(v as f32, true), unit.decimals(), self.lang);
+                            format!(
+                                "{} {}  {} {}  {} {}°  ·  {} {}  {} {}  {} {}  {} {}",
+                                w("sb.width"),
+                                len(sh.w),
+                                w("sb.height"),
+                                len(sh.h),
+                                w("sb.angle"),
+                                num_text(sh.angle as f32, 1, self.lang),
+                                w("sb.left"),
+                                cx(x0),
+                                w("sb.right"),
+                                cx(x1),
+                                w("sb.top"),
+                                cy(y1),
+                                w("sb.bottom"),
+                                cy(y0)
+                            )
+                        }
+                        None if self.sel.len() > 1 => format!("{} {}", self.sel.len(), w("sb.selected")),
+                        None => format!("{} –  {} –  {} –", w("sb.width"), w("sb.height"), w("sb.angle")),
+                    };
+                    ui.label(egui::RichText::new(text).monospace().weak());
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;

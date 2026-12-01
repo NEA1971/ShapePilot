@@ -12,6 +12,7 @@ and order; requirements per version live outside this repository.
 
 ## ShapePilot specifics
 - The ShapePilot interface (Visio-2000 style) is `crates/ui-shape` (`shapepilot-ui`), hosted by `apps/cadcraft/src/shape_host.rs`. It is the default window; `--cad` (or files, `--sample`, `--control`) opens the CADCraft interface. Interface texts live in `crates/ui-shape/src/i18n.rs` in German and English. Commands, ribbon tabs, classic menus and toolbars are defined in `crates/ui-shape/src/commands.rs`; icons are Lucide (ISC) converted by `crates/ui-shape/tools/icons.py` into `icons_data.rs` (regenerate, do not edit).
+- The drawing model (page settings, frames, drawing properties, shapes, undo history) is `crates/shapes` (`cadcraft-shapes`): no egui, so file formats, Visio/draw.io import and the MCP server can build on it. `shapepilot-ui` re-exports its modules as `page`, `frames` and `shapes`.
 - Internal crate and module names stay `cadcraft_*` so fixes from CADCraft can be taken over; user-visible names say ShapePilot.
 - CI is `.github/workflows/shapepilot-build.yml` (Linux AppImage, Windows portable ZIP). The original workflows are parked in `.github/upstream-workflows/` and do not run.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).

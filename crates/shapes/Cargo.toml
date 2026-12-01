@@ -1,0 +1,15 @@
+[package]
+name = "cadcraft-shapes"
+description = "ShapePilot drawing model: pages, frames, shapes and their geometry, without any user interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

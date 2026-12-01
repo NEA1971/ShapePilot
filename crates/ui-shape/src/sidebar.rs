@@ -954,6 +954,7 @@ impl ShapeApp {
         match c {
             Content::PanZoom => self.pan_zoom_ui(ui),
             Content::Lines => self.lines_ui(ui),
+            Content::SizePosition => self.size_position_ui(ui),
             Content::Stencils => {
                 ui.label(RichText::new(tr(lang, "stencils.empty")).small().weak());
             }
