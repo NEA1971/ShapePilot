@@ -1037,6 +1037,27 @@ mod tests {
         l.style.end.kind = crate::style::EndKind::Filled;
         l.text = "Linie gedreht".into();
         a.add_shape(l, false);
+        // add_shape gives new shapes the default format: set the sample's afterwards.
+        let styles: Vec<crate::style::Style> = {
+            let mut v = Vec::new();
+            let mut r = crate::style::Style { radius: 5.0, fill: Some([200, 230, 255]), ..Default::default() };
+            r.text.bold = true;
+            r.text.italic = true;
+            r.text.size_pt = 14.0;
+            v.push(r);
+            let mut e = crate::style::Style { fill: Some([255, 0, 0]), transparency: 50, ..Default::default() };
+            e.text.underline = true;
+            e.text.strike = true;
+            v.push(e);
+            let mut l = crate::style::Style { dash: crate::style::Dash::DashDot, line_w: 0.5, line: Some([0, 0, 200]), ..Default::default() };
+            l.end.kind = crate::style::EndKind::Filled;
+            l.begin.kind = crate::style::EndKind::Dot;
+            v.push(l);
+            v
+        };
+        for (s, st) in a.shapes.iter_mut().zip(styles) {
+            s.style = st;
+        }
         let ctx = egui::Context::default();
         let mut bytes = Vec::new();
         let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
