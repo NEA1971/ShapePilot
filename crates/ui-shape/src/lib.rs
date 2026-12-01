@@ -1160,8 +1160,11 @@ mod tests {
         assert!(b.toggles.contains("snap.enabled") && !b.toggles.contains("file.save"));
         assert!(b.toggles.contains("view.rulers") && b.toggles.contains("view.clines"));
         assert!(!b.toggles.contains("view.grid"));
-        b.apply_settings(&format!("toggles=snap.enabled;seen={}", commands::all_toggles().join(",")));
+        b.apply_settings(&format!("toggles=snap.enabled;seen={};objsnap=1", commands::all_toggles().join(",")));
         assert_eq!(b.toggles.len(), 1);
+        // Settings from before 0.5 get snapping to shape points switched on once.
+        b.apply_settings(&format!("toggles=snap.enabled;seen={}", commands::all_toggles().join(",")));
+        assert!(b.toggles.contains("snap.to_vertices") && b.toggles.contains("snap.to_geometry"));
         assert_eq!(b.polar_step, 45);
     }
 
@@ -1176,8 +1179,10 @@ mod tests {
         assert!(a.collapsed, "no collapsing in the classic menu");
         a.run("view.ribbon_simple");
         assert_eq!(a.mode, Mode::RibbonSimple);
-        a.run("draw.rectangle");
+        a.run("draw.arc");
         assert!(a.status.is_some());
+        a.run("draw.rectangle");
+        assert!(a.checked("draw.rectangle") && !a.checked("tool.pointer"));
         a.run("file.exit");
         assert!(a.requests.quit);
     }

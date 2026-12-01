@@ -30,7 +30,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Tests (ShapePilot interface)
-        run: cargo test --release --locked -p shapepilot-ui
+        run: cargo test --release --locked -p shapepilot-ui -p cadcraft-shapes
       - name: Build
         run: cargo build --release --locked -p cadcraft --bin shapepilot
       - name: AppImage
