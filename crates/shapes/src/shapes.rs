@@ -17,6 +17,12 @@ pub enum Kind {
     Line,
     /// Text only, in a box.
     Text,
+    /// Polyline or polygon through [`Shape::pts`].
+    Poly,
+    /// Circular arc through the three points [`Shape::pts`] (start, a point on it, end).
+    Arc,
+    /// Group of [`Shape::children`].
+    Group,
 }
 
 /// A point in page mm.
@@ -42,6 +48,55 @@ pub struct Shape {
     /// Fill, line, corners and text format.
     #[serde(default)]
     pub style: Style,
+    /// Points of a polyline/polygon or arc, in the shape's own coordinates at size [`Shape::base`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pts: Vec<P>,
+    /// A polygon (closed) rather than a polyline.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
+    /// Members of a group, in the group's own coordinates at size [`Shape::base`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<Shape>,
+    /// Size at which `pts` and `children` were given; a larger box scales them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub base: P,
+}
+
+fn is_zero(p: &P) -> bool {
+    p.0 == 0.0 && p.1 == 0.0
+}
+
+/// Deepest groups in groups.
+pub const MAX_DEPTH: usize = 16;
+
+/// Circle through three points: centre and radius (`None` if they lie on a line).
+pub fn circle3(a: P, b: P, c: P) -> Option<(P, f64)> {
+    let d = 2.0 * (a.0 * (b.1 - c.1) + b.0 * (c.1 - a.1) + c.0 * (a.1 - b.1));
+    if d.abs() < 1e-12 {
+        return None;
+    }
+    let sq = |p: P| p.0 * p.0 + p.1 * p.1;
+    let ux = (sq(a) * (b.1 - c.1) + sq(b) * (c.1 - a.1) + sq(c) * (a.1 - b.1)) / d;
+    let uy = (sq(a) * (c.0 - b.0) + sq(b) * (a.0 - c.0) + sq(c) * (b.0 - a.0)) / d;
+    let r = dist((ux, uy), a);
+    (r.is_finite() && r < 1e7).then_some(((ux, uy), r))
+}
+
+/// Points along the arc from `a` through `m` to `b` (a straight line if they lie on one).
+pub fn arc_points(a: P, m: P, b: P, n: usize) -> Vec<P> {
+    let Some((c, r)) = circle3(a, m, b) else { return vec![a, m, b] };
+    let ang = |p: P| (p.1 - c.1).atan2(p.0 - c.0);
+    let (t0, tm, t1) = (ang(a), ang(m), ang(b));
+    let tau = std::f64::consts::TAU;
+    // Counter-clockwise sweep from a to b; if m is not on it, go the other way.
+    let ccw = (t1 - t0).rem_euclid(tau);
+    let mid = (tm - t0).rem_euclid(tau);
+    let sweep = if mid <= ccw { ccw } else { ccw - tau };
+    let n = n.max(2);
+    (0..=n).map(|i| {
+        let t = t0 + sweep * i as f64 / n as f64;
+        (c.0 + r * t.cos(), c.1 + r * t.sin())
+    }).collect()
 }
 
 /// The kind of a snap point.
@@ -117,6 +172,10 @@ impl Shape {
                 text: String::new(),
                 refp: (0, 0),
                 style: Style::default(),
+                pts: Vec::new(),
+                closed: false,
+                children: Vec::new(),
+                base: (0.0, 0.0),
             },
         }
     }
@@ -134,7 +193,220 @@ impl Shape {
             text: String::new(),
             refp: (0, 0),
             style: Style::default(),
+            pts: Vec::new(),
+            closed: false,
+            children: Vec::new(),
+            base: (0.0, 0.0),
         }
+    }
+
+    /// A polyline (or polygon) through page points; its box is upright around them.
+    pub fn poly(id: u64, points: &[P], closed: bool) -> Shape {
+        Shape::boxed(id, Kind::Poly, points, closed)
+    }
+
+    /// An arc from `a` through `m` to `b`.
+    pub fn arc(id: u64, a: P, m: P, b: P) -> Shape {
+        let mut s = Shape::boxed(id, Kind::Arc, &[a, m, b], false);
+        // The box spans the drawn arc, not just its three points.
+        let along = arc_points(a, m, b, 48);
+        let (x0, y0, x1, y1) = bounds_of(&along);
+        let pin = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        s.pts = [a, m, b].iter().map(|p| (p.0 - pin.0, p.1 - pin.1)).collect();
+        s.pin = pin;
+        s.w = x1 - x0;
+        s.h = y1 - y0;
+        s.base = (s.w, s.h);
+        s
+    }
+
+    fn boxed(id: u64, kind: Kind, points: &[P], closed: bool) -> Shape {
+        let (x0, y0, x1, y1) = bounds_of(points);
+        let pin = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        let mut s = Shape::from_drag(id, Kind::Rect, (x0, y0), (x1, y1));
+        s.kind = kind;
+        s.pin = pin;
+        s.pts = points.iter().map(|p| (p.0 - pin.0, p.1 - pin.1)).collect();
+        s.closed = closed;
+        s.base = (s.w, s.h);
+        s
+    }
+
+    /// A group of `members` (page shapes); its box is upright around them.
+    pub fn group(id: u64, members: Vec<Shape>) -> Shape {
+        let mut b = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for m in &members {
+            let q = m.bounds();
+            b = (b.0.min(q.0), b.1.min(q.1), b.2.max(q.2), b.3.max(q.3));
+        }
+        if !b.0.is_finite() {
+            b = (0.0, 0.0, 0.0, 0.0);
+        }
+        let mut g = Shape::from_drag(id, Kind::Group, (b.0, b.1), (b.2, b.3));
+        g.style.fill = None;
+        g.style.line = None;
+        g.base = (g.w, g.h);
+        let pin = g.pin;
+        g.children = members
+            .into_iter()
+            .map(|mut m| {
+                m.shift((-pin.0, -pin.1));
+                m
+            })
+            .collect();
+        g
+    }
+
+    /// How much `pts` and `children` are scaled to the current size.
+    fn scale(&self) -> P {
+        let f = |now: f64, base: f64| if base > 1e-9 { now / base } else { 1.0 };
+        (f(self.w, self.base.0), f(self.h, self.base.1))
+    }
+
+    /// A point of `pts`/`children` (own coordinates at base size) on the page.
+    fn inner_to_page(&self, p: P) -> P {
+        let (sx, sy) = self.scale();
+        self.to_page((p.0 * sx, p.1 * sy))
+    }
+
+    /// The points of a polyline/polygon or arc on the page (an arc as its drawn curve).
+    pub fn path(&self) -> Vec<P> {
+        let pts: Vec<P> = self.pts.iter().map(|p| self.inner_to_page(*p)).collect();
+        match (self.kind, pts.as_slice()) {
+            (Kind::Arc, [a, m, b]) => arc_points(*a, *m, *b, 48),
+            _ => pts,
+        }
+    }
+
+    /// Whether the outline is open (line, polyline, arc).
+    pub fn is_open(&self) -> bool {
+        matches!(self.kind, Kind::Line | Kind::Arc) || (self.kind == Kind::Poly && !self.closed)
+    }
+
+    /// The members of a group on the page (turned and scaled with the group); empty for others.
+    pub fn members(&self) -> Vec<Shape> {
+        self.members_depth(0)
+    }
+
+    fn members_depth(&self, depth: usize) -> Vec<Shape> {
+        if self.kind != Kind::Group || depth > MAX_DEPTH {
+            return Vec::new();
+        }
+        let (sx, sy) = self.scale();
+        self.children
+            .iter()
+            .map(|c| {
+                let mut m = c.clone();
+                match c.kind {
+                    Kind::Line => {
+                        let (a, b) = c.ends();
+                        let (text, refp, style, id) = (c.text.clone(), c.refp, c.style.clone(), c.id);
+                        m = Shape { text, refp, style, ..Shape::line(id, self.inner_to_page(a), self.inner_to_page(b)) };
+                    }
+                    Kind::Poly | Kind::Arc => {
+                        let pts: Vec<P> = c.pts.iter().map(|p| self.inner_to_page(c.inner_to_page(*p))).collect();
+                        let mut n = if c.kind == Kind::Arc && pts.len() == 3 { Shape::arc(c.id, pts[0], pts[1], pts[2]) } else { Shape::poly(c.id, &pts, c.closed) };
+                        n.text = c.text.clone();
+                        n.style = c.style.clone();
+                        n.refp = c.refp;
+                        m = n;
+                    }
+                    Kind::Rect | Kind::Ellipse | Kind::Text | Kind::Group => {
+                        // Sizes scale along the member's own directions.
+                        let along = |deg: f64| {
+                            let u = rot((1.0, 0.0), deg);
+                            (u.0 * sx).hypot(u.1 * sy)
+                        };
+                        m.pin = self.inner_to_page(c.pin);
+                        m.angle = norm_angle(c.angle + self.angle);
+                        m.w = c.w * along(c.angle);
+                        m.h = c.h * along(c.angle + 90.0);
+                    }
+                }
+                m
+            })
+            .collect()
+    }
+
+    /// The members of a group, groups in it resolved too: what is drawn.
+    pub fn leaves(&self) -> Vec<Shape> {
+        let mut out = Vec::new();
+        self.collect_leaves(0, &mut out);
+        out
+    }
+
+    fn collect_leaves(&self, depth: usize, out: &mut Vec<Shape>) {
+        for m in self.members_depth(depth) {
+            if m.kind == Kind::Group {
+                m.collect_leaves(depth + 1, out);
+            } else {
+                out.push(m);
+            }
+        }
+    }
+
+    /// Change the format of this shape and, for a group, of all its members.
+    pub fn restyle(&mut self, f: &dyn Fn(&mut Style)) {
+        f(&mut self.style);
+        self.style.sanitize();
+        if self.kind == Kind::Group {
+            // The group itself shows only its text.
+            self.style.fill = None;
+            self.style.line = None;
+            for c in &mut self.children {
+                c.restyle(f);
+            }
+        }
+    }
+
+    /// Mirror across the vertical (`horizontal`) or horizontal line through `about`.
+    pub fn flip(&mut self, horizontal: bool, about: P) {
+        let m = |p: P| if horizontal { (2.0 * about.0 - p.0, p.1) } else { (p.0, 2.0 * about.1 - p.1) };
+        if self.kind == Kind::Line {
+            let (a, b) = self.ends();
+            let (text, refp, style) = (std::mem::take(&mut self.text), self.refp, std::mem::take(&mut self.style));
+            *self = Shape { text, refp, style, ..Shape::line(self.id, m(a), m(b)) };
+            return;
+        }
+        self.pin = m(self.pin);
+        self.angle = norm_angle(-self.angle);
+        self.flip_inside(horizontal);
+    }
+
+    /// Mirror the own geometry (points, members, reference point) in the shape's own frame.
+    fn flip_inside(&mut self, horizontal: bool) {
+        let m = |p: P| if horizontal { (-p.0, p.1) } else { (p.0, -p.1) };
+        for p in &mut self.pts {
+            *p = m(*p);
+        }
+        self.refp = if horizontal { (-self.refp.0, self.refp.1) } else { (self.refp.0, -self.refp.1) };
+        for c in &mut self.children {
+            c.flip(horizontal, (0.0, 0.0));
+        }
+    }
+
+    /// Turn by `deg` around `about`.
+    pub fn turn_about(&mut self, deg: f64, about: P) {
+        let r = |p: P| {
+            let v = rot((p.0 - about.0, p.1 - about.1), deg);
+            (about.0 + v.0, about.1 + v.1)
+        };
+        self.pin = r(self.pin);
+        self.angle = norm_angle(self.angle + deg);
+    }
+
+    /// Give this shape and its members new ids from `next`.
+    pub fn renumber(&mut self, next: &mut u64) {
+        self.id = *next;
+        *next += 1;
+        for c in &mut self.children {
+            c.renumber(next);
+        }
+    }
+
+    /// The largest id in this shape and its members.
+    pub fn max_id(&self) -> u64 {
+        self.children.iter().map(Shape::max_id).fold(self.id, u64::max)
     }
 
     /// A point given in the shape's own coordinates (from the pin, before turning) on the page.
@@ -173,7 +445,11 @@ impl Shape {
                 })
                 .collect(),
             Kind::Rect if self.corner_radius() > 1e-9 => self.rounded(self.corner_radius()),
-            Kind::Rect | Kind::Text => self.corners().to_vec(),
+            Kind::Rect | Kind::Text | Kind::Group => self.corners().to_vec(),
+            Kind::Poly | Kind::Arc => {
+                let p = self.path();
+                if p.is_empty() { vec![self.pin] } else { p }
+            }
         }
     }
 
@@ -199,8 +475,14 @@ impl Shape {
     /// The edges of the outline as segments.
     pub fn segments(&self) -> Vec<(P, P)> {
         let o = self.outline();
-        if self.kind == Kind::Line {
-            return vec![(o[0], o[1])];
+        if self.kind == Kind::Group {
+            return self.leaves().iter().flat_map(Shape::segments).collect();
+        }
+        if o.len() < 2 {
+            return Vec::new();
+        }
+        if self.is_open() {
+            return o.windows(2).map(|w| (w[0], w[1])).collect();
         }
         (0..o.len()).map(|i| (o[i], o[(i + 1) % o.len()])).collect()
     }
@@ -214,6 +496,15 @@ impl Shape {
     /// Whether `p` hits the shape: inside a filled box or ellipse, near a line, within `tol` mm.
     pub fn hit(&self, p: P, tol: f64) -> bool {
         match self.kind {
+            Kind::Group => {
+                let l = self.to_local(p);
+                let in_box = l.0.abs() <= self.w / 2.0 + tol && l.1.abs() <= self.h / 2.0 + tol;
+                in_box && (!self.text.trim().is_empty() || self.members().iter().any(|m| m.hit(p, tol)))
+            }
+            Kind::Poly | Kind::Arc if self.is_open() || (self.style.fill.is_none() && self.text.trim().is_empty()) => {
+                self.segments().iter().any(|(a, b)| seg_dist(p, *a, *b) <= tol)
+            }
+            Kind::Poly | Kind::Arc => inside(p, &self.outline()) || self.segments().iter().any(|(a, b)| seg_dist(p, *a, *b) <= tol),
             Kind::Line => {
                 let (a, b) = self.ends();
                 seg_dist(p, a, b) <= tol
@@ -251,6 +542,35 @@ impl Shape {
             Kind::Ellipse => {
                 let (a, b) = (self.w / 2.0, self.h / 2.0);
                 let mut v: Vec<(P, PointKind)> = [(a, 0.0), (0.0, b), (-a, 0.0), (0.0, -b)].iter().map(|m| (self.to_page(*m), PointKind::Mid)).collect();
+                v.push((self.pin, PointKind::Center));
+                v
+            }
+            Kind::Poly => {
+                let pts: Vec<P> = self.pts.iter().map(|p| self.inner_to_page(*p)).collect();
+                let mut v: Vec<(P, PointKind)> = pts.iter().map(|p| (*p, PointKind::End)).collect();
+                for (a, b) in self.segments() {
+                    v.push((((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), PointKind::Mid));
+                }
+                v
+            }
+            Kind::Arc => {
+                let pts: Vec<P> = self.pts.iter().map(|p| self.inner_to_page(*p)).collect();
+                let mut v = Vec::new();
+                if let [a, m, b] = pts.as_slice() {
+                    v.push((*a, PointKind::End));
+                    v.push((*b, PointKind::End));
+                    let path = arc_points(*a, *m, *b, 2);
+                    if let Some(mid) = path.get(1) {
+                        v.push((*mid, PointKind::Mid));
+                    }
+                    if let Some((c, _)) = circle3(*a, *m, *b) {
+                        v.push((c, PointKind::Center));
+                    }
+                }
+                v
+            }
+            Kind::Group => {
+                let mut v: Vec<(P, PointKind)> = self.leaves().iter().flat_map(Shape::snap_points).collect();
                 v.push((self.pin, PointKind::Center));
                 v
             }
@@ -351,6 +671,11 @@ impl Shape {
 
     /// Bring values into safe ranges (they may come from a file).
     pub fn sanitize(&mut self) {
+        self.sanitize_own();
+        self.sanitize_inner(0);
+    }
+
+    fn sanitize_own(&mut self) {
         let fin = |v: f64| if v.is_finite() { v.clamp(-1e9, 1e9) } else { 0.0 };
         self.pin = (fin(self.pin.0), fin(self.pin.1));
         self.w = fin(self.w).abs();
@@ -360,6 +685,49 @@ impl Shape {
         self.refp = (self.refp.0.clamp(-1, 1), self.refp.1.clamp(-1, 1));
         self.style.sanitize();
     }
+
+    fn sanitize_inner(&mut self, depth: usize) {
+        let fin = |v: f64| if v.is_finite() { v.clamp(-1e9, 1e9) } else { 0.0 };
+        self.base = (fin(self.base.0).abs(), fin(self.base.1).abs());
+        self.pts.truncate(10_000);
+        for p in &mut self.pts {
+            *p = (fin(p.0), fin(p.1));
+        }
+        match self.kind {
+            Kind::Poly if self.pts.len() < 2 => self.kind = Kind::Rect,
+            Kind::Arc if self.pts.len() != 3 => {
+                self.kind = if self.pts.len() >= 2 { Kind::Poly } else { Kind::Rect };
+            }
+            _ => {}
+        }
+        if self.kind != Kind::Group || depth >= MAX_DEPTH {
+            self.children.clear();
+        }
+        self.children.truncate(10_000);
+        for c in &mut self.children {
+            c.sanitize_own();
+            c.sanitize_inner(depth + 1);
+        }
+    }
+}
+
+/// Bounds (x0, y0, x1, y1) of points.
+pub fn bounds_of(points: &[P]) -> (f64, f64, f64, f64) {
+    let b = points.iter().fold((f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)));
+    if b.0.is_finite() { b } else { (0.0, 0.0, 0.0, 0.0) }
+}
+
+/// Whether `p` lies inside the polygon (even-odd).
+pub fn inside(p: P, poly: &[P]) -> bool {
+    let mut c = false;
+    let n = poly.len();
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + n - 1) % n]);
+        if (a.1 > p.1) != (b.1 > p.1) && p.0 < (b.0 - a.0) * (p.1 - a.1) / (b.1 - a.1) + a.0 {
+            c = !c;
+        }
+    }
+    c
 }
 
 /// An angle in −180° < a ≤ 180°.
@@ -549,6 +917,65 @@ mod tests {
         l.style.end.kind = crate::style::EndKind::Filled;
         l.move_end(1, (20.0, 0.0));
         assert_eq!(l.style.end.kind, crate::style::EndKind::Filled, "moving an end keeps the format");
+    }
+
+    #[test]
+    fn polylines_arcs_and_scaling() {
+        let mut p = Shape::poly(1, &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], true);
+        assert_eq!((p.pin, p.w, p.h), ((5.0, 5.0), 10.0, 10.0));
+        assert!(near(p.outline()[2], (10.0, 10.0)));
+        p.style.fill = Some([1, 2, 3]);
+        assert!(p.hit((8.0, 3.0), 0.1) && !p.hit((2.0, 8.0), 0.1), "inside the triangle only");
+        p.resize(1, 1, (20.0, 20.0), false);
+        assert!(near(p.outline()[2], (20.0, 20.0)), "{:?}", p.outline());
+        let open = Shape::poly(2, &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], false);
+        assert_eq!(open.segments().len(), 2);
+        assert!(!open.hit((8.0, 3.0), 0.1) && open.hit((10.0, 5.0), 0.1));
+        let a = Shape::arc(3, (10.0, 0.0), (0.0, 10.0), (-10.0, 0.0));
+        let path = a.path();
+        assert!(path.iter().all(|q| (q.0.hypot(q.1) - 10.0).abs() < 1e-6), "on the circle");
+        assert!(path.iter().all(|q| q.1 >= -1e-9), "the upper half, through the middle point");
+        assert!((a.h - 10.0).abs() < 1e-6 && (a.w - 20.0).abs() < 1e-6);
+        assert!(a.snap_points().iter().any(|(q, k)| *k == PointKind::Center && near(*q, (0.0, 0.0))));
+        let json = serde_json::to_string(&a).unwrap_or_default();
+        let back: Shape = serde_json::from_str(&json).unwrap_or_else(|_| Shape::line(0, (0.0, 0.0), (1.0, 1.0)));
+        assert_eq!(back, a);
+        let old: Shape = serde_json::from_str(r#"{"id":1,"kind":"Rect","pin":[0,0],"w":1,"h":1,"angle":0}"#).unwrap_or_else(|_| Shape::line(0, (0.0, 0.0), (1.0, 1.0)));
+        assert!(old.pts.is_empty() && old.children.is_empty(), "old files read");
+    }
+
+    #[test]
+    fn groups_move_scale_flip_and_ungroup() {
+        let r = Shape::from_drag(1, Kind::Rect, (0.0, 0.0), (10.0, 10.0));
+        let l = Shape::line(2, (10.0, 0.0), (20.0, 10.0));
+        let mut g = Shape::group(3, vec![r, l]);
+        assert_eq!((g.pin, g.w, g.h), ((10.0, 5.0), 20.0, 10.0));
+        let m = g.members();
+        assert!(near(m[0].pin, (5.0, 5.0)) && near(m[1].ends().1, (20.0, 10.0)));
+        g.shift((5.0, 0.0));
+        assert!(near(g.members()[0].pin, (10.0, 5.0)));
+        g.resize(1, 0, (45.0, 5.0), false);
+        let m = g.members();
+        assert!((m[0].w - 20.0).abs() < 1e-9 && near(m[1].ends().1, (45.0, 10.0)), "{:?}", m[1].ends());
+        g.flip(true, g.pin);
+        let m = g.members();
+        assert!(near(m[1].ends().1, (5.0, 10.0)), "{:?}", m[1].ends());
+        g.turn_about(90.0, g.pin);
+        assert!((g.members()[0].angle - 90.0).abs() < 1e-9);
+        g.restyle(&|st| st.line_w = 0.7);
+        assert!(g.children.iter().all(|c| c.style.line_w == 0.7) && g.style.line.is_none());
+        let mut next = 10;
+        g.renumber(&mut next);
+        assert_eq!((g.id, g.max_id(), next), (10, 12, 13));
+        let nested = Shape::group(20, vec![g.clone(), Shape::from_drag(21, Kind::Ellipse, (50.0, 50.0), (60.0, 60.0))]);
+        assert_eq!(nested.leaves().len(), 3);
+        assert!(nested.hit(nested.leaves()[2].pin, 0.1));
+        let mut deep = nested.clone();
+        for _ in 0..40 {
+            deep = Shape::group(1, vec![deep]);
+        }
+        deep.sanitize();
+        let _ = deep.leaves();
     }
 
     #[test]

@@ -32,6 +32,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("edit.paste", "clipboard-paste"),
     c("edit.cut", "scissors"),
     c("edit.copy", "copy"),
+    c("edit.duplicate", "copy-plus"),
     c("edit.format_painter", "paintbrush"),
     c("edit.undo", "undo-2"),
     c("edit.redo", "redo-2"),
@@ -249,6 +250,25 @@ pub fn is_active(id: &str) -> bool {
                 | "view.page_width"
                 | "file.page_setup"
                 | "edit.undo"
+                | "edit.copy"
+                | "edit.cut"
+                | "edit.paste"
+                | "edit.duplicate"
+                | "draw.polyline"
+                | "draw.arc"
+                | "shape.group"
+                | "shape.ungroup"
+                | "shape.front"
+                | "shape.back"
+                | "shape.forward"
+                | "shape.backward"
+                | "shape.align"
+                | "shape.distribute"
+                | "shape.flip_h"
+                | "shape.flip_v"
+                | "shape.rotate_left"
+                | "shape.rotate_right"
+                | "shape.rotate_180"
                 | "format.fill"
                 | "format.line"
                 | "format.text"
@@ -377,6 +397,7 @@ pub fn shortcut(id: &str) -> Option<&'static str> {
         "edit.cut" => "Strg+X",
         "edit.copy" => "Strg+C",
         "edit.paste" => "Strg+V",
+        "edit.duplicate" => "Strg+D",
         "edit.select_all" => "Strg+A",
         "edit.find" => "Strg+F",
         "tool.pointer" => "Strg+1",
@@ -450,7 +471,7 @@ pub const TABS: &[Tab] = &[
     Tab {
         title: "tab.start",
         groups: &[
-            Group { title: "grp.clipboard", items: &[Large("edit.paste"), Small(&["edit.cut", "edit.copy", "edit.format_painter"])] },
+            Group { title: "grp.clipboard", items: &[Large("edit.paste"), Small(&["edit.cut", "edit.copy", "edit.duplicate"]), Small(&["edit.format_painter"])] },
             Group {
                 title: "grp.tools",
                 items: &[
@@ -672,6 +693,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("edit.cut"),
             M("edit.copy"),
             M("edit.paste"),
+            M("edit.duplicate"),
             M("edit.format_painter"),
             M("edit.delete"),
             S,

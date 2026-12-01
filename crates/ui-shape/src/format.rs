@@ -176,39 +176,46 @@ fn stroke_path(painter: &egui::Painter, pts: Vec<Pos2>, closed: bool, stroke: St
     }
 }
 
-/// Paint one shape with its format (the text unless it is being edited).
+/// Paint one shape with its format (the text unless it is being edited). `exact` paints concave
+/// fills as one path (for PDF) instead of triangles.
 pub(crate) fn paint_shape(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore, editing: bool) {
+    paint_shape_as(painter, s, to, zoom, fonts, editing, false);
+}
+
+pub(crate) fn paint_shape_as(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore, editing: bool, exact: bool) {
     let st = &s.style;
     let w_px = (st.line_w as f32 * zoom).max(1.0);
     let pattern: Vec<f32> = st.dash.pattern(st.line_w).iter().map(|v| (*v as f32 * zoom).max(1.0)).collect();
     match s.kind {
-        Kind::Line => {
-            if let Some(c) = st.line {
-                let col = color(c, 255);
-                let stroke = Stroke::new(w_px, col);
-                let (mut a, mut b) = s.ends();
-                let (a0, b0) = (a, b);
-                let len = s.w;
-                for (end, tip, from, which) in [(st.begin, a0, b0, 0), (st.end, b0, a0, 1)] {
-                    let Some((mark, cut)) = end.mark(st.line_w, tip, from) else { continue };
-                    if len > 1e-9 {
-                        let f = (cut / len).min(0.45);
-                        let p = (tip.0 + (from.0 - tip.0) * f, tip.1 + (from.1 - tip.1) * f);
-                        if which == 0 {
-                            a = p;
-                        } else {
-                            b = p;
-                        }
-                    }
-                    paint_mark(painter, &mark, to, col, Stroke::new(w_px, col), zoom);
-                }
-                stroke_path(painter, vec![to(a), to(b)], false, stroke, &pattern);
+        Kind::Group => {
+            for m in s.leaves() {
+                paint_shape_as(painter, &m, to, zoom, fonts, false, exact);
             }
         }
-        Kind::Rect | Kind::Ellipse | Kind::Text => {
+        _ if s.is_open() => {
+            if let Some(c) = st.line {
+                let col = color(c, 255);
+                let mut pts = s.outline();
+                let n = pts.len();
+                if n >= 2 {
+                    for (end, at, next) in [(st.begin, 0, 1), (st.end, n - 1, n - 2)] {
+                        let (tip, from) = (pts[at], pts[next]);
+                        let Some((mark, cut)) = end.mark(st.line_w, tip, from) else { continue };
+                        let len = (from.0 - tip.0).hypot(from.1 - tip.1);
+                        if len > 1e-9 {
+                            let f = (cut / len).min(0.45);
+                            pts[at] = (tip.0 + (from.0 - tip.0) * f, tip.1 + (from.1 - tip.1) * f);
+                        }
+                        paint_mark(painter, &mark, to, col, Stroke::new(w_px, col), zoom);
+                    }
+                    stroke_path(painter, pts.into_iter().map(to).collect(), false, Stroke::new(w_px, col), &pattern);
+                }
+            }
+        }
+        _ => {
             let pts: Vec<Pos2> = s.outline().into_iter().map(to).collect();
             if let Some(c) = st.fill {
-                painter.add(EShape::convex_polygon(pts.clone(), color(c, st.fill_alpha()), Stroke::NONE));
+                fill_polygon(painter, &pts, color(c, st.fill_alpha()), exact);
             }
             if let Some(c) = st.line {
                 stroke_path(painter, pts, true, Stroke::new(w_px, color(c, 255)), &pattern);
@@ -217,6 +224,96 @@ pub(crate) fn paint_shape(painter: &egui::Painter, s: &Shape, to: &impl Fn(shape
     }
     if !s.text.is_empty() && !editing {
         paint_text(painter, s, to, zoom, fonts);
+    }
+}
+
+/// Whether a polygon is convex (either turning direction).
+pub fn convex(pts: &[Pos2]) -> bool {
+    let n = pts.len();
+    if n < 4 {
+        return true;
+    }
+    let mut sign = 0.0f32;
+    for i in 0..n {
+        let (a, b, c) = (pts[i], pts[(i + 1) % n], pts[(i + 2) % n]);
+        let z = (b - a).x * (c - b).y - (b - a).y * (c - b).x;
+        if z.abs() > 1e-6 {
+            if sign != 0.0 && z.signum() != sign {
+                return false;
+            }
+            sign = z.signum();
+        }
+    }
+    true
+}
+
+/// Triangles of a simple polygon (ear clipping); `None` if it cannot be cut (e.g. it crosses itself).
+pub fn triangulate(pts: &[Pos2]) -> Option<Vec<[usize; 3]>> {
+    let n = pts.len();
+    if n < 3 {
+        return None;
+    }
+    let area: f32 = (0..n).map(|i| pts[i].x * pts[(i + 1) % n].y - pts[(i + 1) % n].x * pts[i].y).sum();
+    let ccw = area > 0.0;
+    let cross = |a: Pos2, b: Pos2, c: Pos2| (b - a).x * (c - a).y - (b - a).y * (c - a).x;
+    let mut idx: Vec<usize> = (0..n).collect();
+    let mut out = Vec::with_capacity(n - 2);
+    let mut guard = 0;
+    while idx.len() > 3 {
+        guard += 1;
+        if guard > n * n + 10 {
+            return None;
+        }
+        let m = idx.len();
+        let mut cut = None;
+        for k in 0..m {
+            let (i0, i1, i2) = (idx[(k + m - 1) % m], idx[k], idx[(k + 1) % m]);
+            let (a, b, c) = (pts[i0], pts[i1], pts[i2]);
+            let z = cross(a, b, c);
+            if (z > 0.0) != ccw || z.abs() < 1e-9 {
+                continue;
+            }
+            let inside = idx.iter().any(|&j| {
+                if j == i0 || j == i1 || j == i2 {
+                    return false;
+                }
+                let p = pts[j];
+                let (d1, d2, d3) = (cross(a, b, p), cross(b, c, p), cross(c, a, p));
+                if ccw { d1 >= 0.0 && d2 >= 0.0 && d3 >= 0.0 } else { d1 <= 0.0 && d2 <= 0.0 && d3 <= 0.0 }
+            });
+            if !inside {
+                cut = Some((k, [i0, i1, i2]));
+                break;
+            }
+        }
+        let (k, t) = cut?;
+        out.push(t);
+        idx.remove(k);
+    }
+    out.push([idx[0], idx[1], idx[2]]);
+    Some(out)
+}
+
+/// Fill a polygon: convex ones directly, others as triangles (or, `exact`, as one path for PDF).
+fn fill_polygon(painter: &egui::Painter, pts: &[Pos2], fill: Color32, exact: bool) {
+    if convex(pts) || exact {
+        painter.add(EShape::convex_polygon(pts.to_vec(), fill, Stroke::NONE));
+        return;
+    }
+    match triangulate(pts) {
+        Some(tris) => {
+            let mut mesh = egui::epaint::Mesh::default();
+            for p in pts {
+                mesh.colored_vertex(*p, fill);
+            }
+            for t in tris {
+                mesh.add_triangle(t[0] as u32, t[1] as u32, t[2] as u32);
+            }
+            painter.add(EShape::mesh(mesh));
+        }
+        None => {
+            painter.add(EShape::convex_polygon(pts.to_vec(), fill, Stroke::NONE));
+        }
     }
 }
 
@@ -376,8 +473,7 @@ impl ShapeApp {
         self.fmt.last_change = now;
         for s in &mut self.shapes {
             if self.sel.contains(&s.id) {
-                f(&mut s.style);
-                s.style.sanitize();
+                s.restyle(f);
             }
         }
     }
@@ -448,7 +544,7 @@ impl ShapeApp {
             if let Some(id) = hit {
                 self.remember();
                 if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
-                    s.style = st;
+                    s.restyle(&|x| *x = st.clone());
                 }
             }
             if !keep {
@@ -529,8 +625,8 @@ impl ShapeApp {
         }
         let st: Vec<&Style> = sel.iter().map(|s| &s.style).collect();
         let first = st[0].clone();
-        let any_box = sel.iter().any(|s| s.kind != Kind::Line);
-        let any_line = sel.iter().any(|s| s.kind == Kind::Line);
+        let any_box = sel.iter().any(|s| !s.is_open());
+        let any_line = sel.iter().any(|s| s.is_open() || s.kind == Kind::Group);
         let any_rect = sel.iter().any(|s| s.kind == Kind::Rect);
         let focus = self.fmt.focus.take();
         let mut ch: Vec<Change> = Vec::new();

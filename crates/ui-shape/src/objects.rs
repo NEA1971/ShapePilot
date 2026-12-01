@@ -80,6 +80,53 @@ impl ShapeApp {
         self.end_cline_tool();
         self.draw_tool = kind;
         self.obj_drag = None;
+        self.click_pts.clear();
+        match kind {
+            Some(Kind::Poly) => self.set_status(self.t("draw.poly_hint")),
+            Some(Kind::Arc) => self.set_status(self.t("draw.arc_hint")),
+            _ => {}
+        }
+    }
+
+    /// End the polyline being clicked (`closed`: a polygon); an arc needs its three points.
+    pub(crate) fn finish_click_tool(&mut self, closed: bool) {
+        let pts = std::mem::take(&mut self.click_pts);
+        match self.draw_tool {
+            Some(Kind::Poly) if pts.len() >= 2 => {
+                let closed = closed && pts.len() >= 3;
+                self.add_shape(Shape::poly(0, &pts, closed), false);
+            }
+            Some(Kind::Arc) if pts.len() == 3 => self.add_shape(Shape::arc(0, pts[0], pts[2], pts[1]), false),
+            _ => {}
+        }
+    }
+
+    /// A click with the polyline or arc tool at page point `c`.
+    fn click_tool(&mut self, kind: Kind, c: shapes::P, double: bool) {
+        let reach = f64::from(self.snap_px / self.canvas.view.zoom.max(page::ZOOM_MIN));
+        if kind == Kind::Poly {
+            if double {
+                // The first click of the double click put the point already.
+                self.finish_click_tool(false);
+                return;
+            }
+            if self.click_pts.len() >= 3 && self.click_pts.first().is_some_and(|f| (f.0 - c.0).hypot(f.1 - c.1) <= reach) {
+                self.finish_click_tool(true);
+                return;
+            }
+            if self.click_pts.last().is_some_and(|l| (l.0 - c.0).hypot(l.1 - c.1) < 1e-6) {
+                return;
+            }
+            self.click_pts.push(c);
+        } else {
+            if self.click_pts.last().is_some_and(|l| (l.0 - c.0).hypot(l.1 - c.1) < 1e-6) {
+                return;
+            }
+            self.click_pts.push(c);
+            if self.click_pts.len() == 3 {
+                self.finish_click_tool(false);
+            }
+        }
     }
 
     pub(crate) fn delete_selected_shapes(&mut self) {
@@ -279,6 +326,19 @@ impl ShapeApp {
         if let Some(kind) = self.draw_tool {
             if resp.hovered() {
                 ctx.set_cursor_icon(CursorIcon::Crosshair);
+            }
+            if matches!(kind, Kind::Poly | Kind::Arc) {
+                if resp.clicked()
+                    && let Some(c) = cursor
+                {
+                    // Shift: 45° steps from the last point.
+                    let c = match self.click_pts.last() {
+                        Some(l) if mods.shift => constrain(Kind::Line, *l, c),
+                        _ => c,
+                    };
+                    self.click_tool(kind, c, resp.double_clicked());
+                }
+                return resp.hovered();
             }
             if resp.drag_started_by(PointerButton::Primary)
                 && let Some(pr) = press_raw
@@ -526,6 +586,21 @@ impl ShapeApp {
             pos2(s.0, s.1)
         };
         let blue = Color32::from_rgb(30, 120, 230);
+        // The polyline or arc being clicked, to the pointer.
+        if !self.click_pts.is_empty() {
+            let mut pts = self.click_pts.clone();
+            if let Some(c) = self.canvas.cursor.map(p64) {
+                pts.push(c);
+            }
+            let line: Vec<Pos2> = match (self.draw_tool, pts.as_slice()) {
+                (Some(Kind::Arc), [a, b, m]) => shapes::arc_points(*a, *m, *b, 48).into_iter().map(to).collect(),
+                _ => pts.iter().map(|p| to(*p)).collect(),
+            };
+            painter.add(EShape::line(line, Stroke::new(1.5, accent())));
+            for p in &self.click_pts {
+                painter.circle_filled(to(*p), 3.0, accent());
+            }
+        }
         for s in self.shapes.iter().filter(|s| self.sel.contains(&s.id)) {
             let pts: Vec<Pos2> = if s.kind == Kind::Line { s.outline().into_iter().map(to).collect() } else { s.corners().iter().map(|p| to(*p)).collect() };
             let mut closed = pts.clone();

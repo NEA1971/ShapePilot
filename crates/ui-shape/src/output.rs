@@ -162,13 +162,16 @@ fn styled(s: &Shape, mode: ColorMode) -> Shape {
     match mode {
         ColorMode::Color | ColorMode::Gray => {}
         ColorMode::Mono => {
-            if s.style.fill.is_some() {
-                s.style.fill = Some(crate::style::WHITE);
-            }
-            if s.style.line.is_some() {
-                s.style.line = Some(crate::style::BLACK);
-            }
-            s.style.text.color = crate::style::BLACK;
+            let f = |st: &mut crate::style::Style| {
+                if st.fill.is_some() {
+                    st.fill = Some(crate::style::WHITE);
+                }
+                if st.line.is_some() {
+                    st.line = Some(crate::style::BLACK);
+                }
+                st.text.color = crate::style::BLACK;
+            };
+            s.restyle(&f);
         }
     }
     s
@@ -587,7 +590,7 @@ impl ShapeApp {
         }
         let to64 = |p: crate::shapes::P| to((p.0 as f32, p.1 as f32));
         for s in &shapes {
-            crate::format::paint_shape(&painter, &styled(s, mode), &to64, Z, &self.fonts, false);
+            crate::format::paint_shape_as(&painter, &styled(s, mode), &to64, Z, &self.fonts, false, true);
         }
         let out = ctx.graphics(|g| g.get(layer).map(|l| l.all_entries().map(|c| c.shape.clone()).collect()).unwrap_or_default());
         ((w, h), out)

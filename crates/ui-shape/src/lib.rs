@@ -14,6 +14,7 @@ mod clines;
 pub mod commands;
 mod dialogs;
 pub mod docfile;
+mod arrange;
 mod fonts;
 pub mod output;
 mod format;
@@ -183,6 +184,12 @@ pub struct ShapeApp {
     pub file_dialog: Option<docfile::FileDialog>,
     /// PDF export and printing.
     output: output::Output,
+    /// Clipboard work asked for by a command.
+    clip_ask: Option<arrange::ClipAsk>,
+    /// The align or distribute window.
+    arrange_win: Option<arrange::ArrangeWin>,
+    /// Points clicked so far with the polyline or arc tool.
+    click_pts: Vec<shapes::P>,
 }
 
 impl ShapeApp {
@@ -236,6 +243,9 @@ impl ShapeApp {
             files: docfile::Files::default(),
             file_dialog: None,
             output: output::Output::default(),
+            clip_ask: None,
+            arrange_win: None,
+            click_pts: Vec::new(),
         }
     }
 
@@ -405,6 +415,8 @@ impl ShapeApp {
         self.color_dialog(ui.ctx());
         self.file_windows(ui.ctx());
         self.output_windows(ui.ctx());
+        self.arrange_window(ui.ctx());
+        self.clipboard_frame(ui.ctx());
         let ctx = ui.ctx().clone();
         self.floating_windows(&ctx);
         self.bar_dnd(ui);
@@ -447,10 +459,24 @@ impl ShapeApp {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
+        self.clipboard_events(ctx);
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::D)) {
+            self.duplicate();
+        }
+        if !self.click_pts.is_empty() {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+                self.finish_click_tool(false);
+            }
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Backspace)) {
+                self.click_pts.pop();
+            }
+        }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             if self.fmt.pipette.is_some() || self.fmt.painter.is_some() {
                 self.fmt.pipette = None;
                 self.fmt.painter = None;
+            } else if !self.click_pts.is_empty() {
+                self.click_pts.clear();
             } else if self.draw_tool.is_some() {
                 self.set_draw_tool(None);
             } else {
@@ -583,6 +609,25 @@ impl ShapeApp {
             "draw.line" => self.set_draw_tool(Some(shapes::Kind::Line)),
             "tool.text" => self.set_draw_tool(Some(shapes::Kind::Text)),
             "tool.pointer" => self.set_draw_tool(None),
+            "draw.polyline" => self.set_draw_tool(Some(shapes::Kind::Poly)),
+            "draw.arc" => self.set_draw_tool(Some(shapes::Kind::Arc)),
+            "edit.copy" => self.clip_ask = Some(arrange::ClipAsk::Copy),
+            "edit.cut" => self.clip_ask = Some(arrange::ClipAsk::Cut),
+            "edit.paste" => self.clip_ask = Some(arrange::ClipAsk::Paste),
+            "edit.duplicate" => self.duplicate(),
+            "shape.group" => self.group_selection(),
+            "shape.ungroup" => self.ungroup_selection(),
+            "shape.front" => self.reorder(true, true),
+            "shape.back" => self.reorder(true, false),
+            "shape.forward" => self.reorder(false, true),
+            "shape.backward" => self.reorder(false, false),
+            "shape.align" => self.arrange_win = Some(arrange::ArrangeWin::Align),
+            "shape.distribute" => self.arrange_win = Some(arrange::ArrangeWin::Distribute),
+            "shape.flip_h" => self.flip_selection(true),
+            "shape.flip_v" => self.flip_selection(false),
+            "shape.rotate_left" => self.turn_selection(90.0),
+            "shape.rotate_right" => self.turn_selection(-90.0),
+            "shape.rotate_180" => self.turn_selection(180.0),
             "format.fill" => self.open_format(0),
             "format.line" | "format.corners" => self.open_format(1),
             "format.text" => self.open_format(2),
@@ -622,6 +667,8 @@ impl ShapeApp {
             "draw.ellipse" => self.draw_tool == Some(shapes::Kind::Ellipse),
             "draw.line" => self.draw_tool == Some(shapes::Kind::Line),
             "tool.text" => self.draw_tool == Some(shapes::Kind::Text),
+            "draw.polyline" => self.draw_tool == Some(shapes::Kind::Poly),
+            "draw.arc" => self.draw_tool == Some(shapes::Kind::Arc),
             "edit.format_painter" => self.fmt.painter.is_some(),
             _ if commands::is_toggle(id) => self.toggles.contains(id),
             _ => {

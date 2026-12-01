@@ -377,7 +377,7 @@ impl ShapeApp {
             .pages
             .into_iter()
             .map(|p| {
-                max_id = p.shapes.iter().map(|s| s.id).fold(max_id, u64::max);
+                max_id = p.shapes.iter().map(crate::shapes::Shape::max_id).fold(max_id, u64::max);
                 PageEntry { name: p.name, settings: p.settings, frame: p.frame, view: p.view, shapes: p.shapes, history: Default::default() }
             })
             .collect();
