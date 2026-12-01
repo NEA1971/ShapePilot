@@ -353,7 +353,7 @@ impl ShapeApp {
                 self.load_drawing(d, if template { None } else { Some(p.to_path_buf()) });
                 self.remove_recovery();
                 if !template {
-                    self.add_recent(p);
+                    self.add_recent_file(p);
                 }
                 let mut msg = self.t(if template { "file.opened_template" } else { "file.opened" }).replace("{}", &file_name(p));
                 if warnings.iter().any(|w| w.starts_with("newer:")) {
@@ -370,7 +370,7 @@ impl ShapeApp {
     }
 
     /// Put `p` first in the recent files (pinned ones stay).
-    pub(crate) fn add_recent(&mut self, p: &Path) {
+    pub(crate) fn add_recent_file(&mut self, p: &Path) {
         let pinned = self.files.recent.iter().any(|r| r.path == p && r.pinned);
         self.files.recent.retain(|r| r.path != p);
         self.files.recent.insert(0, RecentFile { path: p.to_path_buf(), pinned });
@@ -407,7 +407,7 @@ impl ShapeApp {
                 } else {
                     self.files.path = Some(path.to_path_buf());
                     self.mark_saved();
-                    self.add_recent(path);
+                    self.add_recent_file(path);
                     self.remove_recovery();
                     let mut msg = self.t("file.saved").replace("{}", &file_name(path));
                     if let Some(w) = warning {
@@ -862,10 +862,10 @@ mod tests {
     #[test]
     fn recent_files_keep_pinned_ones() {
         let mut a = ShapeApp::new("t", crate::Lang::De);
-        a.add_recent(Path::new("/a.spdx"));
+        a.add_recent_file(Path::new("/a.spdx"));
         a.file_act(FileAct::Pin(PathBuf::from("/a.spdx")));
         for i in 0..15 {
-            a.add_recent(&PathBuf::from(format!("/f{i}.spdx")));
+            a.add_recent_file(&PathBuf::from(format!("/f{i}.spdx")));
         }
         assert_eq!(a.files.recent.len(), RECENT_MAX);
         assert!(a.files.recent.iter().any(|r| r.path == Path::new("/a.spdx") && r.pinned));
