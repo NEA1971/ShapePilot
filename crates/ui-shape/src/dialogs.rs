@@ -512,6 +512,10 @@ impl ShapeApp {
                         ui.label(tr(lang, "opt.template_dir"));
                         ui.add(egui::TextEdit::singleline(&mut so.template_dir).desired_width(260.0).hint_text(tr(lang, "opt.template_dir_hint")));
                     });
+                    ui.horizontal(|ui| {
+                        ui.label(tr(lang, "opt.stencil_dir"));
+                        ui.add(egui::TextEdit::singleline(&mut so.stencil_dir).desired_width(260.0).hint_text(tr(lang, "opt.stencil_dir_hint")));
+                    });
                     b = buttons(ui, lang, false);
                 }
             });

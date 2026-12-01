@@ -56,11 +56,13 @@ pub struct SaveOpts {
     pub minutes: u32,
     /// Template folder; empty is Documents/ShapePilot/Vorlagen.
     pub template_dir: String,
+    /// Stencil folder; empty is Documents/ShapePilot/Schablonen.
+    pub stencil_dir: String,
 }
 
 impl Default for SaveOpts {
     fn default() -> Self {
-        SaveOpts { backup: true, beside: true, auto: true, minutes: 5, template_dir: String::new() }
+        SaveOpts { backup: true, beside: true, auto: true, minutes: 5, template_dir: String::new(), stencil_dir: String::new() }
     }
 }
 
@@ -71,6 +73,7 @@ struct Stored {
     opts: SaveOpts,
     recent: Vec<RecentFile>,
     print: crate::output::PrintPrefs,
+    stencils: Option<crate::stencils::StencilPrefs>,
 }
 
 /// What to do once unsaved changes are dealt with.
@@ -220,7 +223,7 @@ impl ShapeApp {
 
     /// The recent files and save options to store under [`crate::FILES_KEY`].
     pub fn files_json(&self) -> String {
-        serde_json::to_string(&Stored { opts: self.files.opts.clone(), recent: self.files.recent.clone(), print: self.output.prefs.clone() }).unwrap_or_default()
+        serde_json::to_string(&Stored { opts: self.files.opts.clone(), recent: self.files.recent.clone(), print: self.output.prefs.clone(), stencils: Some(self.stencil_prefs()) }).unwrap_or_default()
     }
 
     /// Use stored [`Self::files_json`].
@@ -232,6 +235,9 @@ impl ShapeApp {
             self.files.opts = s.opts;
             s.print.margins = s.print.margins.map(|m| if m.is_finite() { m.clamp(0.0, 50.0) } else { crate::output::DEFAULT_MARGIN });
             self.output.prefs = s.print;
+            if let Some(p) = s.stencils {
+                self.apply_stencil_prefs(p);
+            }
         }
     }
 
@@ -336,7 +342,7 @@ impl ShapeApp {
             })
             .collect();
         let meta = Meta { program: format!("ShapePilot {}", self.version), current: self.current, props: self.doc.clone(), ..Meta::default() };
-        Drawing { meta, pages, frames: self.frames.clone() }
+        Drawing { meta, pages, frames: self.frames.clone(), masters: self.doc_masters.clone() }
     }
 
     /// What decides whether the drawing changed: everything but the views.
@@ -347,7 +353,7 @@ impl ShapeApp {
         }
         d.meta.current = 0;
         d.meta.program.clear();
-        serde_json::to_string(&(&d.meta, &d.pages, &d.frames)).unwrap_or_default()
+        serde_json::to_string(&(&d.meta, &d.pages, &d.frames, &d.masters)).unwrap_or_default()
     }
 
     /// The current state counts as saved.
@@ -392,6 +398,7 @@ impl ShapeApp {
             None => self.canvas.fit = Some(crate::canvas::Fit::WholePage),
         }
         self.frames = d.frames;
+        self.doc_masters = d.masters;
         self.doc = d.meta.props;
         self.next_id = max_id + 1;
         self.sel.clear();
@@ -408,7 +415,7 @@ impl ShapeApp {
     pub(crate) fn new_drawing(&mut self) {
         let page = PageFile { name: format!("{}-1", self.t("page.prefix")), settings: self.default_page.clone(), ..PageFile::default() };
         let props = crate::frames::DocProps { english: self.default_english, date_fmt: self.default_date, ..Default::default() };
-        let d = Drawing { meta: Meta { props, ..Meta::default() }, pages: vec![page], frames: Vec::new() };
+        let d = Drawing { meta: Meta { props, ..Meta::default() }, pages: vec![page], frames: Vec::new(), masters: Vec::new() };
         self.load_drawing(d, None);
         self.remove_recovery();
         self.release_lock();

@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::frames::{DocProps, FrameTemplate};
 use crate::page::{PageSettings, View};
 use crate::shapes::Shape;
+use crate::stencil::Master;
 
 /// Version of the file layout written by this program.
 pub const FORMAT: u32 = 1;
@@ -67,6 +68,8 @@ pub struct Drawing {
     pub meta: Meta,
     pub pages: Vec<PageFile>,
     pub frames: Vec<FrameTemplate>,
+    /// The document stencil: masters used in the drawing.
+    pub masters: Vec<Master>,
 }
 
 fn page_name(i: usize) -> String {
@@ -89,6 +92,7 @@ pub fn write(d: &Drawing) -> Result<Vec<u8>, String> {
         part(&page_name(i), json(p)?)?;
     }
     part("frames.json", json(&d.frames)?)?;
+    part("masters.json", json(&d.masters)?)?;
     let cur = z.finish().map_err(|e| e.to_string())?;
     Ok(cur.into_inner())
 }
@@ -147,8 +151,13 @@ pub fn read(bytes: &[u8]) -> Result<(Drawing, Vec<String>), String> {
     for f in &mut frames {
         f.sanitize();
     }
+    let mut masters: Vec<Master> = text("masters.json").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    masters.truncate(10_000);
+    for m in &mut masters {
+        m.shape.sanitize();
+    }
     meta.current = meta.current.min(pages.len() - 1);
-    Ok((Drawing { meta, pages, frames }, warnings))
+    Ok((Drawing { meta, pages, frames, masters }, warnings))
 }
 
 /// Where the copy of the previous version goes when saving.
@@ -243,7 +252,8 @@ mod tests {
         let p2 = PageFile { name: "Seite 2".into(), ..PageFile::default() };
         let mut meta = Meta { program: "ShapePilot test".into(), current: 1, ..Meta::default() };
         meta.props.title = "Titel".into();
-        Drawing { meta, pages: vec![p1, p2], frames: FrameTemplate::presets().into_iter().take(2).collect() }
+        let masters = crate::stencil::builtin(false).remove(1).masters.into_iter().take(2).collect();
+        Drawing { meta, pages: vec![p1, p2], frames: FrameTemplate::presets().into_iter().take(2).collect(), masters }
     }
 
     #[test]
@@ -254,6 +264,7 @@ mod tests {
         assert!(w.is_empty(), "{w:?}");
         assert_eq!(r.pages, d.pages);
         assert_eq!(r.frames, d.frames);
+        assert_eq!(r.masters, d.masters);
         assert_eq!(r.meta.props, d.meta.props);
         assert_eq!(r.meta.current, 1);
         assert_eq!(r.meta.pages, vec!["pages/seite-1.json".to_string(), "pages/seite-2.json".to_string()]);

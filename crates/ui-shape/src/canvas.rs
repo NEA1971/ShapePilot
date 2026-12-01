@@ -231,6 +231,7 @@ impl ShapeApp {
         // Shapes first (handles, shapes, drawing tools); guide lines lying over a shape still win.
         let over_line = self.canvas.drag != Drag::None
             || pointer.is_some_and(|p| self.cross_at(center, p).is_some() || self.guide_at(center, p).is_some() || self.cline_at(center, p).is_some());
+        self.master_drop_input(resp);
         let objects_busy = self.object_input(ui, resp, center, pointer, over_line);
 
         // Guide crosses, guides and construction lines: hover, select, drag with the left button.

@@ -60,6 +60,9 @@ pub struct Shape {
     /// Size at which `pts` and `children` were given; a larger box scales them.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub base: P,
+    /// The master this shape was made from (id in the document stencil).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master: Option<String>,
 }
 
 fn is_zero(p: &P) -> bool {
@@ -176,6 +179,7 @@ impl Shape {
                 closed: false,
                 children: Vec::new(),
                 base: (0.0, 0.0),
+                master: None,
             },
         }
     }
@@ -197,6 +201,7 @@ impl Shape {
             closed: false,
             children: Vec::new(),
             base: (0.0, 0.0),
+            master: None,
         }
     }
 
@@ -364,8 +369,8 @@ impl Shape {
         let m = |p: P| if horizontal { (2.0 * about.0 - p.0, p.1) } else { (p.0, 2.0 * about.1 - p.1) };
         if self.kind == Kind::Line {
             let (a, b) = self.ends();
-            let (text, refp, style) = (std::mem::take(&mut self.text), self.refp, std::mem::take(&mut self.style));
-            *self = Shape { text, refp, style, ..Shape::line(self.id, m(a), m(b)) };
+            let (text, refp, style, master) = (std::mem::take(&mut self.text), self.refp, std::mem::take(&mut self.style), self.master.take());
+            *self = Shape { text, refp, style, master, ..Shape::line(self.id, m(a), m(b)) };
             return;
         }
         self.pin = m(self.pin);
@@ -625,7 +630,8 @@ impl Shape {
         let text = std::mem::take(&mut self.text);
         let refp = self.refp;
         let style = std::mem::take(&mut self.style);
-        *self = Shape { text, refp, style, ..Shape::line(self.id, a, b) };
+        let master = self.master.take();
+        *self = Shape { text, refp, style, master, ..Shape::line(self.id, a, b) };
     }
 
     /// Turn so that the turning handle points at `p`; with `step` (degrees) in steps.
@@ -682,6 +688,9 @@ impl Shape {
         self.h = if self.kind == Kind::Line { 0.0 } else { fin(self.h).abs() };
         self.angle = norm_angle(fin(self.angle));
         self.text.truncate(10_000);
+        if let Some(m) = &mut self.master {
+            m.truncate(200);
+        }
         self.refp = (self.refp.0.clamp(-1, 1), self.refp.1.clamp(-1, 1));
         self.style.sanitize();
     }

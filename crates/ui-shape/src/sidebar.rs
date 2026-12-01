@@ -956,9 +956,7 @@ impl ShapeApp {
             Content::Lines => self.lines_ui(ui),
             Content::SizePosition => self.size_position_ui(ui),
             Content::Format => self.format_ui(ui),
-            Content::Stencils => {
-                ui.label(RichText::new(tr(lang, "stencils.empty")).small().weak());
-            }
+            Content::Stencils => self.stencils_ui(ui),
             _ => {
                 ui.label(RichText::new(tr(lang, "bar.soon")).small().weak());
             }

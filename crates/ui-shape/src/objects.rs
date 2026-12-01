@@ -601,6 +601,15 @@ impl ShapeApp {
                 painter.circle_filled(to(*p), 3.0, accent());
             }
         }
+        // A master dragged over the page: its outline where it would land.
+        if let (Some(m), Some(c)) = (&self.drop_hover, self.canvas.cursor) {
+            let s = m.instance(p64(c));
+            let mut pts: Vec<Pos2> = if s.is_open() { s.outline().into_iter().map(to).collect() } else { s.corners().iter().map(|p| to(*p)).collect() };
+            if !s.is_open() && let Some(f) = pts.first().copied() {
+                pts.push(f);
+            }
+            painter.extend(EShape::dashed_line(&pts, Stroke::new(1.5, accent()), 5.0, 3.0));
+        }
         for s in self.shapes.iter().filter(|s| self.sel.contains(&s.id)) {
             let pts: Vec<Pos2> = if s.kind == Kind::Line { s.outline().into_iter().map(to).collect() } else { s.corners().iter().map(|p| to(*p)).collect() };
             let mut closed = pts.clone();

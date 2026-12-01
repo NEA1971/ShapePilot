@@ -15,6 +15,7 @@ pub mod commands;
 mod dialogs;
 pub mod docfile;
 mod arrange;
+mod stencils;
 mod fonts;
 pub mod output;
 mod format;
@@ -27,6 +28,7 @@ pub mod i18n;
 pub mod icons;
 pub use cadcraft_shapes::page;
 pub use cadcraft_shapes::shapes;
+pub use cadcraft_shapes::stencil;
 pub use cadcraft_shapes::style;
 mod pages;
 mod sidebar;
@@ -190,6 +192,12 @@ pub struct ShapeApp {
     arrange_win: Option<arrange::ArrangeWin>,
     /// Points clicked so far with the polyline or arc tool.
     click_pts: Vec<shapes::P>,
+    /// The document stencil: masters used in the drawing.
+    doc_masters: Vec<stencil::Master>,
+    /// The Shapes window.
+    stencils: stencils::Stencils,
+    /// A master dragged over the canvas.
+    drop_hover: Option<stencil::Master>,
 }
 
 impl ShapeApp {
@@ -246,6 +254,9 @@ impl ShapeApp {
             clip_ask: None,
             arrange_win: None,
             click_pts: Vec::new(),
+            doc_masters: Vec::new(),
+            stencils: stencils::Stencils::default(),
+            drop_hover: None,
         }
     }
 
@@ -417,6 +428,7 @@ impl ShapeApp {
         self.output_windows(ui.ctx());
         self.arrange_window(ui.ctx());
         self.clipboard_frame(ui.ctx());
+        self.drag_label(ui.ctx());
         let ctx = ui.ctx().clone();
         self.floating_windows(&ctx);
         self.bar_dnd(ui);
@@ -615,6 +627,12 @@ impl ShapeApp {
             "edit.cut" => self.clip_ask = Some(arrange::ClipAsk::Cut),
             "edit.paste" => self.clip_ask = Some(arrange::ClipAsk::Paste),
             "edit.duplicate" => self.duplicate(),
+            "window.doc_stencil" => {
+                self.stencils.show_doc = !self.stencils.show_doc;
+                if self.stencils.show_doc && !self.bars.shown(sidebar::Content::Stencils) {
+                    self.bars.toggle(sidebar::Content::Stencils);
+                }
+            }
             "shape.group" => self.group_selection(),
             "shape.ungroup" => self.ungroup_selection(),
             "shape.front" => self.reorder(true, true),
@@ -668,6 +686,7 @@ impl ShapeApp {
             "draw.line" => self.draw_tool == Some(shapes::Kind::Line),
             "tool.text" => self.draw_tool == Some(shapes::Kind::Text),
             "draw.polyline" => self.draw_tool == Some(shapes::Kind::Poly),
+            "window.doc_stencil" => self.stencils.show_doc,
             "draw.arc" => self.draw_tool == Some(shapes::Kind::Arc),
             "edit.format_painter" => self.fmt.painter.is_some(),
             _ if commands::is_toggle(id) => self.toggles.contains(id),
