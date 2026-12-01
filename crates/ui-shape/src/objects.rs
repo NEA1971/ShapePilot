@@ -200,6 +200,10 @@ impl ShapeApp {
         }
         let mods = ui.input(|i| i.modifiers);
         let raw = pointer.map(|p| p64(self.canvas.view.to_page(center, (p.x, p.y))));
+        // A drag is only recognised after the pointer has moved a few points: what it starts
+        // from is where the button went down.
+        let press = ui.input(|i| i.pointer.press_origin());
+        let press_raw = press.map(|p| self.canvas.view.to_page(center, (p.x, p.y)));
         let cursor = self.canvas.cursor.map(p64);
         let ctx = ui.ctx().clone();
 
@@ -213,8 +217,8 @@ impl ShapeApp {
                     }
                 }
                 ObjDrag::Move { grab, ref orig, copy } => {
-                    if let Some(r) = raw {
-                        let delta = self.move_delta(grab, r, orig);
+                    if let Some(c) = cursor {
+                        let delta = (c.0 - grab.0, c.1 - grab.1);
                         let mut now = orig.clone();
                         for s in &mut now {
                             if self.sel.contains(&s.id) {
@@ -257,9 +261,12 @@ impl ShapeApp {
                 ctx.set_cursor_icon(CursorIcon::Crosshair);
             }
             if resp.drag_started_by(PointerButton::Primary)
-                && let Some(c) = cursor
+                && let Some(pr) = press_raw
             {
-                self.obj_drag = Some(ObjDrag::Draw { kind, a: c, b: c });
+                let (a, _, _) = self.snap_full(pr, &[]);
+                let a = p64(a);
+                let b = cursor.unwrap_or(a);
+                self.obj_drag = Some(ObjDrag::Draw { kind, a, b });
             } else if resp.clicked()
                 && kind == Kind::Text
                 && let Some(c) = cursor
@@ -291,6 +298,11 @@ impl ShapeApp {
             }
         }
         if resp.drag_started_by(PointerButton::Primary) {
+            // Handle, shape or empty space where the button went down.
+            let start = press.unwrap_or(p);
+            let start_raw = press_raw.map_or(r, p64);
+            let handle = self.handle_at(center, start);
+            let hit = if handle.is_some() { None } else { self.shape_at(start_raw) };
             if let Some((id, h)) = handle {
                 self.obj_drag = Some(ObjDrag::Handle { id, handle: h, orig: self.shapes.clone() });
             } else if let Some(id) = hit {
@@ -302,9 +314,10 @@ impl ShapeApp {
                     }
                 }
                 self.canvas.selected = None;
-                self.obj_drag = Some(ObjDrag::Move { grab: r, orig: self.shapes.clone(), copy: mods.command || mods.ctrl });
+                let base = self.move_base(id, start_raw);
+                self.obj_drag = Some(ObjDrag::Move { grab: base, orig: self.shapes.clone(), copy: mods.command || mods.ctrl });
             } else {
-                self.obj_drag = Some(ObjDrag::Rubber { a: r, b: r });
+                self.obj_drag = Some(ObjDrag::Rubber { a: start_raw, b: r });
             }
             return true;
         }
@@ -339,35 +352,18 @@ impl ShapeApp {
         handle.is_some() || hit.is_some() && !over_line
     }
 
-    /// The move of the selection for a pointer at `r` taken at `grab`, snapped so that a corner,
-    /// middle or centre of the grabbed shape lands on a snap point.
-    fn move_delta(&self, grab: shapes::P, r: shapes::P, orig: &[Shape]) -> shapes::P {
-        let d = (r.0 - grab.0, r.1 - grab.1);
-        if !self.toggles.contains("snap.enabled") {
-            return d;
-        }
-        let zoom = self.canvas.view.zoom.max(page::ZOOM_MIN);
-        let tol = f64::from(PICK_PX / zoom);
-        let Some(main) = orig.iter().rev().find(|s| self.sel.contains(&s.id) && s.hit(grab, tol)).or_else(|| orig.iter().find(|s| self.sel.contains(&s.id))) else {
-            return d;
-        };
-        let mut best: Option<(shapes::P, f64)> = None;
-        for (p, _) in main.snap_points() {
-            let moved = (p.0 + d.0, p.1 + d.1);
-            let (s, f, _) = self.snap_full(p32(moved), &self.sel);
-            if !(f.0 || f.1) {
-                continue;
-            }
-            let corr = (if f.0 { f64::from(s.0) - moved.0 } else { 0.0 }, if f.1 { f64::from(s.1) - moved.1 } else { 0.0 });
-            let len = corr.0.hypot(corr.1);
-            if best.is_none_or(|b| len < b.1) {
-                best = Some((corr, len));
-            }
-        }
-        match best {
-            Some((c, _)) => (d.0 + c.0, d.1 + c.1),
-            None => d,
-        }
+    /// The base point of a move, as in CAD: where the shape was taken, or the shape's corner,
+    /// middle or centre if it was taken near one. The base point then goes exactly onto the
+    /// snapped pointer, so a corner taken at a corner lands on a guide cross, a grid point …
+    fn move_base(&self, id: u64, at: shapes::P) -> shapes::P {
+        let Some(s) = self.shapes.iter().find(|s| s.id == id) else { return at };
+        let reach = f64::from(self.snap_px.clamp(2.0, 50.0) / self.canvas.view.zoom.max(page::ZOOM_MIN));
+        s.snap_points()
+            .into_iter()
+            .map(|(p, _)| (p, (p.0 - at.0).hypot(p.1 - at.1)))
+            .filter(|(_, d)| *d <= reach)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(at, |(p, _)| p)
     }
 
     /// End a mouse action on shapes.
@@ -556,6 +552,14 @@ impl ShapeApp {
             }
         }
         match &self.obj_drag {
+            Some(ObjDrag::Move { grab, .. }) => {
+                if let Some(c) = self.canvas.cursor {
+                    let q = v.to_screen(center, c);
+                    let q = pos2(q.0, q.1);
+                    painter.circle_stroke(q, 5.0, Stroke::new(2.0, accent()));
+                    painter.line_segment([to(*grab), q], Stroke::new(1.0, accent().gamma_multiply(0.5)));
+                }
+            }
             Some(ObjDrag::Rubber { a, b }) => {
                 let r = Rect::from_two_pos(to(*a), to(*b));
                 painter.rect(r, 0.0, blue.gamma_multiply(0.08), Stroke::new(1.0, blue), StrokeKind::Middle);
@@ -799,6 +803,17 @@ mod tests {
         assert_eq!(k, PointKind::Center);
         let id = a.shapes[0].id;
         assert!(a.snap_to_shapes((50.5, 29.6), 2.5, &[id]).is_none());
+    }
+
+    #[test]
+    fn move_base_is_the_nearest_shape_point() {
+        let mut a = app();
+        a.add_shape(Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (20.0, 10.0)), false);
+        let id = a.shapes[0].id;
+        // Taken near the top right corner: that corner is the base point.
+        assert_eq!(a.move_base(id, (19.5, 9.4)), (20.0, 10.0));
+        // Taken in the open: where it was taken.
+        assert_eq!(a.move_base(id, (6.0, 3.0)), (6.0, 3.0));
     }
 
     #[test]
