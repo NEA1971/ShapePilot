@@ -12,8 +12,6 @@ const PICK_PX: f32 = 5.0;
 const HANDLE_PX: f32 = 7.0;
 /// Distance of the turning handle above the top edge, in screen points.
 const ROT_PX: f32 = 22.0;
-/// Text height inside shapes for now (mm on paper); formatting comes with 0.5.1.
-pub const TEXT_MM: f64 = 3.5;
 
 /// What the mouse is doing with shapes.
 #[derive(Clone, Debug, PartialEq)]
@@ -207,6 +205,12 @@ impl ShapeApp {
         let press_raw = press.map(|p| self.canvas.view.to_page(center, (p.x, p.y)));
         let cursor = self.canvas.cursor.map(p64);
         let ctx = ui.ctx().clone();
+
+        // Eyedropper and Format Painter take the clicks while they are on.
+        if self.fmt.pipette.is_some() || self.fmt.painter.is_some() {
+            let hit = raw.and_then(|p| self.shape_at(p));
+            return self.format_tools_input(ui, resp, hit);
+        }
 
         // A shape being drawn, moved, changed or a selection rectangle.
         if let Some(d) = self.obj_drag.clone() {
@@ -435,6 +439,7 @@ impl ShapeApp {
     pub(crate) fn add_shape(&mut self, mut s: Shape, edit_text: bool) {
         self.remember();
         s.id = self.new_id();
+        s.style = if s.kind == Kind::Text { self.default_style.for_text() } else { self.default_style.clone() };
         s.sanitize();
         let id = s.id;
         self.shapes.push(s);
@@ -476,10 +481,16 @@ impl ShapeApp {
         let zoom = self.canvas.view.zoom;
         let c = self.canvas.view.to_screen(center, p32(s.pin));
         let w = ((s.w as f32) * zoom).max(80.0);
-        let font = FontId::proportional((TEXT_MM as f32 * zoom).clamp(9.0, 60.0));
+        let t = &s.style.text;
+        let (font, _, _) = crate::format::text_font(ui.ctx(), &self.fonts, t, (t.size_mm() as f32 * zoom).clamp(9.0, 60.0));
+        let align = match t.halign {
+            crate::style::HAlign::Left => Align::Min,
+            crate::style::HAlign::Center => Align::Center,
+            crate::style::HAlign::Right => Align::Max,
+        };
         let mut done = false;
         egui::Area::new(egui::Id::new(("sp_text_edit", id))).order(egui::Order::Foreground).fixed_pos(pos2(c.0 - w / 2.0, c.1 - 14.0)).show(ui.ctx(), |ui| {
-            let r = ui.add(egui::TextEdit::multiline(&mut text).desired_width(w).desired_rows(1).font(font).horizontal_align(Align::Center));
+            let r = ui.add(egui::TextEdit::multiline(&mut text).desired_width(w).desired_rows(1).font(font).horizontal_align(align));
             if first {
                 r.request_focus();
             }
@@ -501,24 +512,9 @@ impl ShapeApp {
             let s = v.to_screen(center, p32(p));
             pos2(s.0, s.1)
         };
-        let ink = Color32::from_gray(25);
-        let stroke = Stroke::new((0.25 * zoom).max(1.0), ink);
         for s in &self.shapes {
             let editing = self.text_edit.as_ref().is_some_and(|t| t.0 == s.id);
-            match s.kind {
-                Kind::Line => {
-                    let (a, b) = s.ends();
-                    painter.line_segment([to(a), to(b)], stroke);
-                }
-                Kind::Rect | Kind::Ellipse => {
-                    let pts: Vec<Pos2> = s.outline().into_iter().map(to).collect();
-                    painter.add(EShape::convex_polygon(pts, Color32::WHITE, stroke));
-                }
-                Kind::Text => {}
-            }
-            if !s.text.is_empty() && !editing {
-                paint_text(painter, s, &to, zoom);
-            }
+            crate::format::paint_shape(painter, s, &to, zoom, &self.fonts, editing);
         }
     }
 
@@ -752,27 +748,6 @@ fn constrain(kind: Kind, a: shapes::P, b: shapes::P) -> shapes::P {
     }
     let m = dx.abs().max(dy.abs());
     (a.0 + m * dx.signum(), a.1 + m * dy.signum())
-}
-
-/// The text of a shape, centred and turned with it.
-fn paint_text(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32) {
-    let px = TEXT_MM as f32 * zoom;
-    if px < 3.0 {
-        return;
-    }
-    let wrap = if s.kind == Kind::Line { f32::INFINITY } else { ((s.w as f32) * zoom).max(px) };
-    let mut job = egui::text::LayoutJob::simple(s.text.clone(), FontId::proportional(px), Color32::from_gray(20), wrap);
-    job.halign = Align::Center;
-    let galley = painter.layout_job(job);
-    let c = to(s.pin);
-    let ang = -(s.angle as f32).to_radians();
-    let h = galley.size().y;
-    // From the centre up by half the height, turned like the shape.
-    let off = vec2(0.0, -h / 2.0);
-    let (sn, cs) = ang.sin_cos();
-    let rot = vec2(off.x * cs - off.y * sn, off.x * sn + off.y * cs);
-    let pos = c + rot;
-    painter.add(egui::epaint::TextShape::new(pos, galley, Color32::from_gray(20)).with_angle(ang));
 }
 
 #[cfg(test)]

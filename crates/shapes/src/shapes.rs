@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::style::Style;
+
 /// The kinds of shapes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Kind {
@@ -37,6 +39,9 @@ pub struct Shape {
     /// the point that snaps when the shape is moved and the centre it turns around.
     #[serde(default)]
     pub refp: (i8, i8),
+    /// Fill, line, corners and text format.
+    #[serde(default)]
+    pub style: Style,
 }
 
 /// The kind of a snap point.
@@ -111,6 +116,7 @@ impl Shape {
                 angle: 0.0,
                 text: String::new(),
                 refp: (0, 0),
+                style: Style::default(),
             },
         }
     }
@@ -127,6 +133,7 @@ impl Shape {
             angle: if dx == 0.0 && dy == 0.0 { 0.0 } else { dy.atan2(dx).to_degrees() },
             text: String::new(),
             refp: (0, 0),
+            style: Style::default(),
         }
     }
 
@@ -165,8 +172,28 @@ impl Shape {
                     self.to_page((self.w / 2.0 * t.cos(), self.h / 2.0 * t.sin()))
                 })
                 .collect(),
+            Kind::Rect if self.corner_radius() > 1e-9 => self.rounded(self.corner_radius()),
             Kind::Rect | Kind::Text => self.corners().to_vec(),
         }
+    }
+
+    /// The corner radius in effect: at most half the shorter side.
+    pub fn corner_radius(&self) -> f64 {
+        if self.kind == Kind::Rect { self.style.radius.min(self.w / 2.0).min(self.h / 2.0).max(0.0) } else { 0.0 }
+    }
+
+    /// Outline of the box with rounded corners of radius `r` (9 points per corner).
+    fn rounded(&self, r: f64) -> Vec<P> {
+        let (a, b) = (self.w / 2.0 - r, self.h / 2.0 - r);
+        let mut v = Vec::with_capacity(36);
+        for (k, (cx, cy)) in [(a, -b), (a, b), (-a, b), (-a, -b)].into_iter().enumerate() {
+            let start = -90.0 + 90.0 * k as f64;
+            for i in 0..9 {
+                let t = (start + 90.0 * f64::from(i) / 8.0).to_radians();
+                v.push(self.to_page((cx + r * t.cos(), cy + r * t.sin())));
+            }
+        }
+        v
     }
 
     /// The edges of the outline as segments.
@@ -191,6 +218,8 @@ impl Shape {
                 let (a, b) = self.ends();
                 seg_dist(p, a, b) <= tol
             }
+            // Without fill only the outline (and the text) can be picked, like Visio.
+            Kind::Rect | Kind::Ellipse if self.style.fill.is_none() && self.text.trim().is_empty() => self.segments().iter().any(|(a, b)| seg_dist(p, *a, *b) <= tol),
             Kind::Rect | Kind::Text => {
                 let l = self.to_local(p);
                 l.0.abs() <= self.w / 2.0 + tol && l.1.abs() <= self.h / 2.0 + tol
@@ -275,7 +304,8 @@ impl Shape {
         let (a, b) = if which == 0 { (p, b) } else { (a, p) };
         let text = std::mem::take(&mut self.text);
         let refp = self.refp;
-        *self = Shape { text, refp, ..Shape::line(self.id, a, b) };
+        let style = std::mem::take(&mut self.style);
+        *self = Shape { text, refp, style, ..Shape::line(self.id, a, b) };
     }
 
     /// Turn so that the turning handle points at `p`; with `step` (degrees) in steps.
@@ -328,6 +358,7 @@ impl Shape {
         self.angle = norm_angle(fin(self.angle));
         self.text.truncate(10_000);
         self.refp = (self.refp.0.clamp(-1, 1), self.refp.1.clamp(-1, 1));
+        self.style.sanitize();
     }
 }
 
@@ -498,6 +529,26 @@ mod tests {
         assert!(seg_cross((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)).is_none());
         let e = Shape::from_drag(11, Kind::Ellipse, (0.0, 0.0), (20.0, 10.0));
         assert!(e.hit((10.0, 5.0), 0.0) && !e.hit((0.5, 0.5), 0.0));
+    }
+
+    #[test]
+    fn rounded_corners_and_unfilled_pick() {
+        let mut s = Shape::from_drag(15, Kind::Rect, (0.0, 0.0), (20.0, 10.0));
+        s.style.radius = 50.0;
+        assert_eq!(s.corner_radius(), 5.0, "at most half the shorter side");
+        let o = s.outline();
+        assert_eq!(o.len(), 36);
+        assert!(o.iter().all(|p| p.0 >= -1e-9 && p.0 <= 20.0 + 1e-9 && p.1 >= -1e-9 && p.1 <= 10.0 + 1e-9));
+        assert!(!o.iter().any(|p| near(*p, (0.0, 0.0))), "the corner is cut");
+        s.style.fill = None;
+        assert!(!s.hit((10.0, 5.0), 0.5), "no fill: the inside does not pick");
+        assert!(s.hit((10.0, 0.2), 0.5));
+        s.text = "A".into();
+        assert!(s.hit((10.0, 5.0), 0.5), "with text it does");
+        let mut l = Shape::line(16, (0.0, 0.0), (10.0, 0.0));
+        l.style.end.kind = crate::style::EndKind::Filled;
+        l.move_end(1, (20.0, 0.0));
+        assert_eq!(l.style.end.kind, crate::style::EndKind::Filled, "moving an end keeps the format");
     }
 
     #[test]

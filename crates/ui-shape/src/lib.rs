@@ -13,6 +13,8 @@ mod canvas;
 mod clines;
 pub mod commands;
 mod dialogs;
+mod fonts;
+mod format;
 mod framedlg;
 pub use cadcraft_shapes::frames;
 mod guides;
@@ -21,6 +23,7 @@ pub mod i18n;
 pub mod icons;
 pub use cadcraft_shapes::page;
 pub use cadcraft_shapes::shapes;
+pub use cadcraft_shapes::style;
 mod pages;
 mod sidebar;
 mod widgets;
@@ -45,6 +48,9 @@ pub const FRAMES_KEY: &str = "shapepilot.frames";
 
 /// Storage key of the default page settings ([`ShapeApp::default_page`], JSON).
 pub const PAGE_KEY: &str = "shapepilot.page";
+
+/// Storage key of the default format for new shapes and the recent colours (JSON).
+pub const STYLE_KEY: &str = "shapepilot.style";
 
 /// What the host should do after a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -157,6 +163,12 @@ pub struct ShapeApp {
     pub snap_px: f32,
     /// Time of the last edit in Size & Position (one undo step per second of typing).
     sp_last_change: f64,
+    /// Format of new shapes ("Als Standard für neue Objekte").
+    pub default_style: style::Style,
+    /// Format window, colour choice, eyedropper, Format Painter.
+    fmt: format::FormatState,
+    /// Fonts installed on the computer.
+    fonts: fonts::FontStore,
 }
 
 impl ShapeApp {
@@ -204,6 +216,29 @@ impl ShapeApp {
             keep_tool: false,
             snap_px: 10.0,
             sp_last_change: f64::NEG_INFINITY,
+            default_style: style::Style::default(),
+            fmt: format::FormatState { last_change: f64::NEG_INFINITY, ..format::FormatState::default() },
+            fonts: fonts::FontStore::default(),
+        }
+    }
+
+    /// Start looking for the fonts installed on the computer (in the background).
+    pub fn start_fonts(&self) {
+        self.fonts.start();
+    }
+
+    /// The default format and recent colours to store under [`STYLE_KEY`].
+    pub fn style_json(&self) -> String {
+        serde_json::to_string(&format::Stored { default: self.default_style.clone(), recent: self.fmt.recent.clone() }).unwrap_or_default()
+    }
+
+    /// Use stored [`Self::style_json`]; unreadable text is ignored.
+    pub fn apply_style_json(&mut self, json: &str) {
+        if let Ok(mut s) = serde_json::from_str::<format::Stored>(json) {
+            s.default.sanitize();
+            self.default_style = s.default;
+            s.recent.truncate(8);
+            self.fmt.recent = s.recent;
         }
     }
 
@@ -349,6 +384,7 @@ impl ShapeApp {
         self.dialogs(ui.ctx());
         self.frame_manager(ui.ctx());
         self.props_dialog(ui.ctx());
+        self.color_dialog(ui.ctx());
         let ctx = ui.ctx().clone();
         self.floating_windows(&ctx);
         self.bar_dnd(ui);
@@ -377,7 +413,10 @@ impl ShapeApp {
             return;
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            if self.draw_tool.is_some() {
+            if self.fmt.pipette.is_some() || self.fmt.painter.is_some() {
+                self.fmt.pipette = None;
+                self.fmt.painter = None;
+            } else if self.draw_tool.is_some() {
                 self.set_draw_tool(None);
             } else {
                 self.sel.clear();
@@ -460,6 +499,11 @@ impl ShapeApp {
             "draw.line" => self.set_draw_tool(Some(shapes::Kind::Line)),
             "tool.text" => self.set_draw_tool(Some(shapes::Kind::Text)),
             "tool.pointer" => self.set_draw_tool(None),
+            "format.fill" => self.open_format(0),
+            "format.line" | "format.corners" => self.open_format(1),
+            "format.text" => self.open_format(2),
+            "edit.format_painter" => self.start_painter(false),
+            "edit.format_painter_keep" => self.start_painter(true),
             "edit.undo" => self.undo(),
             "edit.redo" => self.redo(),
             "edit.delete" => self.delete_selected_shapes(),
@@ -494,6 +538,7 @@ impl ShapeApp {
             "draw.ellipse" => self.draw_tool == Some(shapes::Kind::Ellipse),
             "draw.line" => self.draw_tool == Some(shapes::Kind::Line),
             "tool.text" => self.draw_tool == Some(shapes::Kind::Text),
+            "edit.format_painter" => self.fmt.painter.is_some(),
             _ if commands::is_toggle(id) => self.toggles.contains(id),
             _ => {
                 if let Some(step) = id.strip_prefix("polar.").and_then(|v| v.parse::<u16>().ok()) {
@@ -514,6 +559,10 @@ impl ShapeApp {
         let resp = cmd_button(ui, self.lang, id, look, commands::is_active(id), self.checked(id));
         if resp.clicked() {
             *clicked = Some(id.to_string());
+        }
+        // Format Painter stays on with a double click.
+        if id == "edit.format_painter" && resp.double_clicked() {
+            *clicked = Some("edit.format_painter_keep".to_string());
         }
         let in_qat = self.qat.iter().any(|q| q == id);
         let (add, remove) = (self.t("qat.add"), self.t("qat.remove"));

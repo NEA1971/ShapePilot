@@ -1,0 +1,1013 @@
+//! Formatting shapes: drawing them with their fill, line, line ends, corners and text, the
+//! Format window (fill, line, text), colour choice (palette, recent, custom colour, eyedropper),
+//! the default format for new shapes and Format Painter.
+
+use egui::{Align, Color32, CursorIcon, FontId, Pos2, RichText, Sense, Shape as EShape, Stroke, Ui, pos2, vec2};
+
+use crate::fonts::FontStore;
+use crate::shapes::{self, Kind, Shape};
+use crate::style::{self, Dash, EndKind, EndSize, HAlign, Mark, Rgb, Style, VAlign};
+use crate::{ShapeApp, tr};
+
+/// Most recent colours kept.
+const RECENT: usize = 8;
+/// Text sizes offered in the list, pt.
+const SIZES: [f64; 16] = [6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 36.0, 48.0, 72.0];
+
+/// Which colour of a shape is chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Fill,
+    Line,
+    Text,
+}
+
+impl Target {
+    /// The colour of this kind in `s` (`None` = no fill / no line).
+    pub fn get(self, s: &Style) -> Option<Rgb> {
+        match self {
+            Target::Fill => s.fill,
+            Target::Line => s.line,
+            Target::Text => Some(s.text.color),
+        }
+    }
+
+    pub fn set(self, s: &mut Style, c: Option<Rgb>) {
+        match self {
+            Target::Fill => s.fill = c,
+            Target::Line => s.line = c,
+            Target::Text => {
+                if let Some(c) = c {
+                    s.text.color = c;
+                }
+            }
+        }
+    }
+}
+
+/// The custom colour window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColorDlg {
+    pub target: Target,
+    pub old: Rgb,
+    pub h: f64,
+    pub s: f64,
+    pub v: f64,
+    pub hex: String,
+}
+
+impl ColorDlg {
+    pub fn new(target: Target, old: Rgb) -> Self {
+        let (h, s, v) = style::to_hsv(old);
+        ColorDlg { target, old, h, s, v, hex: style::to_hex(old) }
+    }
+
+    pub fn rgb(&self) -> Rgb {
+        style::from_hsv(self.h, self.s, self.v)
+    }
+
+    fn set_rgb(&mut self, c: Rgb) {
+        let (h, s, v) = style::to_hsv(c);
+        // Keep the hue for greys.
+        if s > 1e-9 {
+            self.h = h;
+        }
+        self.s = s;
+        self.v = v;
+        self.hex = style::to_hex(c);
+    }
+}
+
+/// The Format window state kept between frames.
+#[derive(Clone, Debug, Default)]
+pub struct FormatState {
+    /// Colour being picked with the eyedropper.
+    pub pipette: Option<Target>,
+    /// Format Painter: the format taken up and whether it stays on after one use.
+    pub painter: Option<(Style, bool)>,
+    pub color_dlg: Option<ColorDlg>,
+    /// Section to open (0 fill, 1 line, 2 text) on the next frame.
+    pub focus: Option<usize>,
+    /// Time of the last change (one undo step per second of editing).
+    pub last_change: f64,
+    pub recent: Vec<Rgb>,
+}
+
+/// A colour for egui.
+pub fn color(c: Rgb, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(c[0], c[1], c[2], alpha)
+}
+
+/// The value all of `v` share, `None` if they differ (or there are none).
+fn common<T: PartialEq>(v: &[&Style], f: impl Fn(&Style) -> T) -> Option<T> {
+    let mut it = v.iter().map(|s| f(*s));
+    let first = it.next()?;
+    it.all(|x| x == first).then_some(first)
+}
+
+/// Cut a polyline (closed: back to the start) into dashes of `pattern` (screen lengths: dash,
+/// gap, …).
+pub fn dashes(pts: &[Pos2], closed: bool, pattern: &[f32]) -> Vec<Vec<Pos2>> {
+    let mut path = pts.to_vec();
+    if closed && let Some(f) = pts.first() {
+        path.push(*f);
+    }
+    let total: f32 = pattern.iter().sum();
+    if pattern.is_empty() || total < 0.5 || path.len() < 2 {
+        return vec![path];
+    }
+    let mut out = Vec::new();
+    let mut cur: Vec<Pos2> = Vec::new();
+    let (mut k, mut left) = (0usize, pattern[0]);
+    let mut on = true;
+    if on {
+        cur.push(path[0]);
+    }
+    let mut count = 0usize;
+    for w in path.windows(2) {
+        let (mut a, b) = (w[0], w[1]);
+        let mut seg = a.distance(b);
+        while seg > 1e-6 {
+            count += 1;
+            if count > 200_000 {
+                return out;
+            }
+            let step = left.min(seg);
+            let t = step / seg;
+            let p = a + (b - a) * t;
+            if on {
+                cur.push(p);
+            }
+            seg -= step;
+            left -= step;
+            a = p;
+            if left <= 1e-6 {
+                if on && cur.len() > 1 {
+                    out.push(std::mem::take(&mut cur));
+                }
+                cur.clear();
+                on = !on;
+                k = (k + 1) % pattern.len();
+                left = pattern[k].max(0.01);
+                if on {
+                    cur.push(a);
+                }
+            }
+        }
+    }
+    if on && cur.len() > 1 {
+        out.push(cur);
+    }
+    out
+}
+
+/// Stroke a polyline with a line style.
+fn stroke_path(painter: &egui::Painter, pts: Vec<Pos2>, closed: bool, stroke: Stroke, pattern: &[f32]) {
+    if pattern.is_empty() {
+        painter.add(if closed { EShape::closed_line(pts, stroke) } else { EShape::line(pts, stroke) });
+        return;
+    }
+    for d in dashes(&pts, closed, pattern) {
+        if d.len() == 2 {
+            painter.line_segment([d[0], d[1]], stroke);
+        } else {
+            painter.add(EShape::line(d, stroke));
+        }
+    }
+}
+
+/// Paint one shape with its format (the text unless it is being edited).
+pub(crate) fn paint_shape(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore, editing: bool) {
+    let st = &s.style;
+    let w_px = (st.line_w as f32 * zoom).max(1.0);
+    let pattern: Vec<f32> = st.dash.pattern(st.line_w).iter().map(|v| (*v as f32 * zoom).max(1.0)).collect();
+    match s.kind {
+        Kind::Line => {
+            if let Some(c) = st.line {
+                let col = color(c, 255);
+                let stroke = Stroke::new(w_px, col);
+                let (mut a, mut b) = s.ends();
+                let (a0, b0) = (a, b);
+                let len = s.w;
+                for (end, tip, from, which) in [(st.begin, a0, b0, 0), (st.end, b0, a0, 1)] {
+                    let Some((mark, cut)) = end.mark(st.line_w, tip, from) else { continue };
+                    if len > 1e-9 {
+                        let f = (cut / len).min(0.45);
+                        let p = (tip.0 + (from.0 - tip.0) * f, tip.1 + (from.1 - tip.1) * f);
+                        if which == 0 {
+                            a = p;
+                        } else {
+                            b = p;
+                        }
+                    }
+                    paint_mark(painter, &mark, to, col, Stroke::new(w_px, col), zoom);
+                }
+                stroke_path(painter, vec![to(a), to(b)], false, stroke, &pattern);
+            }
+        }
+        Kind::Rect | Kind::Ellipse | Kind::Text => {
+            let pts: Vec<Pos2> = s.outline().into_iter().map(to).collect();
+            if let Some(c) = st.fill {
+                painter.add(EShape::convex_polygon(pts.clone(), color(c, st.fill_alpha()), Stroke::NONE));
+            }
+            if let Some(c) = st.line {
+                stroke_path(painter, pts, true, Stroke::new(w_px, color(c, 255)), &pattern);
+            }
+        }
+    }
+    if !s.text.is_empty() && !editing {
+        paint_text(painter, s, to, zoom, fonts);
+    }
+}
+
+fn paint_mark(painter: &egui::Painter, m: &Mark, to: &impl Fn(shapes::P) -> Pos2, col: Color32, stroke: Stroke, zoom: f32) {
+    match m {
+        Mark::Open(p) => {
+            painter.add(EShape::line(p.iter().map(|q| to(*q)).collect(), stroke));
+        }
+        Mark::Filled(p) => {
+            painter.add(EShape::convex_polygon(p.iter().map(|q| to(*q)).collect(), col, Stroke::new(1.0, col)));
+        }
+        Mark::Dot(c, r) => {
+            painter.circle_filled(to(*c), (*r as f32 * zoom).max(1.5), col);
+        }
+        Mark::Bar(a, b) => {
+            painter.line_segment([to(*a), to(*b)], stroke);
+        }
+    }
+}
+
+/// The font for a shape's text at `px` screen size, and whether italic and bold have to be faked.
+pub(crate) fn text_font(ctx: &egui::Context, fonts: &FontStore, t: &style::TextStyle, px: f32) -> (FontId, bool, bool) {
+    match fonts.family(ctx, &t.font, t.bold, t.italic) {
+        Some(fam) => (FontId::new(px, fam), t.italic && !fonts.has(&t.font, t.bold, true), t.bold && !fonts.has(&t.font, true, t.italic) && !fonts.has(&t.font, true, false)),
+        None => (FontId::proportional(px), t.italic, t.bold),
+    }
+}
+
+/// The text of a shape with its format, turned with the shape.
+fn paint_text(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore) {
+    let t = &s.style.text;
+    let px = t.size_mm() as f32 * zoom;
+    if px < 2.0 {
+        return;
+    }
+    let (font, italic, fake_bold) = text_font(painter.ctx(), fonts, t, px);
+    let col = color(t.color, 255);
+    let m = t.margin.min(s.w / 2.0).min(if s.kind == Kind::Line { f64::INFINITY } else { s.h / 2.0 });
+    let line = s.kind == Kind::Line;
+    let wrap = if line { f32::INFINITY } else { (((s.w - 2.0 * m) as f32) * zoom).max(px) };
+    let mut fmt = egui::TextFormat { font_id: font, color: col, italics: italic, ..Default::default() };
+    let deco = Stroke::new((px * 0.06).max(1.0), col);
+    if t.underline {
+        fmt.underline = deco;
+    }
+    if t.strike {
+        fmt.strikethrough = deco;
+    }
+    let mut job = egui::text::LayoutJob::single_section(s.text.clone(), fmt);
+    job.wrap.max_width = wrap;
+    let (ax, align) = match (line, t.halign) {
+        (true, _) | (false, HAlign::Center) => (0.0, Align::Center),
+        (false, HAlign::Left) => (-s.w / 2.0 + m, Align::Min),
+        (false, HAlign::Right) => (s.w / 2.0 - m, Align::Max),
+    };
+    job.halign = align;
+    let galley = painter.layout_job(job);
+    let gh = galley.size().y;
+    let (ay, off) = match (line, t.valign) {
+        (true, _) | (false, VAlign::Middle) => (0.0, -gh / 2.0),
+        (false, VAlign::Top) => (s.h / 2.0 - m, 0.0),
+        (false, VAlign::Bottom) => (-s.h / 2.0 + m, -gh),
+    };
+    let anchor = to(s.to_page((ax, ay)));
+    let ang = -(s.angle as f32).to_radians();
+    let (sn, cs) = ang.sin_cos();
+    let rot = |v: egui::Vec2| vec2(v.x * cs - v.y * sn, v.x * sn + v.y * cs);
+    let pos = anchor + rot(vec2(0.0, off));
+    if fake_bold {
+        let d = rot(vec2((px * 0.045).max(0.6), 0.0));
+        painter.add(egui::epaint::TextShape::new(pos + d, galley.clone(), col).with_angle(ang));
+    }
+    painter.add(egui::epaint::TextShape::new(pos, galley, col).with_angle(ang));
+}
+
+/// A colour swatch: filled, crossed out for no colour, a question mark for mixed values.
+fn swatch(ui: &mut Ui, size: egui::Vec2, c: Option<Option<Rgb>>, selected: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let p = ui.painter();
+    match c {
+        Some(Some(c)) => {
+            p.rect_filled(rect, 2.0, color(c, 255));
+        }
+        Some(None) => {
+            p.rect_filled(rect, 2.0, Color32::WHITE);
+            p.line_segment([rect.left_bottom(), rect.right_top()], Stroke::new(1.5, Color32::from_rgb(200, 40, 40)));
+        }
+        None => {
+            p.rect_filled(rect, 2.0, Color32::from_gray(235));
+            p.text(rect.center(), egui::Align2::CENTER_CENTER, "?", FontId::proportional(11.0), Color32::from_gray(90));
+        }
+    }
+    let edge = if selected || resp.hovered() { Stroke::new(2.0, crate::widgets::accent()) } else { Stroke::new(1.0, Color32::from_gray(120)) };
+    p.rect_stroke(rect, 2.0, edge, egui::StrokeKind::Inside);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    resp
+}
+
+fn dash_text(d: Dash) -> &'static str {
+    match d {
+        Dash::Solid => "fmt.dash.solid",
+        Dash::Dashed => "fmt.dash.dashed",
+        Dash::Dotted => "fmt.dash.dotted",
+        Dash::DashDot => "fmt.dash.dashdot",
+        Dash::DashDotDot => "fmt.dash.dashdotdot",
+    }
+}
+
+fn end_text(k: EndKind) -> &'static str {
+    match k {
+        EndKind::None => "fmt.end.none",
+        EndKind::Open => "fmt.end.open",
+        EndKind::Filled => "fmt.end.filled",
+        EndKind::Dot => "fmt.end.dot",
+        EndKind::Bar => "fmt.end.bar",
+    }
+}
+
+fn size_text(k: EndSize) -> &'static str {
+    match k {
+        EndSize::Small => "fmt.size.small",
+        EndSize::Medium => "fmt.size.medium",
+        EndSize::Large => "fmt.size.large",
+    }
+}
+
+fn mm(v: f64) -> String {
+    let s = format!("{v:.2}");
+    let s = s.trim_end_matches('0').trim_end_matches(['.', ',']);
+    format!("{} mm", s.replace('.', ","))
+}
+
+/// A number field that is empty while the selected shapes differ.
+fn num<'a>(v: &'a mut f64, mixed: bool, suffix: &str, speed: f64, range: std::ops::RangeInclusive<f64>) -> egui::DragValue<'a> {
+    let d = egui::DragValue::new(v).speed(speed).range(range).max_decimals(2).suffix(suffix.to_string());
+    if mixed { d.custom_formatter(|_, _| String::new()) } else { d }
+}
+
+type Change = Box<dyn Fn(&mut Style)>;
+
+impl ShapeApp {
+    /// Shapes formatted in the Format window: the selected ones.
+    fn fmt_shapes(&self) -> Vec<&Shape> {
+        self.shapes.iter().filter(|s| self.sel.contains(&s.id)).collect()
+    }
+
+    /// Change the format of the selected shapes (one undo step per second of editing).
+    pub(crate) fn apply_format(&mut self, now: f64, f: &dyn Fn(&mut Style)) {
+        if self.sel.is_empty() {
+            return;
+        }
+        if now - self.fmt.last_change > 1.0 {
+            self.remember();
+        }
+        self.fmt.last_change = now;
+        for s in &mut self.shapes {
+            if self.sel.contains(&s.id) {
+                f(&mut s.style);
+                s.style.sanitize();
+            }
+        }
+    }
+
+    /// Put `c` first in the recent colours.
+    pub(crate) fn add_recent(&mut self, c: Rgb) {
+        self.fmt.recent.retain(|x| *x != c);
+        self.fmt.recent.insert(0, c);
+        self.fmt.recent.truncate(RECENT);
+    }
+
+    /// Show the Format window at section `i` (0 fill, 1 line, 2 text).
+    pub(crate) fn open_format(&mut self, i: usize) {
+        if !self.bars.shown(crate::sidebar::Content::Format) {
+            self.bars.toggle(crate::sidebar::Content::Format);
+        }
+        self.fmt.focus = Some(i);
+    }
+
+    /// Format Painter: take up the format of the selected shape; `keep` stays on until Esc.
+    pub(crate) fn start_painter(&mut self, keep: bool) {
+        if let Some((st, _)) = &self.fmt.painter
+            && keep
+        {
+            self.fmt.painter = Some((st.clone(), true));
+            self.set_status(self.t("fmt.painter_hint"));
+            return;
+        }
+        if self.fmt.painter.is_some() {
+            self.fmt.painter = None;
+            return;
+        }
+        let taken = self.sel.first().and_then(|id| self.shapes.iter().find(|s| s.id == *id)).map(|s| s.style.clone());
+        match taken {
+            Some(st) => {
+                self.fmt.painter = Some((st, keep));
+                self.fmt.pipette = None;
+                self.set_status(self.t("fmt.painter_hint"));
+            }
+            None => self.set_status(self.t("fmt.painter_none")),
+        }
+    }
+
+    /// Eyedropper and Format Painter on the drawing; true if one of them took the click.
+    pub(crate) fn format_tools_input(&mut self, ui: &Ui, resp: &egui::Response, hit: Option<u64>) -> bool {
+        if self.fmt.pipette.is_none() && self.fmt.painter.is_none() {
+            return false;
+        }
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(if self.fmt.pipette.is_some() { CursorIcon::Crosshair } else { CursorIcon::Copy });
+        }
+        if !resp.clicked() {
+            return resp.dragged() || resp.drag_started();
+        }
+        let now = ui.input(|i| i.time);
+        if let Some(t) = self.fmt.pipette.take() {
+            let taken = hit.and_then(|id| self.shapes.iter().find(|s| s.id == id)).map(|s| t.get(&s.style));
+            if let Some(c) = taken {
+                self.apply_format(now, &|st: &mut Style| t.set(st, c));
+                self.fmt.last_change = f64::NEG_INFINITY;
+                if let Some(c) = c {
+                    self.add_recent(c);
+                }
+            }
+            return true;
+        }
+        if let Some((st, keep)) = self.fmt.painter.clone() {
+            if let Some(id) = hit {
+                self.remember();
+                if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
+                    s.style = st;
+                }
+            }
+            if !keep {
+                self.fmt.painter = None;
+            }
+        }
+        true
+    }
+
+    /// A colour button with its menu: no colour, palette, recent, custom colour, eyedropper.
+    fn color_button(&mut self, ui: &mut Ui, target: Target, cur: Option<Option<Rgb>>, allow_none: bool) -> Option<Option<Rgb>> {
+        let lang = self.lang;
+        let resp = swatch(ui, vec2(46.0, 18.0), cur, false).on_hover_text(cur.flatten().map(style::to_hex).unwrap_or_default());
+        let recent = self.fmt.recent.clone();
+        let mut pick = None;
+        let mut custom = false;
+        let mut pipette = false;
+        egui::Popup::menu(&resp).id(ui.id().with(("fmt_color", target as u8))).show(|ui| {
+            ui.set_min_width(150.0);
+            if allow_none && ui.button(tr(lang, "fmt.none")).clicked() {
+                pick = Some(None);
+                ui.close();
+            }
+            for row in style::PALETTE.chunks(6) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    for c in row {
+                        if swatch(ui, vec2(18.0, 18.0), Some(Some(*c)), cur == Some(Some(*c))).on_hover_text(style::to_hex(*c)).clicked() {
+                            pick = Some(Some(*c));
+                            ui.close();
+                        }
+                    }
+                });
+            }
+            if !recent.is_empty() {
+                ui.label(RichText::new(tr(lang, "fmt.recent")).small().weak());
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    for c in &recent {
+                        if swatch(ui, vec2(18.0, 18.0), Some(Some(*c)), false).on_hover_text(style::to_hex(*c)).clicked() {
+                            pick = Some(Some(*c));
+                            ui.close();
+                        }
+                    }
+                });
+            }
+            ui.separator();
+            if ui.button(tr(lang, "fmt.custom")).clicked() {
+                custom = true;
+                ui.close();
+            }
+            if ui.button(tr(lang, "fmt.pipette")).clicked() {
+                pipette = true;
+                ui.close();
+            }
+        });
+        if custom {
+            self.fmt.color_dlg = Some(ColorDlg::new(target, cur.flatten().unwrap_or(style::WHITE)));
+        }
+        if pipette {
+            self.fmt.painter = None;
+            self.fmt.pipette = Some(target);
+            self.set_status(self.t("fmt.pipette_hint"));
+        }
+        if let Some(Some(c)) = pick {
+            self.add_recent(c);
+        }
+        pick
+    }
+
+    /// The Format window: fill, line and text of the selected shapes.
+    pub(crate) fn format_ui(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        let sel: Vec<Shape> = self.fmt_shapes().into_iter().cloned().collect();
+        if sel.is_empty() {
+            ui.label(RichText::new(tr(lang, "fmt.nosel")).small().weak());
+            return;
+        }
+        let st: Vec<&Style> = sel.iter().map(|s| &s.style).collect();
+        let first = st[0].clone();
+        let any_box = sel.iter().any(|s| s.kind != Kind::Line);
+        let any_line = sel.iter().any(|s| s.kind == Kind::Line);
+        let any_rect = sel.iter().any(|s| s.kind == Kind::Rect);
+        let focus = self.fmt.focus.take();
+        let mut ch: Vec<Change> = Vec::new();
+        let force = |i: usize| (focus == Some(i)).then_some(true);
+
+        if any_box {
+            egui::CollapsingHeader::new(tr(lang, "fmt.fill")).id_salt("fmt_fill").default_open(true).open(force(0)).show(ui, |ui| {
+                egui::Grid::new("fmt_fill_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                    ui.label(tr(lang, "fmt.color"));
+                    if let Some(c) = self.color_button(ui, Target::Fill, common(&st, |s| s.fill), true) {
+                        ch.push(Box::new(move |s: &mut Style| s.fill = c));
+                    }
+                    ui.end_row();
+                    ui.label(tr(lang, "fmt.transp"));
+                    let mut t = common(&st, |s| s.transparency).unwrap_or(first.transparency);
+                    if ui.add(egui::Slider::new(&mut t, 0..=100).suffix(" %")).changed() {
+                        ch.push(Box::new(move |s: &mut Style| s.transparency = t));
+                    }
+                    ui.end_row();
+                });
+            });
+        }
+
+        egui::CollapsingHeader::new(tr(lang, "fmt.line")).id_salt("fmt_line").default_open(true).open(force(1)).show(ui, |ui| {
+            egui::Grid::new("fmt_line_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                ui.label(tr(lang, "fmt.color"));
+                if let Some(c) = self.color_button(ui, Target::Line, common(&st, |s| s.line), true) {
+                    ch.push(Box::new(move |s: &mut Style| s.line = c));
+                }
+                ui.end_row();
+                ui.label(tr(lang, "fmt.width"));
+                ui.horizontal(|ui| {
+                    let cw = common(&st, |s| s.line_w);
+                    let mut w = cw.unwrap_or(first.line_w);
+                    egui::ComboBox::from_id_salt("fmt_lw").width(72.0).selected_text(cw.map(mm).unwrap_or_default()).show_ui(ui, |ui| {
+                        for v in style::LINE_WIDTHS {
+                            if ui.selectable_label(cw == Some(v), mm(v)).clicked() {
+                                ch.push(Box::new(move |s: &mut Style| s.line_w = v));
+                            }
+                        }
+                    });
+                    if ui.add(num(&mut w, cw.is_none(), " mm", 0.01, 0.0..=20.0)).changed() {
+                        ch.push(Box::new(move |s: &mut Style| s.line_w = w));
+                    }
+                });
+                ui.end_row();
+                ui.label(tr(lang, "fmt.dash"));
+                let cd = common(&st, |s| s.dash);
+                egui::ComboBox::from_id_salt("fmt_dash").width(150.0).selected_text(cd.map(|d| tr(lang, dash_text(d))).unwrap_or_default()).show_ui(ui, |ui| {
+                    for d in Dash::ALL {
+                        if ui.selectable_label(cd == Some(d), tr(lang, dash_text(d))).clicked() {
+                            ch.push(Box::new(move |s: &mut Style| s.dash = d));
+                        }
+                    }
+                });
+                ui.end_row();
+                if any_line {
+                    for (label, begin) in [("fmt.begin", true), ("fmt.endp", false)] {
+                        ui.label(tr(lang, label));
+                        let get = move |s: &Style| if begin { s.begin } else { s.end };
+                        let ck = common(&st, |s| get(s).kind);
+                        let cs = common(&st, |s| get(s).size);
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt(("fmt_endk", begin)).width(100.0).selected_text(ck.map(|k| tr(lang, end_text(k))).unwrap_or_default()).show_ui(ui, |ui| {
+                                for k in EndKind::ALL {
+                                    if ui.selectable_label(ck == Some(k), tr(lang, end_text(k))).clicked() {
+                                        ch.push(Box::new(move |s: &mut Style| if begin { s.begin.kind = k } else { s.end.kind = k }));
+                                    }
+                                }
+                            });
+                            egui::ComboBox::from_id_salt(("fmt_ends", begin)).width(70.0).selected_text(cs.map(|k| tr(lang, size_text(k))).unwrap_or_default()).show_ui(ui, |ui| {
+                                for k in EndSize::ALL {
+                                    if ui.selectable_label(cs == Some(k), tr(lang, size_text(k))).clicked() {
+                                        ch.push(Box::new(move |s: &mut Style| if begin { s.begin.size = k } else { s.end.size = k }));
+                                    }
+                                }
+                            });
+                        });
+                        ui.end_row();
+                    }
+                }
+                if any_rect {
+                    ui.label(tr(lang, "fmt.radius"));
+                    let rects: Vec<&Style> = sel.iter().filter(|s| s.kind == Kind::Rect).map(|s| &s.style).collect();
+                    let cr = common(&rects, |s| s.radius);
+                    let mut r = cr.unwrap_or(0.0);
+                    if ui.add(num(&mut r, cr.is_none(), " mm", 0.1, 0.0..=1000.0)).changed() {
+                        ch.push(Box::new(move |s: &mut Style| s.radius = r));
+                    }
+                    ui.end_row();
+                }
+            });
+        });
+
+        egui::CollapsingHeader::new(tr(lang, "fmt.text")).id_salt("fmt_text").default_open(true).open(force(2)).show(ui, |ui| {
+            egui::Grid::new("fmt_text_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                ui.label(tr(lang, "fmt.font"));
+                let cf = common(&st, |s| s.text.font.clone());
+                let shown = match &cf {
+                    Some(f) if f.is_empty() => tr(lang, "fmt.font_builtin").to_string(),
+                    Some(f) => f.clone(),
+                    None => String::new(),
+                };
+                let names = self.fonts.names();
+                let ready = self.fonts.ready();
+                egui::ComboBox::from_id_salt("fmt_font").width(170.0).height(320.0).selected_text(shown).show_ui(ui, |ui| {
+                    if ui.selectable_label(cf.as_deref() == Some(""), tr(lang, "fmt.font_builtin")).clicked() {
+                        ch.push(Box::new(|s: &mut Style| s.text.font.clear()));
+                    }
+                    if !ready {
+                        ui.label(RichText::new(tr(lang, "fmt.font_wait")).small().weak());
+                    }
+                    for n in names {
+                        if ui.selectable_label(cf.as_deref() == Some(n.as_str()), &n).clicked() {
+                            ch.push(Box::new(move |s: &mut Style| s.text.font = n.clone()));
+                        }
+                    }
+                });
+                ui.end_row();
+                ui.label(tr(lang, "fmt.size"));
+                ui.horizontal(|ui| {
+                    let cs = common(&st, |s| s.text.size_pt);
+                    let mut v = cs.unwrap_or(first.text.size_pt);
+                    if ui.add(num(&mut v, cs.is_none(), " pt", 0.1, 1.0..=400.0)).changed() {
+                        ch.push(Box::new(move |s: &mut Style| s.text.size_pt = v));
+                    }
+                    egui::ComboBox::from_id_salt("fmt_size").width(20.0).selected_text("").show_ui(ui, |ui| {
+                        for z in SIZES {
+                            if ui.selectable_label(cs == Some(z), format!("{z} pt")).clicked() {
+                                ch.push(Box::new(move |s: &mut Style| s.text.size_pt = z));
+                            }
+                        }
+                    });
+                });
+                ui.end_row();
+                ui.label(tr(lang, "fmt.color"));
+                if let Some(Some(c)) = self.color_button(ui, Target::Text, common(&st, |s| Some(s.text.color)), false) {
+                    ch.push(Box::new(move |s: &mut Style| s.text.color = c));
+                }
+                ui.end_row();
+                ui.label(tr(lang, "fmt.style"));
+                ui.horizontal(|ui| {
+                    let flags: [(&str, RichText, fn(&mut style::TextStyle) -> &mut bool); 4] = [
+                        ("fmt.bold", RichText::new(tr(lang, "fmt.bold_k")).strong(), |t| &mut t.bold),
+                        ("fmt.italic", RichText::new(tr(lang, "fmt.italic_k")).italics(), |t| &mut t.italic),
+                        ("fmt.underline", RichText::new(tr(lang, "fmt.underline_k")).underline(), |t| &mut t.underline),
+                        ("fmt.strike", RichText::new(tr(lang, "fmt.strike_k")).strikethrough(), |t| &mut t.strike),
+                    ];
+                    for (tip, label, field) in flags {
+                        let on = common(&st, |s| {
+                            let mut t = s.text.clone();
+                            *field(&mut t)
+                        });
+                        if ui.selectable_label(on == Some(true), label).on_hover_text(tr(lang, tip)).clicked() {
+                            let v = on != Some(true);
+                            ch.push(Box::new(move |s: &mut Style| *field(&mut s.text) = v));
+                        }
+                    }
+                });
+                ui.end_row();
+                ui.label(tr(lang, "fmt.halign"));
+                ui.horizontal(|ui| {
+                    let c = common(&st, |s| s.text.halign);
+                    for (a, t) in [(HAlign::Left, "fmt.left"), (HAlign::Center, "fmt.center"), (HAlign::Right, "fmt.right")] {
+                        if ui.selectable_label(c == Some(a), tr(lang, t)).clicked() {
+                            ch.push(Box::new(move |s: &mut Style| s.text.halign = a));
+                        }
+                    }
+                });
+                ui.end_row();
+                ui.label(tr(lang, "fmt.valign"));
+                ui.horizontal(|ui| {
+                    let c = common(&st, |s| s.text.valign);
+                    for (a, t) in [(VAlign::Top, "fmt.top"), (VAlign::Middle, "fmt.middle"), (VAlign::Bottom, "fmt.bottom")] {
+                        if ui.selectable_label(c == Some(a), tr(lang, t)).clicked() {
+                            ch.push(Box::new(move |s: &mut Style| s.text.valign = a));
+                        }
+                    }
+                });
+                ui.end_row();
+                ui.label(tr(lang, "fmt.margin"));
+                let cm = common(&st, |s| s.text.margin);
+                let mut m = cm.unwrap_or(first.text.margin);
+                if ui.add(num(&mut m, cm.is_none(), " mm", 0.1, 0.0..=100.0)).changed() {
+                    ch.push(Box::new(move |s: &mut Style| s.text.margin = m));
+                }
+                ui.end_row();
+            });
+        });
+
+        ui.add_space(6.0);
+        if ui.button(tr(lang, "fmt.as_default")).on_hover_text(tr(lang, "fmt.as_default_tip")).clicked() {
+            let mut d = first.clone();
+            if sel[0].kind == Kind::Text {
+                // A text shape has no fill or line by default; keep those of the default.
+                d.fill = self.default_style.fill;
+                d.line = self.default_style.line;
+            }
+            self.default_style = d;
+            self.set_status(self.t("fmt.default_set"));
+        }
+        if !ch.is_empty() {
+            let now = ui.input(|i| i.time);
+            self.apply_format(now, &|s: &mut Style| {
+                for f in &ch {
+                    f(s);
+                }
+            });
+        }
+    }
+
+    /// The custom colour window: colour wheel with brightness, R/G/B, hex, old and new.
+    pub(crate) fn color_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.fmt.color_dlg.clone() else { return };
+        let lang = self.lang;
+        let mut open = true;
+        let mut take = false;
+        let mut cancel = false;
+        egui::Window::new(tr(lang, "fmt.custom_title")).id(egui::Id::new("sp_color_dlg")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                color_wheel(ui, &mut d);
+                value_bar(ui, &mut d);
+                ui.vertical(|ui| {
+                    let mut rgb = d.rgb();
+                    let mut moved = false;
+                    for (i, n) in ["R", "G", "B"].iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.label(*n);
+                            moved |= ui.add(egui::Slider::new(&mut rgb[i], 0..=255)).changed();
+                        });
+                    }
+                    if moved {
+                        d.set_rgb(rgb);
+                    }
+                    ui.horizontal(|ui| {
+                        ui.label(tr(lang, "fmt.hex"));
+                        let r = ui.add(egui::TextEdit::singleline(&mut d.hex).desired_width(80.0));
+                        if r.changed()
+                            && let Some(c) = style::from_hex(&d.hex)
+                        {
+                            let hex = d.hex.clone();
+                            d.set_rgb(c);
+                            d.hex = hex;
+                        }
+                        if r.lost_focus() {
+                            d.hex = style::to_hex(d.rgb());
+                        }
+                    });
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(tr(lang, "fmt.old")).small());
+                            swatch(ui, vec2(48.0, 28.0), Some(Some(d.old)), false);
+                        });
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(tr(lang, "fmt.new")).small());
+                            swatch(ui, vec2(48.0, 28.0), Some(Some(d.rgb())), false);
+                        });
+                    });
+                });
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button(tr(lang, "dlg.ok")).clicked() {
+                    take = true;
+                }
+                if ui.button(tr(lang, "dlg.cancel")).clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if take {
+            let c = d.rgb();
+            let t = d.target;
+            let now = ctx.input(|i| i.time);
+            self.apply_format(now, &|s: &mut Style| t.set(s, Some(c)));
+            self.fmt.last_change = f64::NEG_INFINITY;
+            self.add_recent(c);
+        }
+        self.fmt.color_dlg = if take || cancel || !open { None } else { Some(d) };
+    }
+}
+
+/// Hue around, saturation outwards; click or drag to choose.
+fn color_wheel(ui: &mut Ui, d: &mut ColorDlg) {
+    let size = 170.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::click_and_drag());
+    let c = rect.center();
+    let r = size / 2.0 - 2.0;
+    let mut mesh = egui::epaint::Mesh::default();
+    let (rings, segs) = (12u32, 72u32);
+    let at = |ring: u32, seg: u32| {
+        let t = (seg as f32) / (segs as f32) * std::f32::consts::TAU;
+        let rr = r * (ring as f32) / (rings as f32);
+        pos2(c.x + rr * t.cos(), c.y - rr * t.sin())
+    };
+    let col = |ring: u32, seg: u32| {
+        let rgb = style::from_hsv(f64::from(seg) / f64::from(segs) * 360.0, f64::from(ring) / f64::from(rings), d.v);
+        color(rgb, 255)
+    };
+    for ring in 0..=rings {
+        for seg in 0..segs {
+            mesh.colored_vertex(at(ring, seg), col(ring, seg));
+        }
+    }
+    let idx = |ring: u32, seg: u32| ring * segs + seg % segs;
+    for ring in 0..rings {
+        for seg in 0..segs {
+            let (a, b, cc, dd) = (idx(ring, seg), idx(ring, seg + 1), idx(ring + 1, seg + 1), idx(ring + 1, seg));
+            mesh.add_triangle(a, b, cc);
+            mesh.add_triangle(a, cc, dd);
+        }
+    }
+    ui.painter().add(EShape::mesh(mesh));
+    ui.painter().circle_stroke(c, r, Stroke::new(1.0, Color32::from_gray(140)));
+    if let Some(p) = resp.interact_pointer_pos()
+        && (resp.dragged() || resp.clicked() || resp.drag_started())
+    {
+        let v = p - c;
+        d.h = f64::from((-v.y).atan2(v.x).to_degrees()).rem_euclid(360.0);
+        d.s = f64::from((v.length() / r).min(1.0));
+        d.hex = style::to_hex(d.rgb());
+    }
+    let t = (d.h as f32).to_radians();
+    let rr = r * d.s as f32;
+    let m = pos2(c.x + rr * t.cos(), c.y - rr * t.sin());
+    ui.painter().circle_stroke(m, 5.0, Stroke::new(2.0, Color32::WHITE));
+    ui.painter().circle_stroke(m, 6.5, Stroke::new(1.0, Color32::BLACK));
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+    }
+}
+
+/// Brightness from black (bottom) to full (top).
+fn value_bar(ui: &mut Ui, d: &mut ColorDlg) {
+    let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 170.0), Sense::click_and_drag());
+    let mut mesh = egui::epaint::Mesh::default();
+    let top = color(style::from_hsv(d.h, d.s, 1.0), 255);
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.right_bottom(), Color32::BLACK);
+    mesh.colored_vertex(rect.left_bottom(), Color32::BLACK);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    ui.painter().add(EShape::mesh(mesh));
+    ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_gray(140)), egui::StrokeKind::Inside);
+    if let Some(p) = resp.interact_pointer_pos()
+        && (resp.dragged() || resp.clicked() || resp.drag_started())
+    {
+        d.v = f64::from(((rect.bottom() - p.y) / rect.height()).clamp(0.0, 1.0));
+        d.hex = style::to_hex(d.rgb());
+    }
+    let y = rect.bottom() - rect.height() * d.v as f32;
+    ui.painter().line_segment([pos2(rect.left() - 3.0, y), pos2(rect.right() + 3.0, y)], Stroke::new(2.0, crate::widgets::accent()));
+}
+
+/// The stored format settings: default format for new shapes and recent colours.
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+#[serde(default)]
+pub struct Stored {
+    pub default: Style,
+    pub recent: Vec<Rgb>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dashes_follow_the_pattern() {
+        let d = dashes(&[pos2(0.0, 0.0), pos2(10.0, 0.0)], false, &[2.0, 1.0]);
+        assert_eq!(d.len(), 4, "{d:?}");
+        assert!((d[0][1].x - 2.0).abs() < 1e-4 && (d[1][0].x - 3.0).abs() < 1e-4);
+        let solid = dashes(&[pos2(0.0, 0.0), pos2(10.0, 0.0)], false, &[]);
+        assert_eq!(solid.len(), 1);
+        let closed = dashes(&[pos2(0.0, 0.0), pos2(10.0, 0.0), pos2(10.0, 10.0)], true, &[3.0, 3.0]);
+        assert!(!closed.is_empty());
+        // Dashes go round corners.
+        assert!(dashes(&[pos2(0.0, 0.0), pos2(1.0, 0.0), pos2(1.0, 5.0)], false, &[4.0, 1.0])[0].len() == 3);
+    }
+
+    #[test]
+    fn common_values() {
+        let a = Style::default();
+        let b = Style { line_w: 0.5, ..Style::default() };
+        assert_eq!(common(&[&a, &a], |s| s.line_w), Some(0.25));
+        assert_eq!(common(&[&a, &b], |s| s.line_w), None);
+        assert_eq!(common(&[&a, &b], |s| s.fill), Some(Some(style::WHITE)));
+    }
+
+    #[test]
+    fn color_dialog_keeps_hue_of_greys() {
+        let mut d = ColorDlg::new(Target::Fill, [255, 0, 0]);
+        d.set_rgb([128, 128, 128]);
+        assert_eq!(d.h, 0.0);
+        assert_eq!(d.rgb(), [128, 128, 128]);
+        assert_eq!(Target::Text.get(&Style::default()), Some(style::BLACK));
+        let mut s = Style::default();
+        Target::Text.set(&mut s, None);
+        assert_eq!(s.text.color, style::BLACK, "text always has a colour");
+        Target::Fill.set(&mut s, None);
+        assert_eq!(s.fill, None);
+    }
+
+    fn app() -> ShapeApp {
+        let mut a = ShapeApp::new("x", crate::Lang::De);
+        a.add_shape(Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (10.0, 10.0)), false);
+        a.add_shape(Shape::from_drag(0, Kind::Line, (20.0, 0.0), (30.0, 0.0)), false);
+        a
+    }
+
+    #[test]
+    fn new_shapes_get_the_default_format() {
+        let mut a = app();
+        assert_eq!(a.shapes[0].style, Style::default());
+        a.default_style.line_w = 0.7;
+        a.default_style.fill = Some([1, 2, 3]);
+        a.add_shape(Shape::from_drag(0, Kind::Ellipse, (0.0, 0.0), (5.0, 5.0)), false);
+        a.add_shape(Shape::from_drag(0, Kind::Text, (0.0, 0.0), (5.0, 5.0)), false);
+        assert_eq!(a.shapes[2].style.line_w, 0.7);
+        assert_eq!(a.shapes[2].style.fill, Some([1, 2, 3]));
+        assert_eq!((a.shapes[3].style.fill, a.shapes[3].style.line), (None, None), "text has no fill or line");
+        assert_eq!(a.shapes[3].style.line_w, 0.7);
+    }
+
+    #[test]
+    fn format_applies_to_the_selection_and_undoes() {
+        let mut a = app();
+        a.select_all_shapes();
+        a.apply_format(100.0, &|s: &mut Style| s.line_w = 0.5);
+        a.apply_format(100.5, &|s: &mut Style| s.dash = Dash::Dashed);
+        assert!(a.shapes.iter().all(|s| s.style.line_w == 0.5 && s.style.dash == Dash::Dashed));
+        a.apply_format(100.6, &|s: &mut Style| s.line_w = f64::NAN);
+        assert!(a.shapes.iter().all(|s| s.style.line_w.is_finite()), "values are kept safe");
+        a.undo();
+        assert!(a.shapes.iter().all(|s| s.style == Style::default()), "edits within a second are one step");
+        a.sel.clear();
+        a.apply_format(200.0, &|s: &mut Style| s.line_w = 2.0);
+        assert!(a.shapes.iter().all(|s| s.style.line_w == 0.25), "nothing selected, nothing changes");
+    }
+
+    #[test]
+    fn painter_and_recent_colours() {
+        let mut a = app();
+        a.sel.clear();
+        a.start_painter(false);
+        assert!(a.fmt.painter.is_none(), "needs a selected shape");
+        a.sel = vec![a.shapes[0].id];
+        a.start_painter(false);
+        assert!(a.fmt.painter.as_ref().is_some_and(|p| !p.1));
+        a.start_painter(true);
+        assert!(a.fmt.painter.as_ref().is_some_and(|p| p.1), "double click keeps it on");
+        a.start_painter(false);
+        assert!(a.fmt.painter.is_none(), "clicking again ends it");
+        for i in 0..10u8 {
+            a.add_recent([i, 0, 0]);
+        }
+        a.add_recent([3, 0, 0]);
+        assert_eq!(a.fmt.recent.len(), RECENT);
+        assert_eq!(a.fmt.recent[0], [3, 0, 0]);
+        let json = a.style_json();
+        let mut b = ShapeApp::new("x", crate::Lang::De);
+        b.apply_style_json(&json);
+        assert_eq!(b.fmt.recent, a.fmt.recent);
+        b.apply_style_json("not json");
+        assert_eq!(b.fmt.recent, a.fmt.recent);
+    }
+
+    #[test]
+    fn mm_text() {
+        assert_eq!(mm(0.25), "0,25 mm");
+        assert_eq!(mm(1.0), "1 mm");
+        assert_eq!(mm(0.5), "0,5 mm");
+    }
+
+    #[test]
+    fn line_end_struct_default() {
+        assert_eq!(style::LineEnd::default().kind, EndKind::None);
+    }
+}
