@@ -145,14 +145,15 @@ impl ShapeApp {
             }
             tries += 1;
         }
-        let mut next = self.next_id;
+        // `next_id` is the last id given out.
+        let mut next = self.next_id + 1;
         let mut ids = Vec::new();
         for mut s in shapes {
             s.renumber(&mut next);
             ids.push(s.id);
             self.shapes.push(s);
         }
-        self.next_id = next;
+        self.next_id = next - 1;
         self.sel = ids;
     }
 
@@ -189,7 +190,8 @@ impl ShapeApp {
         self.remember();
         let mut out = Vec::with_capacity(self.shapes.len());
         let mut sel = Vec::new();
-        let mut next = self.next_id;
+        // `next_id` is the last id given out.
+        let mut next = self.next_id + 1;
         for s in std::mem::take(&mut self.shapes) {
             if self.sel.contains(&s.id) && s.kind == Kind::Group {
                 for mut m in s.members() {
@@ -204,7 +206,7 @@ impl ShapeApp {
                 out.push(s);
             }
         }
-        self.next_id = next;
+        self.next_id = next - 1;
         self.shapes = out;
         self.sel = sel;
     }
