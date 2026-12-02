@@ -281,6 +281,7 @@ pub fn is_active(id: &str) -> bool {
                 | "tool.pointer"
                 | "tool.text"
                 | "tool.connection_point"
+                | "tool.text_block"
                 | "draw.rectangle"
                 | "draw.ellipse"
                 | "draw.line"

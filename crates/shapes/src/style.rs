@@ -189,11 +189,14 @@ pub struct TextStyle {
     pub valign: VAlign,
     /// Space between the box and the text, mm.
     pub margin: f64,
+    /// Background of the text block, `None` for none (the default, unlike Visio).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bg: Option<Rgb>,
 }
 
 impl Default for TextStyle {
     fn default() -> Self {
-        TextStyle { font: String::new(), size_pt: 10.0, color: BLACK, bold: false, italic: false, underline: false, strike: false, halign: HAlign::Center, valign: VAlign::Middle, margin: 1.0 }
+        TextStyle { font: String::new(), size_pt: 10.0, color: BLACK, bold: false, italic: false, underline: false, strike: false, halign: HAlign::Center, valign: VAlign::Middle, margin: 1.0, bg: None }
     }
 }
 

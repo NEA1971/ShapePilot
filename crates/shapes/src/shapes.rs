@@ -70,6 +70,52 @@ pub struct Shape {
     /// move with the size; `None` means the kind's own points (see [`Shape::conn_local`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conn: Option<Vec<P>>,
+    /// Where the text sits; `None` is the whole shape, not turned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tb: Option<TextBlock>,
+}
+
+/// The text block of a shape: where its text sits, as parts of the shape so it follows the size.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextBlock {
+    /// Centre as part of the shape's box from its centre (like the connection points).
+    pub pin: P,
+    /// Width and height as parts of the shape's width and height.
+    pub w: f64,
+    pub h: f64,
+    /// Turn in degrees: against the shape, or against the page's X axis when fixed.
+    pub angle: f64,
+    /// Keeps its angle to the page when the shape is turned.
+    pub fixed: bool,
+}
+
+impl Default for TextBlock {
+    fn default() -> Self {
+        TextBlock { pin: (0.0, 0.0), w: 1.0, h: 1.0, angle: 0.0, fixed: false }
+    }
+}
+
+/// A text block on the page: centre, size (mm) and angle to the X axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextFrame {
+    pub c: P,
+    pub w: f64,
+    pub h: f64,
+    pub angle: f64,
+}
+
+impl TextFrame {
+    /// A point given in the frame (from its centre, along its sides) on the page.
+    pub fn to_page(&self, l: P) -> P {
+        let v = rot(l, self.angle);
+        (self.c.0 + v.0, self.c.1 + v.1)
+    }
+
+    /// A page point in the frame.
+    pub fn to_local(&self, p: P) -> P {
+        rot((p.0 - self.c.0, p.1 - self.c.1), -self.angle)
+    }
 }
 
 impl Default for Shape {
@@ -198,6 +244,7 @@ impl Shape {
                 master: None,
                 name: None,
                 conn: None,
+                tb: None,
             },
         }
     }
@@ -222,6 +269,7 @@ impl Shape {
             master: None,
             name: None,
             conn: None,
+            tb: None,
         }
     }
 
@@ -325,8 +373,8 @@ impl Shape {
                 match c.kind {
                     Kind::Line => {
                         let (a, b) = c.ends();
-                        let (text, refp, style, id, conn) = (c.text.clone(), c.refp, c.style.clone(), c.id, c.conn.clone());
-                        m = Shape { text, refp, style, conn, ..Shape::line(id, self.inner_to_page(a), self.inner_to_page(b)) };
+                        let (text, refp, style, id, conn, tb) = (c.text.clone(), c.refp, c.style.clone(), c.id, c.conn.clone(), c.tb.clone());
+                        m = Shape { text, refp, style, conn, tb, ..Shape::line(id, self.inner_to_page(a), self.inner_to_page(b)) };
                     }
                     Kind::Poly | Kind::Arc => {
                         let pts: Vec<P> = c.pts.iter().map(|p| self.inner_to_page(c.inner_to_page(*p))).collect();
@@ -334,6 +382,7 @@ impl Shape {
                         n.text = c.text.clone();
                         n.style = c.style.clone();
                         n.refp = c.refp;
+                        n.tb = c.tb.clone();
                         if c.conn.is_some() {
                             let at: Vec<P> = c.own_conn_points().into_iter().map(|p| self.inner_to_page(p)).collect();
                             n.set_conn_page(&at);
@@ -394,7 +443,8 @@ impl Shape {
         if self.kind == Kind::Line {
             let (a, b) = self.ends();
             let (text, refp, style, master, name, conn) = (std::mem::take(&mut self.text), self.refp, std::mem::take(&mut self.style), self.master.take(), self.name.take(), self.conn.take());
-            *self = Shape { text, refp, style, master, name, conn, ..Shape::line(self.id, m(a), m(b)) };
+            let tb = self.tb.take().map(|b| TextBlock { angle: norm_angle(-b.angle), ..b });
+            *self = Shape { text, refp, style, master, name, conn, tb, ..Shape::line(self.id, m(a), m(b)) };
             return;
         }
         self.pin = m(self.pin);
@@ -413,6 +463,10 @@ impl Shape {
             for p in cp {
                 *p = m(*p);
             }
+        }
+        if let Some(b) = &mut self.tb {
+            b.pin = m(b.pin);
+            b.angle = norm_angle(-b.angle);
         }
         for c in &mut self.children {
             c.flip(horizontal, (0.0, 0.0));
@@ -602,6 +656,41 @@ impl Shape {
         self.conn = Some(parts);
     }
 
+    /// The text block (the whole shape when none is set).
+    pub fn text_block(&self) -> TextBlock {
+        self.tb.clone().unwrap_or_default()
+    }
+
+    /// The text block on the page.
+    pub fn text_frame(&self) -> TextFrame {
+        let b = self.text_block();
+        let angle = if b.fixed { b.angle } else { norm_angle(self.angle + b.angle) };
+        TextFrame { c: self.part_to_page(b.pin), w: b.w * self.w, h: b.h * self.h, angle }
+    }
+
+    /// Put the text block where `f` is on the page.
+    pub fn set_text_frame(&mut self, f: &TextFrame) {
+        let mut b = self.text_block();
+        b.pin = self.page_to_part(f.c);
+        if self.w > 1e-9 {
+            b.w = (f.w / self.w).max(0.0);
+        }
+        if self.h > 1e-9 {
+            b.h = (f.h / self.h).max(0.0);
+        }
+        b.angle = norm_angle(if b.fixed { f.angle } else { f.angle - self.angle });
+        self.tb = Some(b);
+    }
+
+    /// Fix the text block to the page's X axis or let it turn with the shape; it stays where it is.
+    pub fn set_text_fixed(&mut self, fixed: bool) {
+        let f = self.text_frame();
+        let mut b = self.text_block();
+        b.fixed = fixed;
+        self.tb = Some(b);
+        self.set_text_frame(&f);
+    }
+
     /// All connection points on the page, a group's members' included.
     pub fn conn_points(&self) -> Vec<P> {
         self.conn_points_depth(0)
@@ -722,7 +811,8 @@ impl Shape {
         let master = self.master.take();
         let name = self.name.take();
         let conn = self.conn.take();
-        *self = Shape { text, refp, style, master, name, conn, ..Shape::line(self.id, a, b) };
+        let tb = self.tb.take();
+        *self = Shape { text, refp, style, master, name, conn, tb, ..Shape::line(self.id, a, b) };
     }
 
     /// Turn so that the turning handle points at `p`; with `step` (degrees) in steps.
@@ -786,6 +876,13 @@ impl Shape {
             *n = n.chars().take(200).collect();
         }
         self.refp = (self.refp.0.clamp(-1, 1), self.refp.1.clamp(-1, 1));
+        if let Some(b) = &mut self.tb {
+            let f = |v: f64, lo: f64, hi: f64, d: f64| if v.is_finite() { v.clamp(lo, hi) } else { d };
+            b.pin = (f(b.pin.0, -100.0, 100.0, 0.0), f(b.pin.1, -100.0, 100.0, 0.0));
+            b.w = f(b.w, 0.0, 100.0, 1.0);
+            b.h = f(b.h, 0.0, 100.0, 1.0);
+            b.angle = norm_angle(f(b.angle, -1e6, 1e6, 0.0));
+        }
         if let Some(cp) = &mut self.conn {
             cp.truncate(1000);
             let f = |v: f64| if v.is_finite() { v.clamp(-100.0, 100.0) } else { 0.0 };
@@ -1099,6 +1196,32 @@ mod tests {
         assert!(h.can_undo() && !h.can_redo());
         h.push(b);
         assert!(!h.can_redo());
+    }
+
+    #[test]
+    fn text_block_follows_size_and_can_be_fixed() {
+        let mut r = Shape::from_drag(1, Kind::Rect, (0.0, 0.0), (20.0, 10.0));
+        let f = r.text_frame();
+        assert!(near(f.c, (10.0, 5.0)) && (f.w - 20.0).abs() < 1e-9 && (f.h - 10.0).abs() < 1e-9);
+        r.set_text_frame(&TextFrame { c: (10.0, 12.0), w: 10.0, h: 4.0, angle: 30.0 });
+        r.resize(1, 0, (40.0, 5.0), false);
+        let f = r.text_frame();
+        assert!(near(f.c, (20.0, 12.0)) && (f.w - 20.0).abs() < 1e-9 && (f.angle - 30.0).abs() < 1e-9, "{f:?}");
+        // Turning the shape turns the block along, unless it is fixed.
+        r.turn_about(90.0, r.pin);
+        assert!((r.text_frame().angle - 120.0).abs() < 1e-9);
+        r.set_text_fixed(true);
+        let before = r.text_frame();
+        r.turn_about(45.0, r.pin);
+        let after = r.text_frame();
+        assert!((after.angle - 120.0).abs() < 1e-9, "{after:?}");
+        assert!(!near(after.c, before.c), "the block moves with the shape");
+        r.set_text_fixed(false);
+        assert!((r.text_frame().angle - 120.0).abs() < 1e-9);
+        let mut bad = r.clone();
+        bad.tb = Some(TextBlock { pin: (f64::NAN, 1e9), w: -1.0, h: f64::INFINITY, angle: f64::NAN, fixed: true });
+        bad.sanitize();
+        assert_eq!(bad.tb, Some(TextBlock { pin: (0.0, 100.0), w: 0.0, h: 1.0, angle: 0.0, fixed: true }));
     }
 
     #[test]

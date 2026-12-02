@@ -20,6 +20,8 @@ pub enum Target {
     Fill,
     Line,
     Text,
+    /// Background of the text block.
+    TextBg,
 }
 
 impl Target {
@@ -29,6 +31,7 @@ impl Target {
             Target::Fill => s.fill,
             Target::Line => s.line,
             Target::Text => Some(s.text.color),
+            Target::TextBg => s.text.bg,
         }
     }
 
@@ -41,6 +44,7 @@ impl Target {
                     s.text.color = c;
                 }
             }
+            Target::TextBg => s.text.bg = c,
         }
     }
 }
@@ -342,7 +346,7 @@ pub(crate) fn text_font(ctx: &egui::Context, fonts: &FontStore, t: &style::TextS
     }
 }
 
-/// The text of a shape with its format, turned with the shape.
+/// The text of a shape with its format, in its text block (the whole shape unless moved).
 fn paint_text(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore) {
     let t = &s.style.text;
     let px = t.size_mm() as f32 * zoom;
@@ -351,9 +355,12 @@ fn paint_text(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos
     }
     let (font, italic, fake_bold) = text_font(painter.ctx(), fonts, t, px);
     let col = color(t.color, 255);
-    let m = t.margin.min(s.w / 2.0).min(if s.kind == Kind::Line { f64::INFINITY } else { s.h / 2.0 });
-    let line = s.kind == Kind::Line;
-    let wrap = if line { f32::INFINITY } else { (((s.w - 2.0 * m) as f32) * zoom).max(px) };
+    let f = s.text_frame();
+    // A block without height (a line) holds the text on its middle; only a set block wraps.
+    let flat = f.h <= 1e-9;
+    let own = s.tb.is_some();
+    let m = t.margin.min(f.w / 2.0).min(if flat { f64::INFINITY } else { f.h / 2.0 });
+    let wrap = if flat && !own { f32::INFINITY } else { (((f.w - 2.0 * m) as f32) * zoom).max(px) };
     let mut fmt = egui::TextFormat { font_id: font, color: col, italics: italic, ..Default::default() };
     let deco = Stroke::new((px * 0.06).max(1.0), col);
     if t.underline {
@@ -364,24 +371,37 @@ fn paint_text(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos
     }
     let mut job = egui::text::LayoutJob::single_section(s.text.clone(), fmt);
     job.wrap.max_width = wrap;
-    let (ax, align) = match (line, t.halign) {
+    let centred = flat && !own;
+    let (ax, align) = match (centred, t.halign) {
         (true, _) | (false, HAlign::Center) => (0.0, Align::Center),
-        (false, HAlign::Left) => (-s.w / 2.0 + m, Align::Min),
-        (false, HAlign::Right) => (s.w / 2.0 - m, Align::Max),
+        (false, HAlign::Left) => (-f.w / 2.0 + m, Align::Min),
+        (false, HAlign::Right) => (f.w / 2.0 - m, Align::Max),
     };
     job.halign = align;
     let galley = painter.layout_job(job);
     let gh = galley.size().y;
-    let (ay, off) = match (line, t.valign) {
+    let (ay, off) = match (flat, t.valign) {
         (true, _) | (false, VAlign::Middle) => (0.0, -gh / 2.0),
-        (false, VAlign::Top) => (s.h / 2.0 - m, 0.0),
-        (false, VAlign::Bottom) => (-s.h / 2.0 + m, -gh),
+        (false, VAlign::Top) => (f.h / 2.0 - m, 0.0),
+        (false, VAlign::Bottom) => (-f.h / 2.0 + m, -gh),
     };
-    let anchor = to(s.to_page((ax, ay)));
-    let ang = -(s.angle as f32).to_radians();
+    let anchor = to(f.to_page((ax, ay)));
+    let ang = -(f.angle as f32).to_radians();
     let (sn, cs) = ang.sin_cos();
     let rot = |v: egui::Vec2| vec2(v.x * cs - v.y * sn, v.x * sn + v.y * cs);
     let pos = anchor + rot(vec2(0.0, off));
+    // Background: the whole block, or around the text when the block has no height.
+    if let Some(bg) = t.bg
+        && !s.text.trim().is_empty()
+    {
+        let pts: Vec<Pos2> = if flat {
+            let r = galley.rect.expand((m as f32 * zoom).max(1.0));
+            [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].iter().map(|q| pos + rot(q.to_vec2())).collect()
+        } else {
+            [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| to(f.to_page((x * f.w / 2.0, y * f.h / 2.0)))).collect()
+        };
+        painter.add(egui::Shape::convex_polygon(pts, color(bg, 255), Stroke::NONE));
+    }
     if fake_bold {
         let d = rot(vec2((px * 0.045).max(0.6), 0.0));
         painter.add(egui::epaint::TextShape::new(pos + d, galley.clone(), col).with_angle(ang));
@@ -681,6 +701,91 @@ impl ShapeApp {
         });
     }
 
+    /// The text block of the selected shape: centre from its bottom left corner, size, angle, fixed.
+    fn text_block_ui(&mut self, ui: &mut Ui, s: &Shape) {
+        let lang = self.lang;
+        let page = self.page.clone();
+        let unit = page.unit;
+        let suffix = format!(" {}", unit.symbol());
+        let to_len = |v: f64| f64::from(page.to_drawing(v as f32) / unit.mm());
+        let from_len = |v: f64| f64::from(page.to_page((v * f64::from(unit.mm())) as f32));
+        let b = s.text_block();
+        let mut f = s.text_frame();
+        let mut fixed = b.fixed;
+        let mut changed = false;
+        let mut reset = false;
+        let mut fix_changed = false;
+        egui::CollapsingHeader::new(tr(lang, "fmt.tb")).id_salt("fmt_tb").default_open(false).show(ui, |ui| {
+            ui.label(RichText::new(tr(lang, "fmt.tb_from")).small().weak());
+            egui::Grid::new("fmt_tb_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                let l = s.to_local(f.c);
+                let mut x = to_len(l.0 + s.w / 2.0);
+                let mut y = to_len(l.1 + s.h / 2.0);
+                let mut w = to_len(f.w);
+                let mut h = to_len(f.h);
+                fn dv<'a>(v: &'a mut f64, suffix: &str) -> egui::DragValue<'a> {
+                    egui::DragValue::new(v).speed(0.1).max_decimals(3).suffix(suffix.to_string())
+                }
+                ui.label("X");
+                if ui.add(dv(&mut x, &suffix)).changed() && x.is_finite() {
+                    f.c = s.to_page((from_len(x) - s.w / 2.0, l.1));
+                    changed = true;
+                }
+                ui.end_row();
+                ui.label("Y");
+                if ui.add(dv(&mut y, &suffix)).changed() && y.is_finite() {
+                    f.c = s.to_page((l.0, from_len(y) - s.h / 2.0));
+                    changed = true;
+                }
+                ui.end_row();
+                ui.label(tr(lang, "fmt.tb_w"));
+                if ui.add_enabled(s.w > 1e-9, dv(&mut w, &suffix)).changed() && w.is_finite() {
+                    f.w = from_len(w).max(0.0);
+                    changed = true;
+                }
+                ui.end_row();
+                ui.label(tr(lang, "fmt.tb_h"));
+                if ui.add_enabled(s.h > 1e-9, dv(&mut h, &suffix)).changed() && h.is_finite() {
+                    f.h = from_len(h).max(0.0);
+                    changed = true;
+                }
+                ui.end_row();
+                ui.label(tr(lang, "fmt.tb_angle"));
+                let mut a = f.angle;
+                if ui.add(egui::DragValue::new(&mut a).speed(0.5).max_decimals(2).suffix(" °")).changed() && a.is_finite() {
+                    f.angle = shapes::norm_angle(a);
+                    changed = true;
+                }
+                ui.end_row();
+                ui.label("");
+                if ui.checkbox(&mut fixed, tr(lang, "fmt.tb_fixed")).on_hover_text(tr(lang, "fmt.tb_fixed_tip")).changed() {
+                    fix_changed = true;
+                }
+                ui.end_row();
+            });
+            if ui.add_enabled(s.tb.is_some(), egui::Button::new(tr(lang, "fmt.conn_default"))).on_hover_text(tr(lang, "fmt.tb_default_tip")).clicked() {
+                reset = true;
+            }
+        });
+        if !(changed || reset || fix_changed) {
+            return;
+        }
+        let now = ui.input(|i| i.time);
+        if reset || fix_changed || now - self.fmt.last_change > 1.0 {
+            self.remember();
+        }
+        self.fmt.last_change = now;
+        if let Some(x) = self.shapes.iter_mut().find(|x| x.id == s.id) {
+            if reset {
+                x.tb = None;
+            } else if fix_changed {
+                x.set_text_fixed(fixed);
+            } else {
+                x.set_text_frame(&f);
+            }
+        }
+    }
+
     /// The connection points of the selected shape: X/Y from its bottom left corner.
     fn conn_ui(&mut self, ui: &mut Ui, s: &Shape) {
         let lang = self.lang;
@@ -775,6 +880,7 @@ impl ShapeApp {
         self.shape_info_ui(ui, &sel);
         if let [one] = sel.as_slice() {
             self.conn_ui(ui, one);
+            self.text_block_ui(ui, one);
         }
 
         if any_box {
@@ -910,6 +1016,11 @@ impl ShapeApp {
                 ui.label(tr(lang, "fmt.color"));
                 if let Some(Some(c)) = self.color_button(ui, Target::Text, common(&st, |s| Some(s.text.color)), false) {
                     ch.push(Box::new(move |s: &mut Style| s.text.color = c));
+                }
+                ui.end_row();
+                ui.label(tr(lang, "fmt.text_bg"));
+                if let Some(c) = self.color_button(ui, Target::TextBg, common(&st, |s| s.text.bg), true) {
+                    ch.push(Box::new(move |s: &mut Style| s.text.bg = c));
                 }
                 ui.end_row();
                 ui.label(tr(lang, "fmt.style"));
@@ -1266,6 +1377,30 @@ mod tests {
         let g = a.shapes.iter().find(|s| s.kind == Kind::Group).cloned().unwrap_or_default();
         assert!(g.leaves().iter().all(|l| l.style.line == Some([0, 200, 0])));
         assert_eq!(g.style.line, None, "the group itself has none");
+    }
+
+    #[test]
+    fn text_block_drag_and_background() {
+        use crate::objects::{TbMode, tb_dragged};
+        let f = shapes::TextFrame { c: (10.0, 5.0), w: 20.0, h: 10.0, angle: 0.0 };
+        let m = tb_dragged(&f, TbMode::Move, (0.0, 0.0), (3.0, 4.0), false);
+        assert_eq!(m.c, (13.0, 9.0));
+        let r = tb_dragged(&f, TbMode::Size(1, 0), (20.0, 5.0), (30.0, 5.0), false);
+        assert!((r.w - 30.0).abs() < 1e-9 && (r.c.0 - 15.0).abs() < 1e-9, "{r:?}");
+        let t = tb_dragged(&f, TbMode::Turn, (10.0, 20.0), (0.0, 5.0), false);
+        assert!((t.angle - 90.0).abs() < 1e-9, "{t:?}");
+        let t = tb_dragged(&f, TbMode::Turn, (10.0, 20.0), (3.0, 12.0), true);
+        assert!((t.angle - 45.0).abs() < 1e-9, "{t:?}");
+        assert_eq!(Style::default().text.bg, None, "no background by default");
+        let mut s = Style::default();
+        Target::TextBg.set(&mut s, Some([255, 255, 255]));
+        assert_eq!(Target::TextBg.get(&s), Some([255, 255, 255]));
+        // The text block tool also selects first.
+        let mut a = app();
+        a.set_tb_tool(true);
+        assert!(a.tb_tool && !a.conn_tool);
+        a.set_conn_tool(true);
+        assert!(!a.tb_tool && a.conn_tool);
     }
 
     #[test]

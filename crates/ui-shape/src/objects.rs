@@ -28,6 +28,17 @@ pub enum ObjDrag {
     /// Moving connection point `idx` of shape `id` (taken out of the shape meanwhile, so it does
     /// not snap to itself) to `at`.
     Conn { id: u64, idx: usize, orig: Vec<Shape>, at: shapes::P },
+    /// Moving, sizing or turning the text block of shape `id`, from `start`, grabbed at `grab`.
+    TextBlock { id: u64, orig: Vec<Shape>, mode: TbMode, start: shapes::TextFrame, grab: shapes::P },
+}
+
+/// What a drag with the text block tool does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum TbMode {
+    Move,
+    /// A handle: −1, 0 or 1 across and up.
+    Size(i8, i8),
+    Turn,
 }
 
 fn p64(p: (f32, f32)) -> shapes::P {
@@ -47,6 +58,39 @@ pub fn kind_text(k: PointKind) -> &'static str {
         PointKind::Intersection => "snapk.cross",
         PointKind::Conn => "snapk.conn",
     }
+}
+
+/// The text block after a drag from `grab` to `at`: moved, sized from the opposite side, or turned
+/// (Shift: in steps of 15°).
+pub(crate) fn tb_dragged(start: &shapes::TextFrame, mode: TbMode, grab: shapes::P, at: shapes::P, shift: bool) -> shapes::TextFrame {
+    let mut f = *start;
+    match mode {
+        TbMode::Move => f.c = (start.c.0 + at.0 - grab.0, start.c.1 + at.1 - grab.1),
+        TbMode::Size(hx, hy) => {
+            let l = start.to_local(at);
+            let (mut cx, mut cy) = (0.0, 0.0);
+            if hx != 0 {
+                let opp = -f64::from(hx) * start.w / 2.0;
+                f.w = (l.0 - opp).abs();
+                cx = (l.0 + opp) / 2.0;
+            }
+            if hy != 0 {
+                let opp = -f64::from(hy) * start.h / 2.0;
+                f.h = (l.1 - opp).abs();
+                cy = (l.1 + opp) / 2.0;
+            }
+            f.c = start.to_page((cx, cy));
+        }
+        TbMode::Turn => {
+            let d = (at.0 - start.c.0, at.1 - start.c.1);
+            if d.0.hypot(d.1) > 1e-9 {
+                let a = d.1.atan2(d.0).to_degrees() - 90.0;
+                let step = if shift { 15.0 } else { 1.0 };
+                f.angle = shapes::norm_angle((a / step).round() * step);
+            }
+        }
+    }
+    f
 }
 
 impl ShapeApp {
@@ -84,6 +128,7 @@ impl ShapeApp {
         self.end_cline_tool();
         self.draw_tool = kind;
         self.conn_tool = false;
+        self.tb_tool = false;
         self.conn_sel = None;
         self.obj_drag = None;
         self.click_pts.clear();
@@ -239,7 +284,7 @@ impl ShapeApp {
     /// The own connection point (shape id, index) under screen position `p`.
     fn conn_at(&self, center: (f32, f32), p: Pos2) -> Option<(u64, usize)> {
         let reach = HANDLE_PX + 1.0;
-        self.shapes.iter().rev().find_map(|s| {
+        self.shapes.iter().rev().filter(|s| self.sel == [s.id]).find_map(|s| {
             s.own_conn_points().into_iter().position(|q| {
                 let sp = self.canvas.view.to_screen(center, p32(q));
                 (sp.0 - p.x).abs() <= reach && (sp.1 - p.y).abs() <= reach
@@ -270,6 +315,58 @@ impl ShapeApp {
         self.remember();
         pts.remove(idx);
         self.shapes[pos].set_conn_page(&pts);
+    }
+
+    /// Switch the text block tool on or off.
+    pub(crate) fn set_tb_tool(&mut self, on: bool) {
+        self.set_draw_tool(None);
+        self.tb_tool = on;
+        if on {
+            self.set_status(self.t("tb.hint"));
+        }
+    }
+
+    /// Screen points of the text block frame: corners and side middles (with their handle), and
+    /// the turn handle above the top side.
+    fn tb_handles(&self, center: (f32, f32), s: &Shape) -> (Vec<(Pos2, i8, i8)>, Pos2) {
+        let f = s.text_frame();
+        let to = |l: shapes::P| {
+            let q = self.canvas.view.to_screen(center, p32(f.to_page(l)));
+            pos2(q.0, q.1)
+        };
+        let mut v = Vec::new();
+        for hy in [-1i8, 0, 1] {
+            for hx in [-1i8, 0, 1] {
+                if hx != 0 || hy != 0 {
+                    v.push((to((f64::from(hx) * f.w / 2.0, f64::from(hy) * f.h / 2.0)), hx, hy));
+                }
+            }
+        }
+        let top = to((0.0, f.h / 2.0));
+        let mid = to((0.0, 0.0));
+        let up = top - mid;
+        let dir = if up.length() > 1.0 { up.normalized() } else {
+            let a = (f.angle as f32).to_radians();
+            vec2(-a.sin(), -a.cos())
+        };
+        (v, top + dir * 22.0)
+    }
+
+    /// What a press at screen position `p` grabs of the text block of `s`.
+    fn tb_grab(&self, center: (f32, f32), s: &Shape, p: Pos2) -> Option<TbMode> {
+        let (hs, turn) = self.tb_handles(center, s);
+        if (turn - p).length() <= HANDLE_PX + 1.0 {
+            return Some(TbMode::Turn);
+        }
+        let f = s.text_frame();
+        let flat = f.h <= 1e-9;
+        if let Some((_, hx, hy)) = hs.into_iter().find(|(q, hx, hy)| (*q - p).length() <= HANDLE_PX + 1.0 && !(flat && *hy != 0 && *hx == 0)) {
+            return Some(TbMode::Size(hx, if flat { 0 } else { hy }));
+        }
+        let pp = self.canvas.view.to_page(center, (p.x, p.y));
+        let l = f.to_local(p64(pp));
+        let reach = f64::from(HANDLE_PX / self.canvas.view.zoom);
+        (l.0.abs() <= f.w / 2.0 + reach && l.1.abs() <= f.h / 2.0 + reach).then_some(TbMode::Move)
     }
 
     /// Switch the connection point tool on or off.
@@ -388,6 +485,15 @@ impl ShapeApp {
                         self.obj_drag = Some(ObjDrag::Conn { id, idx, orig, at: c });
                     }
                 }
+                ObjDrag::TextBlock { id, mode, start, grab, .. } => {
+                    if let Some(c) = cursor {
+                        let shift = ctx.input(|i| i.modifiers.shift);
+                        let f = tb_dragged(&start, mode, grab, c, shift);
+                        if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
+                            s.set_text_frame(&f);
+                        }
+                    }
+                }
             }
             ctx.set_cursor_icon(CursorIcon::Grabbing);
             if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
@@ -430,12 +536,53 @@ impl ShapeApp {
                     self.conn_sel = Some(hit);
                     self.sel = vec![hit.0];
                 } else if let (Some(r), Some(c)) = (raw, cursor) {
-                    let target = self.shape_at(r).or_else(|| self.selected_shape().filter(|s| s.hit(r, 2.0)).map(|s| s.id));
-                    if let Some(id) = target {
-                        self.add_conn_point(id, c);
-                    } else {
-                        self.conn_sel = None;
-                        self.sel.clear();
+                    // A point is only set on the shape that is selected; a click on another shape selects it.
+                    let active = self.selected_shape().map(|s| s.id);
+                    match self.shape_at(r) {
+                        Some(id) if Some(id) == active => self.add_conn_point(id, c),
+                        Some(id) => {
+                            self.sel = vec![id];
+                            self.conn_sel = None;
+                        }
+                        None => match self.selected_shape().filter(|s| s.hit(r, 2.0)).map(|s| s.id) {
+                            Some(id) => self.add_conn_point(id, c),
+                            None => {
+                                self.conn_sel = None;
+                                self.sel.clear();
+                            }
+                        },
+                    }
+                }
+            }
+            return resp.hovered();
+        }
+
+        // Text block tool: select a shape, then move, size and turn its text block.
+        if self.tb_tool {
+            if resp.hovered() {
+                ctx.set_cursor_icon(CursorIcon::Crosshair);
+            }
+            if resp.drag_started_by(PointerButton::Primary)
+                && let (Some(p), Some(c)) = (press, cursor)
+                && let Some(s) = self.selected_shape().cloned()
+                && let Some(mode) = self.tb_grab(center, &s, p)
+            {
+                let start = s.text_frame();
+                self.obj_drag = Some(ObjDrag::TextBlock { id: s.id, orig: self.shapes.clone(), mode, start, grab: c });
+            } else if resp.clicked()
+                && let Some(r) = raw
+            {
+                match self.shape_at(r) {
+                    Some(id) => self.sel = vec![id],
+                    None => {
+                        let inside = self.selected_shape().is_some_and(|s| {
+                            let f = s.text_frame();
+                            let l = f.to_local(r);
+                            l.0.abs() <= f.w / 2.0 && l.1.abs() <= f.h.max(1.0) / 2.0
+                        });
+                        if !inside {
+                            self.sel.clear();
+                        }
                     }
                 }
             }
@@ -590,6 +737,11 @@ impl ShapeApp {
                     self.history.push(orig);
                 }
             }
+            ObjDrag::TextBlock { orig, .. } => {
+                if orig != self.shapes {
+                    self.history.push(orig);
+                }
+            }
             ObjDrag::Conn { id, idx, orig, at } => {
                 if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
                     let mut pts = s.own_conn_points();
@@ -671,8 +823,9 @@ impl ShapeApp {
             return;
         };
         let zoom = self.canvas.view.zoom;
-        let c = self.canvas.view.to_screen(center, p32(s.pin));
-        let w = ((s.w as f32) * zoom).max(80.0);
+        let f = s.text_frame();
+        let c = self.canvas.view.to_screen(center, p32(f.c));
+        let w = ((f.w as f32) * zoom).max(80.0);
         let t = &s.style.text;
         let (font, _, _) = crate::format::text_font(ui.ctx(), &self.fonts, t, (t.size_mm() as f32 * zoom).clamp(9.0, 60.0));
         let align = match t.halign {
@@ -718,6 +871,30 @@ impl ShapeApp {
             pos2(s.0, s.1)
         };
         let blue = Color32::from_rgb(30, 120, 230);
+        // The text block of the selected shape with the text block tool: green frame and handles.
+        if self.tb_tool
+            && let Some(s) = self.selected_shape()
+        {
+            let green = Color32::from_rgb(20, 150, 70);
+            let f = s.text_frame();
+            let corners: Vec<Pos2> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| to(f.to_page((x * f.w / 2.0, y * f.h / 2.0)))).collect();
+            for i in 0..4 {
+                let (a, b) = (corners[i], corners[(i + 1) % 4]);
+                painter.extend(EShape::dashed_line(&[a, b], Stroke::new(1.2, green), 5.0, 3.0));
+            }
+            let (hs, turn) = self.tb_handles(center, s);
+            let flat = f.h <= 1e-9;
+            for (q, hx, hy) in hs {
+                if flat && hy != 0 {
+                    continue;
+                }
+                let _ = hx;
+                painter.rect(Rect::from_center_size(q, vec2(7.0, 7.0)), 1.0, Color32::WHITE, Stroke::new(1.2, green), StrokeKind::Middle);
+            }
+            let top = to(f.to_page((0.0, f.h / 2.0)));
+            painter.line_segment([top, turn], Stroke::new(1.0, green));
+            painter.circle(turn, 4.5, Color32::WHITE, Stroke::new(1.2, green));
+        }
         // Connection points: small blue crosses; the picked one and the one being moved larger.
         if self.toggles.contains("view.connection_points") || self.conn_tool {
             let cross = |q: Pos2, r: f32, c: Color32, w: f32| {

@@ -168,6 +168,8 @@ pub struct ShapeApp {
     /// The connection point tool is on, and the picked point (shape id, index).
     conn_tool: bool,
     conn_sel: Option<(u64, usize)>,
+    /// The text block tool is on.
+    tb_tool: bool,
     obj_drag: Option<objects::ObjDrag>,
     /// Shape whose text is being edited, the text so far, and whether the editor is new.
     text_edit: Option<(u64, String, bool)>,
@@ -245,6 +247,7 @@ impl ShapeApp {
             draw_tool: None,
             conn_tool: false,
             conn_sel: None,
+            tb_tool: false,
             obj_drag: None,
             text_edit: None,
             keep_tool: false,
@@ -495,7 +498,7 @@ impl ShapeApp {
                 self.fmt.painter = None;
             } else if !self.click_pts.is_empty() {
                 self.click_pts.clear();
-            } else if self.draw_tool.is_some() || self.conn_tool {
+            } else if self.draw_tool.is_some() || self.conn_tool || self.tb_tool {
                 self.set_draw_tool(None);
             } else {
                 self.sel.clear();
@@ -631,6 +634,7 @@ impl ShapeApp {
             "tool.text" => self.set_draw_tool(Some(shapes::Kind::Text)),
             "tool.pointer" => self.set_draw_tool(None),
             "tool.connection_point" => self.set_conn_tool(true),
+            "tool.text_block" => self.set_tb_tool(true),
             "draw.polyline" => self.set_draw_tool(Some(shapes::Kind::Poly)),
             "draw.arc" => self.set_draw_tool(Some(shapes::Kind::Arc)),
             "edit.copy" => self.clip_ask = Some(arrange::ClipAsk::Copy),
@@ -690,8 +694,9 @@ impl ShapeApp {
             "view.ribbon_simple" => self.mode == Mode::RibbonSimple,
             "view.classic_menu" => self.mode == Mode::ClassicMenu,
             "view.ribbon_collapse" => self.collapsed,
-            "tool.pointer" => self.draw_tool.is_none() && self.canvas.tool.is_none() && !self.conn_tool,
+            "tool.pointer" => self.draw_tool.is_none() && self.canvas.tool.is_none() && !self.conn_tool && !self.tb_tool,
             "tool.connection_point" => self.conn_tool,
+            "tool.text_block" => self.tb_tool,
             "draw.rectangle" => self.draw_tool == Some(shapes::Kind::Rect),
             "draw.ellipse" => self.draw_tool == Some(shapes::Kind::Ellipse),
             "draw.line" => self.draw_tool == Some(shapes::Kind::Line),
