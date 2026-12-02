@@ -427,6 +427,7 @@ impl ShapeApp {
         self.file_windows(ui.ctx());
         self.output_windows(ui.ctx());
         self.arrange_window(ui.ctx());
+        self.stencil_windows(ui.ctx());
         self.clipboard_frame(ui.ctx());
         self.drag_label(ui.ctx());
         let ctx = ui.ctx().clone();
@@ -743,7 +744,7 @@ impl ShapeApp {
                             self.button(ui, cmd.id, Look::Icon, clicked);
                         }
                     }
-                    let customize = ui.add(egui::Button::new("▾").small().frame(false)).on_hover_text(self.t("qat.customize"));
+                    let customize = widgets::icon_button(ui, "settings", true).on_hover_text(self.t("qat.customize"));
                     let lang = self.lang;
                     egui::Popup::menu(&customize).show(|ui| {
                         ui.label(egui::RichText::new(tr(lang, "qat.customize")).strong());
@@ -1179,10 +1180,10 @@ impl ShapeApp {
         });
     }
 
-    /// The ▾ at the right end of the status bar: which switches and values it shows.
+    /// The gear at the right end of the status bar: which switches and values it shows.
     fn status_customize(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
-        let r = ui.add(egui::Button::new("▾").small().frame(false)).on_hover_text(tr(lang, "sb.customize"));
+        let r = widgets::icon_button(ui, "settings", true).on_hover_text(tr(lang, "sb.customize"));
         egui::Popup::menu(&r).show(|ui| {
             ui.label(egui::RichText::new(tr(lang, "sb.customize")).strong());
             ui.checkbox(&mut self.show_measures, tr(lang, "sb.measures"));

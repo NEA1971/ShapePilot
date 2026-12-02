@@ -470,8 +470,10 @@ impl ShapeApp {
             }
         }
         let mut steps: Vec<((f32, f32), (f32, f32))> = Vec::new();
-        if self.toggles.contains("snap.to_grid") {
-            steps.push((self.page.grid_origin_page(), self.page.grid_step_page(zoom)));
+        if self.toggles.contains("snap.to_grid")
+            && let Some(step) = self.page.snap_step_page(zoom)
+        {
+            steps.push((self.page.grid_origin_page(), step));
         }
         if self.toggles.contains("snap.to_ruler") {
             let step = self.ruler_minor_step(zoom);

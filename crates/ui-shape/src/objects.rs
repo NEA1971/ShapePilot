@@ -317,7 +317,16 @@ impl ShapeApp {
             }
             ctx.set_cursor_icon(CursorIcon::Grabbing);
             if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
-                self.finish_obj_drag(mods.shift);
+                // Shapes dropped on an own stencil become a master there; they stay on the page.
+                let zone = ui.input(|i| i.pointer.latest_pos()).and_then(|p| self.stencil_zone_at(p));
+                if let (Some(z), Some(ObjDrag::Move { orig, .. })) = (zone, self.obj_drag.clone()) {
+                    self.obj_drag = None;
+                    let picked: Vec<Shape> = orig.iter().filter(|s| self.sel.contains(&s.id)).cloned().collect();
+                    self.shapes = orig;
+                    self.shapes_to_stencil(z, &picked);
+                } else {
+                    self.finish_obj_drag(mods.shift);
+                }
             }
             return true;
         }

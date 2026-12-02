@@ -162,6 +162,10 @@ pub struct GridSettings {
     pub major_color: [u8; 4],
     /// Origin of the grid in drawing mm (from the page origin).
     pub origin_mm: (f32, f32),
+    /// Snap to a fixed step ([`GridSettings::snap_mm`]) instead of the grid shown.
+    pub snap_fixed: bool,
+    /// Fixed snap step in drawing mm; 0 = no snapping to the grid.
+    pub snap_mm: f32,
 }
 
 impl Default for GridSettings {
@@ -176,6 +180,8 @@ impl Default for GridSettings {
             major_every: 5,
             major_color: [90, 110, 150, 110],
             origin_mm: (0.0, 0.0),
+            snap_fixed: false,
+            snap_mm: 5.0,
         }
     }
 }
@@ -412,6 +418,7 @@ impl PageSettings {
         g.fixed_mm = (finite_pos(g.fixed_mm.0, 5.0).clamp(0.01, 1e7), finite_pos(g.fixed_mm.1, 5.0).clamp(0.01, 1e7));
         g.width = finite_pos(g.width, 1.0).clamp(0.5, 4.0);
         g.major_every = g.major_every.min(100);
+        g.snap_mm = if g.snap_mm.is_finite() { g.snap_mm.clamp(0.0, 1e7) } else { 5.0 };
         let fin = |v: f32| if v.is_finite() { v.clamp(-1e9, 1e9) } else { 0.0 };
         g.origin_mm = (fin(g.origin_mm.0), fin(g.origin_mm.1));
         self.ruler.zero_mm = (fin(self.ruler.zero_mm.0), fin(self.ruler.zero_mm.1));
@@ -448,6 +455,18 @@ impl PageSettings {
         } else {
             (self.to_page(self.grid.fixed_mm.0), self.to_page(self.grid.fixed_mm.1))
         }
+    }
+
+    /// The step snapping to the grid uses (page mm), `None` when it is switched off: the grid shown,
+    /// or a fixed step while the grid shown keeps adapting to the zoom.
+    pub fn snap_step_page(&self, zoom: f32) -> Option<(f32, f32)> {
+        if !self.grid.snap_fixed {
+            return Some(self.grid_step_page(zoom));
+        }
+        (self.grid.snap_mm > 0.0).then(|| {
+            let s = self.to_page(self.grid.snap_mm);
+            (s, s)
+        })
     }
 
     /// Grid origin in page mm.
@@ -633,6 +652,22 @@ mod tests {
         // 1:100, metres: 1 m = 10 page mm = 40 points at zoom 4; 16 points need 0.4 m → 0.5 m = 5 page mm.
         assert!((nice_step(16.0, 4.0, 0.01, Unit::M) - 5.0).abs() < 1e-3);
         assert!(nice_step(16.0, f32::NAN, 1.0, Unit::Mm) > 0.0);
+    }
+
+    #[test]
+    fn fixed_snap_step_or_off() {
+        let mut p = PageSettings::default();
+        assert_eq!(p.snap_step_page(4.0), Some(p.grid_step_page(4.0)));
+        p.grid.snap_fixed = true;
+        p.grid.snap_mm = 2.5;
+        let s = p.snap_step_page(4.0).unwrap_or((0.0, 0.0));
+        assert!((s.0 - p.to_page(2.5)).abs() < 1e-6 && s.0 == s.1);
+        assert_eq!(p.snap_step_page(0.5).map(|s| s.0), Some(s.0), "independent of the zoom");
+        p.grid.snap_mm = 0.0;
+        assert_eq!(p.snap_step_page(4.0), None);
+        p.grid.snap_mm = f32::NAN;
+        p.sanitize();
+        assert_eq!(p.grid.snap_mm, 5.0);
     }
 
     #[test]

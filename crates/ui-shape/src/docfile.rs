@@ -450,6 +450,9 @@ impl ShapeApp {
                 }
             }
             After::Quit => {
+                if self.ask_stencils_before_quit() {
+                    return;
+                }
                 self.remove_recovery();
                 self.release_lock();
                 self.files.allow_close = true;
@@ -699,7 +702,7 @@ impl ShapeApp {
             self.files.title = title;
         }
         if ctx.input(|i| i.viewport().close_requested()) {
-            if self.files.dirty && !self.files.allow_close {
+            if (self.files.dirty || self.stencils_dirty()) && !self.files.allow_close {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 if self.files.ask.is_none() {
                     self.files.ask = Some(After::Quit);

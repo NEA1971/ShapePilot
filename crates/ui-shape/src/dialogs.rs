@@ -214,6 +214,16 @@ fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings, guides: usize, c
             });
             ui.end_row();
         }
+        ui.label(t("dlg.snap_grid"));
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut g.snap_fixed, false, t("dlg.snap_shown"));
+            ui.radio_value(&mut g.snap_fixed, true, t("dlg.snap_fixed"));
+            if g.snap_fixed {
+                ui.add(egui::DragValue::new(&mut g.snap_mm).range(0.0..=100_000.0).speed(0.1).max_decimals(3).suffix(" mm"));
+                ui.label(RichText::new(t("dlg.snap_off_hint")).small().weak());
+            }
+        });
+        ui.end_row();
         ui.label(t("dlg.style"));
         ui.horizontal(|ui| {
             ui.radio_value(&mut g.style, GridStyle::Lines, t("dlg.lines"));
