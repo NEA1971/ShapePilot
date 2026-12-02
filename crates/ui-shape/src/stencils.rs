@@ -403,8 +403,10 @@ impl ShapeApp {
         let id = s.id;
         self.shapes.push(s);
         self.sel = vec![id];
-        if !self.doc_masters.iter().any(|d| d.id == m.id) {
-            self.doc_masters.push(m.clone());
+        // The drawing's copy follows the master as it is now (renamed, changed).
+        match self.doc_masters.iter_mut().find(|d| d.id == m.id) {
+            Some(d) => *d = m.clone(),
+            None => self.doc_masters.push(m.clone()),
         }
     }
 

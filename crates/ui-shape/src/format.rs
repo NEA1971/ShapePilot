@@ -563,12 +563,15 @@ impl ShapeApp {
         let mut custom = false;
         let mut pipette = false;
         egui::Popup::menu(&resp).id(ui.id().with(("fmt_color", target as u8))).show(|ui| {
-            ui.set_min_width(150.0);
+            ui.set_min_width(214.0);
             if allow_none && ui.button(tr(lang, "fmt.none")).clicked() {
                 pick = Some(None);
                 ui.close();
             }
-            for row in style::PALETTE.chunks(6) {
+            for (r, row) in style::PALETTE.chunks(10).enumerate() {
+                if r == 1 || r == 7 {
+                    ui.add_space(4.0);
+                }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
                     for c in row {
@@ -1176,6 +1179,12 @@ mod tests {
         a.shapes[0].name = Some("Pumpe P-101".into());
         let r = a.shapes[0].clone();
         assert_eq!(a.shape_name(&r), "Pumpe P-101");
+        // A renamed master renames the shapes that go by its name, the next time it is dropped.
+        let mut m2 = m.clone();
+        m2.name = "Ventil".into();
+        a.place_master(&m2, (80.0, 50.0));
+        assert_eq!(a.shape_name(&k), format!("Ventil.{}", k.id));
+        assert_eq!(a.doc_masters.iter().filter(|d| d.id == m.id).count(), 1);
         // A group takes a colour into its members.
         a.sel = vec![a.shapes[0].id, a.shapes[1].id];
         a.group_selection();
