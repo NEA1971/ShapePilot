@@ -215,7 +215,7 @@ pub const COMMANDS: &[Cmd] = &[
 
 /// Switches that are kept as on/off state (Snap & Glue, grid, ortho, polar, stencil window).
 pub fn is_toggle(id: &str) -> bool {
-    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "view.rulers" | "view.guides" | "view.clines" | "draw.ortho" | "draw.polar")
+    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "view.rulers" | "view.guides" | "view.clines" | "view.connection_points" | "draw.ortho" | "draw.polar")
 }
 
 /// The commands that work in this version; the others are shown greyed out.
@@ -280,6 +280,7 @@ pub fn is_active(id: &str) -> bool {
                 | "edit.select_all"
                 | "tool.pointer"
                 | "tool.text"
+                | "tool.connection_point"
                 | "draw.rectangle"
                 | "draw.ellipse"
                 | "draw.line"
@@ -315,6 +316,7 @@ pub const TOGGLES_DEFAULT: &[&str] = &[
     "view.rulers",
     "view.guides",
     "view.clines",
+    "view.connection_points",
     "snap.to_ruler",
     "snap.to_grid",
     "snap.to_guides",

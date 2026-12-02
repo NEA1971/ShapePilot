@@ -25,6 +25,9 @@ pub enum ObjDrag {
     Handle { id: u64, handle: Handle, orig: Vec<Shape>, start: shapes::P },
     /// Selecting with a rectangle.
     Rubber { a: shapes::P, b: shapes::P },
+    /// Moving connection point `idx` of shape `id` (taken out of the shape meanwhile, so it does
+    /// not snap to itself) to `at`.
+    Conn { id: u64, idx: usize, orig: Vec<Shape>, at: shapes::P },
 }
 
 fn p64(p: (f32, f32)) -> shapes::P {
@@ -42,6 +45,7 @@ pub fn kind_text(k: PointKind) -> &'static str {
         PointKind::Mid => "snapk.mid",
         PointKind::Center => "snapk.center",
         PointKind::Intersection => "snapk.cross",
+        PointKind::Conn => "snapk.conn",
     }
 }
 
@@ -79,6 +83,8 @@ impl ShapeApp {
     pub(crate) fn set_draw_tool(&mut self, kind: Option<Kind>) {
         self.end_cline_tool();
         self.draw_tool = kind;
+        self.conn_tool = false;
+        self.conn_sel = None;
         self.obj_drag = None;
         self.click_pts.clear();
         match kind {
@@ -178,7 +184,8 @@ impl ShapeApp {
         let ends = self.toggles.contains("snap.to_vertices");
         let geo = self.toggles.contains("snap.to_geometry");
         let cross = self.toggles.contains("snap.to_intersections");
-        if !(ends || geo || cross) {
+        let conn = self.toggles.contains("snap.to_connection_points");
+        if !(ends || geo || cross || conn) {
             return None;
         }
         let r = p64(raw);
@@ -205,9 +212,15 @@ impl ShapeApp {
                     PointKind::End => ends,
                     PointKind::Mid | PointKind::Center => geo,
                     PointKind::Intersection => cross,
+                    PointKind::Conn => conn,
                 };
                 if on {
                     offer(p, k);
+                }
+            }
+            if conn {
+                for p in s.conn_points() {
+                    offer(p, PointKind::Conn);
                 }
             }
         }
@@ -221,6 +234,51 @@ impl ShapeApp {
             }
         }
         best.map(|(p, k, _)| (p32(p), k))
+    }
+
+    /// The own connection point (shape id, index) under screen position `p`.
+    fn conn_at(&self, center: (f32, f32), p: Pos2) -> Option<(u64, usize)> {
+        let reach = HANDLE_PX + 1.0;
+        self.shapes.iter().rev().find_map(|s| {
+            s.own_conn_points().into_iter().position(|q| {
+                let sp = self.canvas.view.to_screen(center, p32(q));
+                (sp.0 - p.x).abs() <= reach && (sp.1 - p.y).abs() <= reach
+            }).map(|i| (s.id, i))
+        })
+    }
+
+    /// Add a connection point to shape `id` at page point `at`.
+    pub(crate) fn add_conn_point(&mut self, id: u64, at: shapes::P) {
+        self.remember();
+        if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
+            let mut pts = s.own_conn_points();
+            pts.push(at);
+            s.set_conn_page(&pts);
+            self.conn_sel = Some((id, pts.len() - 1));
+            self.sel = vec![id];
+        }
+    }
+
+    /// Delete the picked connection point.
+    pub(crate) fn delete_conn_point(&mut self) {
+        let Some((id, idx)) = self.conn_sel.take() else { return };
+        let Some(pos) = self.shapes.iter().position(|s| s.id == id) else { return };
+        let mut pts = self.shapes[pos].own_conn_points();
+        if idx >= pts.len() {
+            return;
+        }
+        self.remember();
+        pts.remove(idx);
+        self.shapes[pos].set_conn_page(&pts);
+    }
+
+    /// Switch the connection point tool on or off.
+    pub(crate) fn set_conn_tool(&mut self, on: bool) {
+        self.set_draw_tool(None);
+        self.conn_tool = on;
+        if on {
+            self.set_status(self.t("conn.hint"));
+        }
     }
 
     /// The topmost shape under page point `p`.
@@ -325,6 +383,11 @@ impl ShapeApp {
                         self.obj_drag = Some(ObjDrag::Rubber { a, b: r });
                     }
                 }
+                ObjDrag::Conn { id, idx, orig, .. } => {
+                    if let Some(c) = cursor {
+                        self.obj_drag = Some(ObjDrag::Conn { id, idx, orig, at: c });
+                    }
+                }
             }
             ctx.set_cursor_icon(CursorIcon::Grabbing);
             if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
@@ -340,6 +403,43 @@ impl ShapeApp {
                 }
             }
             return true;
+        }
+
+        // Connection point tool: a click on a shape adds a point there, a point can be picked,
+        // dragged and deleted (Del).
+        if self.conn_tool {
+            if resp.hovered() {
+                ctx.set_cursor_icon(CursorIcon::Crosshair);
+            }
+            if resp.drag_started_by(PointerButton::Primary)
+                && let Some((id, idx)) = press.and_then(|p| self.conn_at(center, p))
+            {
+                let orig = self.shapes.clone();
+                if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
+                    let mut pts = s.own_conn_points();
+                    if idx < pts.len() {
+                        let at = pts.remove(idx);
+                        s.set_conn_page(&pts);
+                        self.conn_sel = Some((id, idx));
+                        self.sel = vec![id];
+                        self.obj_drag = Some(ObjDrag::Conn { id, idx, orig, at });
+                    }
+                }
+            } else if resp.clicked() {
+                if let Some(hit) = pointer.and_then(|p| self.conn_at(center, p)) {
+                    self.conn_sel = Some(hit);
+                    self.sel = vec![hit.0];
+                } else if let (Some(r), Some(c)) = (raw, cursor) {
+                    let target = self.shape_at(r).or_else(|| self.selected_shape().filter(|s| s.hit(r, 2.0)).map(|s| s.id));
+                    if let Some(id) = target {
+                        self.add_conn_point(id, c);
+                    } else {
+                        self.conn_sel = None;
+                        self.sel.clear();
+                    }
+                }
+            }
+            return resp.hovered();
         }
 
         // Drawing tool: drag to draw, a click with the text tool makes a text box.
@@ -490,6 +590,18 @@ impl ShapeApp {
                     self.history.push(orig);
                 }
             }
+            ObjDrag::Conn { id, idx, orig, at } => {
+                if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
+                    let mut pts = s.own_conn_points();
+                    let i = idx.min(pts.len());
+                    pts.insert(i, at);
+                    s.set_conn_page(&pts);
+                    self.conn_sel = Some((id, i));
+                }
+                if orig != self.shapes {
+                    self.history.push(orig);
+                }
+            }
             ObjDrag::Rubber { a, b } => {
                 let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
                 let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
@@ -606,6 +718,28 @@ impl ShapeApp {
             pos2(s.0, s.1)
         };
         let blue = Color32::from_rgb(30, 120, 230);
+        // Connection points: small blue crosses; the picked one and the one being moved larger.
+        if self.toggles.contains("view.connection_points") || self.conn_tool {
+            let cross = |q: Pos2, r: f32, c: Color32, w: f32| {
+                painter.line_segment([q + vec2(-r, -r), q + vec2(r, r)], Stroke::new(w, c));
+                painter.line_segment([q + vec2(-r, r), q + vec2(r, -r)], Stroke::new(w, c));
+            };
+            let conn_blue = Color32::from_rgb(0, 90, 220);
+            for s in &self.shapes {
+                for p in s.conn_points() {
+                    cross(to(p), 3.0, conn_blue, 1.2);
+                }
+            }
+            if self.conn_tool
+                && let Some((id, idx)) = self.conn_sel
+                && let Some(p) = self.shapes.iter().find(|s| s.id == id).and_then(|s| s.own_conn_points().get(idx).copied())
+            {
+                cross(to(p), 4.5, accent(), 2.0);
+            }
+            if let Some(ObjDrag::Conn { at, .. }) = &self.obj_drag {
+                cross(to(*at), 4.5, accent(), 2.0);
+            }
+        }
         // The polyline or arc being clicked, to the pointer.
         if !self.click_pts.is_empty() {
             let mut pts = self.click_pts.clone();

@@ -66,6 +66,10 @@ pub struct Shape {
     /// Own name; without one the shape is named after its master or kind and id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Connection points as parts of the box from its centre (−0.5…0.5 across and up), so they
+    /// move with the size; `None` means the kind's own points (see [`Shape::conn_local`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conn: Option<Vec<P>>,
 }
 
 impl Default for Shape {
@@ -123,6 +127,8 @@ pub enum PointKind {
     Center,
     /// Where two shapes cross.
     Intersection,
+    /// A connection point.
+    Conn,
 }
 
 /// A handle of a selected shape.
@@ -191,6 +197,7 @@ impl Shape {
                 base: (0.0, 0.0),
                 master: None,
                 name: None,
+                conn: None,
             },
         }
     }
@@ -214,6 +221,7 @@ impl Shape {
             base: (0.0, 0.0),
             master: None,
             name: None,
+            conn: None,
         }
     }
 
@@ -317,8 +325,8 @@ impl Shape {
                 match c.kind {
                     Kind::Line => {
                         let (a, b) = c.ends();
-                        let (text, refp, style, id) = (c.text.clone(), c.refp, c.style.clone(), c.id);
-                        m = Shape { text, refp, style, ..Shape::line(id, self.inner_to_page(a), self.inner_to_page(b)) };
+                        let (text, refp, style, id, conn) = (c.text.clone(), c.refp, c.style.clone(), c.id, c.conn.clone());
+                        m = Shape { text, refp, style, conn, ..Shape::line(id, self.inner_to_page(a), self.inner_to_page(b)) };
                     }
                     Kind::Poly | Kind::Arc => {
                         let pts: Vec<P> = c.pts.iter().map(|p| self.inner_to_page(c.inner_to_page(*p))).collect();
@@ -326,6 +334,10 @@ impl Shape {
                         n.text = c.text.clone();
                         n.style = c.style.clone();
                         n.refp = c.refp;
+                        if c.conn.is_some() {
+                            let at: Vec<P> = c.own_conn_points().into_iter().map(|p| self.inner_to_page(p)).collect();
+                            n.set_conn_page(&at);
+                        }
                         m = n;
                     }
                     Kind::Rect | Kind::Ellipse | Kind::Text | Kind::Group => {
@@ -381,8 +393,8 @@ impl Shape {
         let m = |p: P| if horizontal { (2.0 * about.0 - p.0, p.1) } else { (p.0, 2.0 * about.1 - p.1) };
         if self.kind == Kind::Line {
             let (a, b) = self.ends();
-            let (text, refp, style, master, name) = (std::mem::take(&mut self.text), self.refp, std::mem::take(&mut self.style), self.master.take(), self.name.take());
-            *self = Shape { text, refp, style, master, name, ..Shape::line(self.id, m(a), m(b)) };
+            let (text, refp, style, master, name, conn) = (std::mem::take(&mut self.text), self.refp, std::mem::take(&mut self.style), self.master.take(), self.name.take(), self.conn.take());
+            *self = Shape { text, refp, style, master, name, conn, ..Shape::line(self.id, m(a), m(b)) };
             return;
         }
         self.pin = m(self.pin);
@@ -397,6 +409,11 @@ impl Shape {
             *p = m(*p);
         }
         self.refp = if horizontal { (-self.refp.0, self.refp.1) } else { (self.refp.0, -self.refp.1) };
+        if let Some(cp) = &mut self.conn {
+            for p in cp {
+                *p = m(*p);
+            }
+        }
         for c in &mut self.children {
             c.flip(horizontal, (0.0, 0.0));
         }
@@ -540,6 +557,66 @@ impl Shape {
         }
     }
 
+    /// The kind's own connection points (parts of the box from its centre): the middles of the
+    /// sides of a box, the four extremes of an ellipse, the ends of a line, polyline or arc;
+    /// none for a polygon or group (a group offers its members' points).
+    pub fn default_conn(&self) -> Vec<P> {
+        let part = |p: &P| {
+            let f = |v: f64, b: f64| if b > 1e-9 { v / b } else { 0.0 };
+            (f(p.0, self.base.0), f(p.1, self.base.1))
+        };
+        match self.kind {
+            Kind::Rect | Kind::Text | Kind::Ellipse => vec![(0.0, -0.5), (0.5, 0.0), (0.0, 0.5), (-0.5, 0.0)],
+            Kind::Line => vec![(-0.5, 0.0), (0.5, 0.0)],
+            Kind::Poly if !self.closed => self.pts.first().into_iter().chain(self.pts.last()).map(part).collect(),
+            Kind::Arc => self.pts.first().into_iter().chain(self.pts.get(2)).map(part).collect(),
+            Kind::Poly | Kind::Group => Vec::new(),
+        }
+    }
+
+    /// The shape's own connection points as parts of its box.
+    pub fn conn_local(&self) -> Vec<P> {
+        self.conn.clone().unwrap_or_else(|| self.default_conn())
+    }
+
+    /// A part of the box (from the centre) on the page.
+    pub fn part_to_page(&self, f: P) -> P {
+        self.to_page((f.0 * self.w, f.1 * self.h))
+    }
+
+    /// A page point as part of the box (from the centre); 0 along a side without length.
+    pub fn page_to_part(&self, p: P) -> P {
+        let l = self.to_local(p);
+        let f = |v: f64, b: f64| if b > 1e-9 { v / b } else { 0.0 };
+        (f(l.0, self.w), f(l.1, self.h))
+    }
+
+    /// The shape's own connection points on the page (without a group's members).
+    pub fn own_conn_points(&self) -> Vec<P> {
+        self.conn_local().into_iter().map(|f| self.part_to_page(f)).collect()
+    }
+
+    /// Give the shape exactly these connection points (page points).
+    pub fn set_conn_page(&mut self, pts: &[P]) {
+        let parts = pts.iter().map(|p| self.page_to_part(*p)).collect();
+        self.conn = Some(parts);
+    }
+
+    /// All connection points on the page, a group's members' included.
+    pub fn conn_points(&self) -> Vec<P> {
+        self.conn_points_depth(0)
+    }
+
+    fn conn_points_depth(&self, depth: usize) -> Vec<P> {
+        let mut v = self.own_conn_points();
+        if self.kind == Kind::Group && depth <= MAX_DEPTH {
+            for c in &self.children {
+                v.extend(c.conn_points_depth(depth + 1).into_iter().map(|p| self.inner_to_page(p)));
+            }
+        }
+        v
+    }
+
     /// Points to snap to, with their kind.
     pub fn snap_points(&self) -> Vec<(P, PointKind)> {
         match self.kind {
@@ -644,7 +721,8 @@ impl Shape {
         let style = std::mem::take(&mut self.style);
         let master = self.master.take();
         let name = self.name.take();
-        *self = Shape { text, refp, style, master, name, ..Shape::line(self.id, a, b) };
+        let conn = self.conn.take();
+        *self = Shape { text, refp, style, master, name, conn, ..Shape::line(self.id, a, b) };
     }
 
     /// Turn so that the turning handle points at `p`; with `step` (degrees) in steps.
@@ -708,6 +786,13 @@ impl Shape {
             *n = n.chars().take(200).collect();
         }
         self.refp = (self.refp.0.clamp(-1, 1), self.refp.1.clamp(-1, 1));
+        if let Some(cp) = &mut self.conn {
+            cp.truncate(1000);
+            let f = |v: f64| if v.is_finite() { v.clamp(-100.0, 100.0) } else { 0.0 };
+            for p in cp {
+                *p = (f(p.0), f(p.1));
+            }
+        }
         self.style.sanitize();
     }
 
@@ -1014,6 +1099,31 @@ mod tests {
         assert!(h.can_undo() && !h.can_redo());
         h.push(b);
         assert!(!h.can_redo());
+    }
+
+    #[test]
+    fn connection_points_follow_size_turn_and_flip() {
+        let mut r = Shape::from_drag(1, Kind::Rect, (0.0, 0.0), (20.0, 10.0));
+        let cp = r.conn_points();
+        assert_eq!(cp.len(), 4);
+        assert!(near(cp[1], (20.0, 5.0)));
+        r.set_conn_page(&[(5.0, 10.0)]);
+        r.resize(1, 0, (40.0, 5.0), false);
+        assert!(near(r.conn_points()[0], (10.0, 10.0)), "{:?}", r.conn_points());
+        r.flip(true, (20.0, 5.0));
+        assert!(near(r.conn_points()[0], (30.0, 10.0)), "{:?}", r.conn_points());
+        let l = Shape::line(2, (0.0, 0.0), (10.0, 0.0));
+        assert_eq!(l.conn_points().len(), 2);
+        let g = Shape::group(3, vec![r.clone(), l.clone()]);
+        assert_eq!(g.conn_points().len(), 3);
+        let poly = Shape::poly(4, &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], false);
+        let pc = poly.conn_points();
+        assert!(near(pc[0], (0.0, 0.0)) && near(pc[1], (10.0, 10.0)), "{pc:?}");
+        assert!(Shape::poly(5, &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], true).conn_points().is_empty());
+        let mut bad = r.clone();
+        bad.conn = Some(vec![(f64::NAN, 1e9)]);
+        bad.sanitize();
+        assert_eq!(bad.conn, Some(vec![(0.0, 100.0)]));
     }
 
     #[test]

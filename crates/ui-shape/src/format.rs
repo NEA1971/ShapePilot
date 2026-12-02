@@ -681,6 +681,77 @@ impl ShapeApp {
         });
     }
 
+    /// The connection points of the selected shape: X/Y from its bottom left corner.
+    fn conn_ui(&mut self, ui: &mut Ui, s: &Shape) {
+        let lang = self.lang;
+        let page = self.page.clone();
+        let unit = page.unit;
+        let suffix = format!(" {}", unit.symbol());
+        let to_len = |v: f64| f64::from(page.to_drawing(v as f32) / unit.mm());
+        let from_len = |v: f64| f64::from(page.to_page((v * f64::from(unit.mm())) as f32));
+        let mut parts = s.conn_local();
+        let mut changed = false;
+        let mut delete = None;
+        let mut reset = false;
+        let line = s.kind == Kind::Line;
+        egui::CollapsingHeader::new(tr(lang, "fmt.conn")).id_salt("fmt_conn").default_open(true).show(ui, |ui| {
+            ui.label(RichText::new(tr(lang, "fmt.conn_from")).small().weak());
+            if parts.is_empty() {
+                ui.label(RichText::new(tr(lang, "fmt.conn_none")).small().weak());
+            }
+            egui::Grid::new("fmt_conn_g").num_columns(4).spacing([6.0, 4.0]).show(ui, |ui| {
+                for (i, f) in parts.iter_mut().enumerate() {
+                    let picked = self.conn_sel == Some((s.id, i));
+                    ui.label(if picked { RichText::new(format!("{}", i + 1)).strong() } else { RichText::new(format!("{}", i + 1)) });
+                    let mut x = to_len((f.0 + 0.5) * s.w);
+                    let mut y = to_len((f.1 + 0.5) * s.h);
+                    let wl = s.w > 1e-9;
+                    if ui.add_enabled(wl, egui::DragValue::new(&mut x).speed(0.1).max_decimals(3).prefix("X ").suffix(suffix.clone())).changed() && wl && x.is_finite() {
+                        f.0 = from_len(x) / s.w - 0.5;
+                        changed = true;
+                    }
+                    let hl = s.h > 1e-9 && !line;
+                    if ui.add_enabled(hl, egui::DragValue::new(&mut y).speed(0.1).max_decimals(3).prefix("Y ").suffix(suffix.clone())).changed() && hl && y.is_finite() {
+                        f.1 = from_len(y) / s.h - 0.5;
+                        changed = true;
+                    }
+                    if crate::widgets::icon_button(ui, "x", true).on_hover_text(tr(lang, "fmt.conn_delete")).clicked() {
+                        delete = Some(i);
+                    }
+                    ui.end_row();
+                }
+            });
+            if s.kind == Kind::Group {
+                ui.label(RichText::new(tr(lang, "fmt.conn_group")).small().weak());
+            }
+            ui.horizontal(|ui| {
+                if ui.button(tr(lang, "fmt.conn_add")).on_hover_text(tr(lang, "fmt.conn_add_tip")).clicked() {
+                    parts.push((0.0, 0.0));
+                    changed = true;
+                }
+                if ui.add_enabled(s.conn.is_some(), egui::Button::new(tr(lang, "fmt.conn_default"))).on_hover_text(tr(lang, "fmt.conn_default_tip")).clicked() {
+                    reset = true;
+                }
+            });
+        });
+        if let Some(i) = delete {
+            parts.remove(i);
+            changed = true;
+        }
+        if !(changed || reset) {
+            return;
+        }
+        let now = ui.input(|i| i.time);
+        if delete.is_some() || reset || now - self.fmt.last_change > 1.0 {
+            self.remember();
+        }
+        self.fmt.last_change = now;
+        if let Some(x) = self.shapes.iter_mut().find(|x| x.id == s.id) {
+            x.conn = if reset { None } else { Some(parts) };
+        }
+        self.conn_sel = None;
+    }
+
     /// The Format window: fill, line and text of the selected shapes.
     pub(crate) fn format_ui(&mut self, ui: &mut Ui) {
         let lang = self.lang;
@@ -702,6 +773,9 @@ impl ShapeApp {
         let force = |i: usize| (focus == Some(i)).then_some(true);
 
         self.shape_info_ui(ui, &sel);
+        if let [one] = sel.as_slice() {
+            self.conn_ui(ui, one);
+        }
 
         if any_box {
             egui::CollapsingHeader::new(tr(lang, "fmt.fill")).id_salt("fmt_fill").default_open(true).open(force(0)).show(ui, |ui| {
@@ -1192,6 +1266,24 @@ mod tests {
         let g = a.shapes.iter().find(|s| s.kind == Kind::Group).cloned().unwrap_or_default();
         assert!(g.leaves().iter().all(|l| l.style.line == Some([0, 200, 0])));
         assert_eq!(g.style.line, None, "the group itself has none");
+    }
+
+    #[test]
+    fn connection_point_tool() {
+        let mut a = app();
+        let id = a.shapes[0].id;
+        let n = a.shapes[0].conn_points().len();
+        let at = a.shapes[0].pin;
+        a.set_conn_tool(true);
+        a.add_conn_point(id, at);
+        assert_eq!(a.shapes[0].conn_points().len(), n + 1);
+        assert_eq!(a.conn_sel, Some((id, n)));
+        a.delete_conn_point();
+        assert_eq!(a.shapes[0].conn_points().len(), n);
+        a.undo();
+        assert_eq!(a.shapes[0].conn_points().len(), n + 1);
+        a.set_draw_tool(None);
+        assert!(!a.conn_tool);
     }
 
     #[test]
