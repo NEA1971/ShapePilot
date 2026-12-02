@@ -615,6 +615,69 @@ impl ShapeApp {
         pick
     }
 
+    /// The name a shape goes by: its own, else its master's or kind's with the id ("Kreis.3").
+    pub(crate) fn shape_name(&self, s: &Shape) -> String {
+        if let Some(n) = s.name.as_ref().filter(|n| !n.trim().is_empty()) {
+            return n.clone();
+        }
+        format!("{}.{}", self.master_name(s).unwrap_or_else(|| self.kind_name(s)), s.id)
+    }
+
+    /// The name of the shape's master, if it has one in the document stencil.
+    pub(crate) fn master_name(&self, s: &Shape) -> Option<String> {
+        let id = s.master.as_ref()?;
+        self.doc_masters.iter().find(|m| &m.id == id).map(|m| m.name.clone())
+    }
+
+    fn kind_name(&self, s: &Shape) -> String {
+        self.t(match s.kind {
+            Kind::Rect => "kind.rect",
+            Kind::Ellipse => "kind.ellipse",
+            Kind::Line => "kind.line",
+            Kind::Text => "kind.text",
+            Kind::Poly if s.closed => "kind.polygon",
+            Kind::Poly => "kind.polyline",
+            Kind::Arc => "kind.arc",
+            Kind::Group => "kind.group",
+        })
+    }
+
+    /// Name, master and kind of the selected shape.
+    fn shape_info_ui(&mut self, ui: &mut Ui, sel: &[Shape]) {
+        let lang = self.lang;
+        egui::CollapsingHeader::new(tr(lang, "fmt.shape")).id_salt("fmt_shape").default_open(true).show(ui, |ui| {
+            let [s] = sel else {
+                ui.label(tr(lang, "fmt.n_selected").replace("{}", &sel.len().to_string()));
+                return;
+            };
+            egui::Grid::new("fmt_shape_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                ui.label(tr(lang, "fmt.name"));
+                let mut text = self.shape_name(s);
+                let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(170.0));
+                if r.changed() {
+                    let now = ui.input(|i| i.time);
+                    if now - self.fmt.last_change > 1.0 {
+                        self.remember();
+                    }
+                    self.fmt.last_change = now;
+                    let id = s.id;
+                    let auto = format!("{}.{}", self.master_name(s).unwrap_or_else(|| self.kind_name(s)), s.id);
+                    if let Some(x) = self.shapes.iter_mut().find(|x| x.id == id) {
+                        x.name = (!text.trim().is_empty() && text != auto).then(|| text.clone());
+                    }
+                }
+                ui.end_row();
+                ui.label(tr(lang, "fmt.master"));
+                ui.label(self.master_name(s).unwrap_or_else(|| "—".into()));
+                ui.end_row();
+                ui.label(tr(lang, "fmt.kind"));
+                let kind = if s.kind == Kind::Group { tr(lang, "fmt.group_of").replace("{}", &s.children.len().to_string()) } else { self.kind_name(s) };
+                ui.label(kind);
+                ui.end_row();
+            });
+        });
+    }
+
     /// The Format window: fill, line and text of the selected shapes.
     pub(crate) fn format_ui(&mut self, ui: &mut Ui) {
         let lang = self.lang;
@@ -623,14 +686,19 @@ impl ShapeApp {
             ui.label(RichText::new(tr(lang, "fmt.nosel")).small().weak());
             return;
         }
-        let st: Vec<&Style> = sel.iter().map(|s| &s.style).collect();
+        // A group shows what its members have (it has no fill or line of its own).
+        let parts: Vec<Shape> = sel.iter().flat_map(|s| if s.kind == Kind::Group { s.leaves() } else { vec![s.clone()] }).collect();
+        let parts = if parts.is_empty() { sel.clone() } else { parts };
+        let st: Vec<&Style> = parts.iter().map(|s| &s.style).collect();
         let first = st[0].clone();
-        let any_box = sel.iter().any(|s| !s.is_open());
-        let any_line = sel.iter().any(|s| s.is_open() || s.kind == Kind::Group);
-        let any_rect = sel.iter().any(|s| s.kind == Kind::Rect);
+        let any_box = parts.iter().any(|s| !s.is_open());
+        let any_line = parts.iter().any(Shape::is_open);
+        let any_rect = parts.iter().any(|s| s.kind == Kind::Rect);
         let focus = self.fmt.focus.take();
         let mut ch: Vec<Change> = Vec::new();
         let force = |i: usize| (focus == Some(i)).then_some(true);
+
+        self.shape_info_ui(ui, &sel);
 
         if any_box {
             egui::CollapsingHeader::new(tr(lang, "fmt.fill")).id_salt("fmt_fill").default_open(true).open(force(0)).show(ui, |ui| {
@@ -710,7 +778,7 @@ impl ShapeApp {
                 }
                 if any_rect {
                     ui.label(tr(lang, "fmt.radius"));
-                    let rects: Vec<&Style> = sel.iter().filter(|s| s.kind == Kind::Rect).map(|s| &s.style).collect();
+                    let rects: Vec<&Style> = parts.iter().filter(|s| s.kind == Kind::Rect).map(|s| &s.style).collect();
                     let cr = common(&rects, |s| s.radius);
                     let mut r = cr.unwrap_or(0.0);
                     if ui.add(num(&mut r, cr.is_none(), " mm", 0.1, 0.0..=1000.0)).changed() {
@@ -1093,6 +1161,28 @@ mod tests {
         assert_eq!(b.fmt.recent, a.fmt.recent);
         b.apply_style_json("not json");
         assert_eq!(b.fmt.recent, a.fmt.recent);
+    }
+
+    #[test]
+    fn shape_names_and_group_values() {
+        let mut a = app();
+        let r = a.shapes[0].clone();
+        assert_eq!(a.shape_name(&r), format!("Rechteck.{}", r.id));
+        let m = crate::stencil::builtin(false)[0].masters[3].clone();
+        a.place_master(&m, (50.0, 50.0));
+        let k = a.shapes.last().cloned().unwrap_or_default();
+        assert_eq!(a.shape_name(&k), format!("Kreis.{}", k.id));
+        assert_eq!(a.master_name(&k).as_deref(), Some("Kreis"));
+        a.shapes[0].name = Some("Pumpe P-101".into());
+        let r = a.shapes[0].clone();
+        assert_eq!(a.shape_name(&r), "Pumpe P-101");
+        // A group takes a colour into its members.
+        a.sel = vec![a.shapes[0].id, a.shapes[1].id];
+        a.group_selection();
+        a.apply_format(500.0, &|s: &mut Style| s.line = Some([0, 200, 0]));
+        let g = a.shapes.iter().find(|s| s.kind == Kind::Group).cloned().unwrap_or_default();
+        assert!(g.leaves().iter().all(|l| l.style.line == Some([0, 200, 0])));
+        assert_eq!(g.style.line, None, "the group itself has none");
     }
 
     #[test]

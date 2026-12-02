@@ -63,6 +63,9 @@ pub struct Shape {
     /// The master this shape was made from (id in the document stencil).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub master: Option<String>,
+    /// Own name; without one the shape is named after its master or kind and id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 impl Default for Shape {
@@ -187,6 +190,7 @@ impl Shape {
                 children: Vec::new(),
                 base: (0.0, 0.0),
                 master: None,
+                name: None,
             },
         }
     }
@@ -209,6 +213,7 @@ impl Shape {
             children: Vec::new(),
             base: (0.0, 0.0),
             master: None,
+            name: None,
         }
     }
 
@@ -376,8 +381,8 @@ impl Shape {
         let m = |p: P| if horizontal { (2.0 * about.0 - p.0, p.1) } else { (p.0, 2.0 * about.1 - p.1) };
         if self.kind == Kind::Line {
             let (a, b) = self.ends();
-            let (text, refp, style, master) = (std::mem::take(&mut self.text), self.refp, std::mem::take(&mut self.style), self.master.take());
-            *self = Shape { text, refp, style, master, ..Shape::line(self.id, m(a), m(b)) };
+            let (text, refp, style, master, name) = (std::mem::take(&mut self.text), self.refp, std::mem::take(&mut self.style), self.master.take(), self.name.take());
+            *self = Shape { text, refp, style, master, name, ..Shape::line(self.id, m(a), m(b)) };
             return;
         }
         self.pin = m(self.pin);
@@ -638,7 +643,8 @@ impl Shape {
         let refp = self.refp;
         let style = std::mem::take(&mut self.style);
         let master = self.master.take();
-        *self = Shape { text, refp, style, master, ..Shape::line(self.id, a, b) };
+        let name = self.name.take();
+        *self = Shape { text, refp, style, master, name, ..Shape::line(self.id, a, b) };
     }
 
     /// Turn so that the turning handle points at `p`; with `step` (degrees) in steps.
@@ -697,6 +703,9 @@ impl Shape {
         self.text.truncate(10_000);
         if let Some(m) = &mut self.master {
             m.truncate(200);
+        }
+        if let Some(n) = &mut self.name {
+            *n = n.chars().take(200).collect();
         }
         self.refp = (self.refp.0.clamp(-1, 1), self.refp.1.clamp(-1, 1));
         self.style.sanitize();

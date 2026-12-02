@@ -253,6 +253,17 @@ impl ShapeApp {
         let cursor = self.canvas.cursor.map(p64);
         let ctx = ui.ctx().clone();
 
+        // The name of the shape under the pointer as tooltip.
+        if self.draw_tool.is_none()
+            && self.obj_drag.is_none()
+            && resp.hovered()
+            && let Some(id) = raw.and_then(|p| self.shape_at(p))
+            && let Some(s) = self.shapes.iter().find(|s| s.id == id)
+        {
+            let name = self.shape_name(s);
+            resp.clone().on_hover_text(name);
+        }
+
         // Eyedropper and Format Painter take the clicks while they are on.
         if self.fmt.pipette.is_some() || self.fmt.painter.is_some() {
             let hit = raw.and_then(|p| self.shape_at(p));
