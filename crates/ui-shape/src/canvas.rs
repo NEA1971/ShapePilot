@@ -174,6 +174,7 @@ impl ShapeApp {
             }
             self.paint_clines(&painter, canvas, center);
             self.paint_selection(&painter, center);
+            self.paint_text_block(&painter, center);
             self.paint_cursor(&painter, center);
 
             if rulers {

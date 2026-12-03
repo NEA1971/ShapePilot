@@ -317,6 +317,42 @@ impl ShapeApp {
         self.shapes[pos].set_conn_page(&pts);
     }
 
+    /// The text block of the selected shape with the text block tool: a green frame with handles
+    /// and a turn handle, on top of everything.
+    pub(crate) fn paint_text_block(&self, painter: &egui::Painter, center: (f32, f32)) {
+        if !self.tb_tool {
+            return;
+        }
+        let Some(s) = self.selected_shape() else { return };
+        let v = self.canvas.view;
+        let to = |p: shapes::P| {
+            let q = v.to_screen(center, p32(p));
+            pos2(q.0, q.1)
+        };
+        let green = Color32::from_rgb(20, 150, 70);
+        let f = s.text_frame();
+        let flat = f.h <= 1e-9;
+        let hh = if flat { f64::from(6.0 / v.zoom) } else { f.h / 2.0 };
+        let corners: Vec<Pos2> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| to(f.to_page((x * f.w / 2.0, y * hh)))).collect();
+        painter.add(EShape::convex_polygon(corners.clone(), green.gamma_multiply(0.10), Stroke::NONE));
+        for i in 0..4 {
+            painter.extend(EShape::dashed_line(&[corners[i], corners[(i + 1) % 4]], Stroke::new(1.6, green), 6.0, 3.0));
+        }
+        if s.text.trim().is_empty() {
+            painter.text(to(f.c), egui::Align2::CENTER_CENTER, self.t("tb.empty"), egui::FontId::proportional(11.0), green);
+        }
+        let (hs, turn) = self.tb_handles(center, s);
+        for (q, _, hy) in hs {
+            if flat && hy != 0 {
+                continue;
+            }
+            painter.rect(Rect::from_center_size(q, vec2(8.0, 8.0)), 1.0, green, Stroke::new(1.2, Color32::WHITE), StrokeKind::Middle);
+        }
+        let top = to(f.to_page((0.0, if flat { 0.0 } else { f.h / 2.0 })));
+        painter.line_segment([top, turn], Stroke::new(1.2, green));
+        painter.circle(turn, 5.0, green, Stroke::new(1.2, Color32::WHITE));
+    }
+
     /// Switch the text block tool on or off.
     pub(crate) fn set_tb_tool(&mut self, on: bool) {
         self.set_draw_tool(None);
@@ -569,6 +605,12 @@ impl ShapeApp {
             {
                 let start = s.text_frame();
                 self.obj_drag = Some(ObjDrag::TextBlock { id: s.id, orig: self.shapes.clone(), mode, start, grab: c });
+            } else if resp.double_clicked()
+                && let Some(p) = pointer
+                && let Some(s) = self.selected_shape().cloned()
+                && self.tb_grab(center, &s, p) == Some(TbMode::Move)
+            {
+                self.start_text_edit(s.id);
             } else if resp.clicked()
                 && let Some(r) = raw
             {
@@ -871,30 +913,6 @@ impl ShapeApp {
             pos2(s.0, s.1)
         };
         let blue = Color32::from_rgb(30, 120, 230);
-        // The text block of the selected shape with the text block tool: green frame and handles.
-        if self.tb_tool
-            && let Some(s) = self.selected_shape()
-        {
-            let green = Color32::from_rgb(20, 150, 70);
-            let f = s.text_frame();
-            let corners: Vec<Pos2> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| to(f.to_page((x * f.w / 2.0, y * f.h / 2.0)))).collect();
-            for i in 0..4 {
-                let (a, b) = (corners[i], corners[(i + 1) % 4]);
-                painter.extend(EShape::dashed_line(&[a, b], Stroke::new(1.2, green), 5.0, 3.0));
-            }
-            let (hs, turn) = self.tb_handles(center, s);
-            let flat = f.h <= 1e-9;
-            for (q, hx, hy) in hs {
-                if flat && hy != 0 {
-                    continue;
-                }
-                let _ = hx;
-                painter.rect(Rect::from_center_size(q, vec2(7.0, 7.0)), 1.0, Color32::WHITE, Stroke::new(1.2, green), StrokeKind::Middle);
-            }
-            let top = to(f.to_page((0.0, f.h / 2.0)));
-            painter.line_segment([top, turn], Stroke::new(1.0, green));
-            painter.circle(turn, 4.5, Color32::WHITE, Stroke::new(1.2, green));
-        }
         // Connection points: small blue crosses; the picked one and the one being moved larger.
         if self.toggles.contains("view.connection_points") || self.conn_tool {
             let cross = |q: Pos2, r: f32, c: Color32, w: f32| {
@@ -952,13 +970,14 @@ impl ShapeApp {
         // Reference points of the selected shapes: a filled dot, unless a handle sits there
         // (then that handle is filled, below).
         let single = self.selected_shape().map(|s| s.id);
-        for s in self.shapes.iter().filter(|s| self.sel.contains(&s.id)) {
+        for s in self.shapes.iter().filter(|s| self.sel.contains(&s.id) && !self.tb_tool) {
             let on_handle = Some(s.id) == single && s.refp != (0, 0) && !(s.kind == Kind::Line && s.refp.0 == 0);
             if !on_handle {
                 painter.circle(to(s.ref_point()), 3.5, accent(), Stroke::new(1.0, Color32::WHITE));
             }
         }
-        if let Some(s) = self.selected_shape() {
+        // With the text block tool the shape's own handles give way to those of its text block.
+        if let Some(s) = self.selected_shape().filter(|_| !self.tb_tool) {
             let rot_mm = f64::from(ROT_PX / v.zoom.max(page::ZOOM_MIN));
             for (h, p) in s.handles(rot_mm) {
                 let q = to(p);
