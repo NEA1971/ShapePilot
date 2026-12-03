@@ -180,6 +180,8 @@ pub struct ShapeApp {
     pub keep_tool: bool,
     /// Snap strength in screen points (Ausrichten und Kleben).
     pub snap_px: f32,
+    /// Step for turning with Shift (degrees).
+    pub rot_step: f32,
     /// Time of the last edit in Size & Position (one undo step per second of typing).
     sp_last_change: f64,
     /// Format of new shapes ("Als Standard für neue Objekte").
@@ -255,6 +257,7 @@ impl ShapeApp {
             text_edit: None,
             keep_tool: false,
             snap_px: 10.0,
+            rot_step: 15.0,
             sp_last_change: f64::NEG_INFINITY,
             default_style: style::Style::default(),
             fmt: format::FormatState { last_change: f64::NEG_INFINITY, ..format::FormatState::default() },
@@ -320,7 +323,7 @@ impl ShapeApp {
     pub fn settings(&self) -> String {
         let toggles: Vec<&str> = self.toggles.iter().map(String::as_str).collect();
         format!(
-            "mode={};collapsed={};qat={};toggles={};seen={};polar={};bars={};sb={};measures={};wheel={};dlang={};dfmt={};keeptool={};snappx={};objsnap=1",
+            "mode={};collapsed={};qat={};toggles={};seen={};polar={};bars={};sb={};measures={};wheel={};dlang={};dfmt={};keeptool={};snappx={};rotstep={};objsnap=1",
             self.mode.code(),
             u8::from(self.collapsed),
             self.qat.join(","),
@@ -334,7 +337,8 @@ impl ShapeApp {
             if self.default_english { "en" } else { "de" },
             self.default_date.code(),
             u8::from(self.keep_tool),
-            self.snap_px.round()
+            self.snap_px.round(),
+            self.rot_step
         )
     }
 
@@ -371,6 +375,13 @@ impl ShapeApp {
                 "dlang" => self.default_english = v.trim() != "de",
                 "dfmt" => self.default_date = frames::DateFmt::from_code(v.trim()),
                 "keeptool" => self.keep_tool = v.trim() == "1",
+                "rotstep" => {
+                    if let Ok(v) = v.trim().parse::<f32>()
+                        && v.is_finite()
+                    {
+                        self.rot_step = v.clamp(0.5, 180.0);
+                    }
+                }
                 "snappx" => {
                     if let Ok(px) = v.trim().parse::<f32>()
                         && px.is_finite()
@@ -673,7 +684,7 @@ impl ShapeApp {
             "edit.redo" => self.redo(),
             "edit.delete" => self.delete_selected_shapes(),
             "edit.select_all" => self.select_all_shapes(),
-            "tools.snap" => self.dialog = Some(dialogs::Dialog::SnapGlue),
+            "tools.snap" => self.open_dialog(id),
             "insert.page" => self.add_page(),
             "page.frame" => self.open_setup(false),
             "file.properties" => self.props_dlg = Some(self.doc.clone()),
@@ -683,7 +694,7 @@ impl ShapeApp {
             "view.whole_page" => self.canvas.fit = Some(canvas::Fit::WholePage),
             "view.page_width" => self.canvas.fit = Some(canvas::Fit::PageWidth),
             "page.orientation" => self.page.landscape = !self.page.landscape,
-            "file.page_setup" | "page.size" | "page.scale" | "page.units" => self.open_setup(true),
+            "file.page_setup" | "page.size" | "page.scale" | "page.units" => self.open_dialog("file.page_setup"),
             "tools.ruler_grid" | "tools.options" => self.open_dialog(id),
             // The language is chosen in its menu; the command itself only opens it.
             "tools.language" => {}
@@ -1422,13 +1433,34 @@ mod tests {
         a.run("page.orientation");
         assert_eq!(a.page.size_mm(), (210.0, 297.0));
         a.run("tools.ruler_grid");
-        assert!(matches!(a.dialog, Some(dialogs::Dialog::RulerGrid(_))));
+        assert!(matches!(&a.dialog, Some(dialogs::Dialog::Settings(s)) if s.tab == dialogs::Tab::Drawing && s.jump == Some("grid")));
         a.run("tools.options");
-        assert!(matches!(a.dialog, Some(dialogs::Dialog::Options(..))));
+        assert!(matches!(&a.dialog, Some(dialogs::Dialog::Settings(s)) if s.tab == dialogs::Tab::General));
+        a.run("file.page_setup");
+        assert!(matches!(&a.dialog, Some(dialogs::Dialog::Settings(s)) if s.jump == Some("page")));
+        a.run("tools.snap");
+        assert!(matches!(&a.dialog, Some(dialogs::Dialog::Settings(s)) if s.tab == dialogs::Tab::Tools));
+        a.rot_step = 22.5;
         a.wheel = Wheel::Visio;
         let mut b = ShapeApp::new("x", Lang::De);
         b.apply_settings(&a.settings());
         assert_eq!(b.wheel, Wheel::Visio);
+        assert_eq!(b.rot_step, 22.5);
+        // The Settings window takes over language, step, page and drawing language.
+        a.open_settings(dialogs::Tab::General, None);
+        if let Some(dialogs::Dialog::Settings(st)) = &a.dialog {
+            let mut st = (**st).clone();
+            st.lang = Lang::En;
+            st.rot_step = 30.0;
+            st.page.scale = (1.0, 50.0);
+            st.english = !a.doc.english;
+            let before = a.doc.english;
+            a.apply_settings_edit(&st);
+            assert_eq!((a.lang, a.rot_step, a.page.scale), (Lang::En, 30.0, (1.0, 50.0)));
+            assert_ne!(a.doc.english, before);
+        } else {
+            panic!("no settings window");
+        }
         a.default_page.scale = (1.0, 100.0);
         let mut c = ShapeApp::new("x", Lang::De);
         c.apply_default_page(&a.default_page_json());

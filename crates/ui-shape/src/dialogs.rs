@@ -1,4 +1,5 @@
-//! Dialogs: Page Setup, Ruler & Grid, Options. Each edits a copy and applies it with OK or Apply.
+//! Dialogs: the Settings window (tabs General, Drawing tools, Drawing, Saving), construction
+//! lines and guide crosses. Each edits a copy and applies it with OK or Apply.
 
 use egui::{Color32, DragValue, RichText, Ui};
 
@@ -9,15 +10,63 @@ use crate::{Lang, ShapeApp, tr};
 /// The open dialog.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Dialog {
-    RulerGrid(PageSettings),
-    /// Mouse wheel, drawing language (English?) and date format for new drawings.
-    Options(Wheel, bool, crate::frames::DateFmt, bool, crate::docfile::SaveOpts),
-    /// Snap & Glue: switches the toggles directly.
-    SnapGlue,
+    /// The Settings window with its edited copy.
+    Settings(Box<Settings>),
     /// A construction line (index, edited copy).
     CLine(usize, CLine),
     /// A guide cross (index, edited copy).
     Cross(usize, GuideCross),
+}
+
+/// The tabs of the Settings window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    General,
+    Tools,
+    Drawing,
+    Saving,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 4] = [Tab::General, Tab::Tools, Tab::Drawing, Tab::Saving];
+
+    fn text_id(self) -> &'static str {
+        match self {
+            Tab::General => "set.tab_general",
+            Tab::Tools => "set.tab_tools",
+            Tab::Drawing => "set.tab_drawing",
+            Tab::Saving => "set.tab_saving",
+        }
+    }
+}
+
+/// What the Settings window edits: program settings and those of the open drawing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub tab: Tab,
+    /// A section to scroll to once ("page", "grid", "snap").
+    pub jump: Option<&'static str>,
+    pub lang: Lang,
+    pub mode: crate::Mode,
+    pub wheel: Wheel,
+    pub keep_tool: bool,
+    /// Step for turning with Shift, degrees.
+    pub rot_step: f32,
+    /// The open drawing: page, rulers and grid, language, date format.
+    pub page: PageSettings,
+    pub english: bool,
+    pub date: crate::frames::DateFmt,
+    pub save: crate::docfile::SaveOpts,
+}
+
+/// A section heading; scrolls into view when it is the one to jump to.
+fn section(ui: &mut Ui, title: &str, here: bool) {
+    ui.add_space(10.0);
+    let r = ui.label(RichText::new(title).strong().size(15.0));
+    ui.separator();
+    if here {
+        r.scroll_to_me(Some(egui::Align::TOP));
+    }
 }
 
 /// What the guide cross dialog asked for besides OK/Apply.
@@ -406,12 +455,150 @@ impl ShapeApp {
         }
     }
 
+    /// Open the Settings window on `tab`, scrolled to section `jump`.
+    pub(crate) fn open_settings(&mut self, tab: Tab, jump: Option<&'static str>) {
+        self.dialog = Some(Dialog::Settings(Box::new(Settings {
+            tab,
+            jump,
+            lang: self.lang,
+            mode: self.mode,
+            wheel: self.wheel,
+            keep_tool: self.keep_tool,
+            rot_step: self.rot_step,
+            page: self.page.clone(),
+            english: self.doc.english,
+            date: self.doc.date_fmt,
+            save: self.files.opts.clone(),
+        })));
+    }
+
     /// Open the dialog that belongs to command `id`.
     pub(crate) fn open_dialog(&mut self, id: &str) {
-        self.dialog = Some(match id {
-            "tools.options" => Dialog::Options(self.wheel, self.default_english, self.default_date, self.keep_tool, self.files.opts.clone()),
-            _ => Dialog::RulerGrid(self.page.clone()),
+        match id {
+            "tools.options" => self.open_settings(Tab::General, None),
+            "tools.snap" => self.open_settings(Tab::Tools, Some("snap")),
+            "file.page_setup" => self.open_settings(Tab::Drawing, Some("page")),
+            _ => self.open_settings(Tab::Drawing, Some("grid")),
+        }
+    }
+
+    /// The content of the Settings window.
+    fn settings_ui(&mut self, ui: &mut Ui, st: &mut Settings, guides: usize, clines: usize) -> (bool, bool) {
+        let lang = self.lang;
+        let mut clear = (false, false);
+        ui.horizontal(|ui| {
+            for t in Tab::ALL {
+                if ui.selectable_label(st.tab == t, RichText::new(tr(lang, t.text_id())).size(14.0)).clicked() && st.tab != t {
+                    st.tab = t;
+                    st.jump = None;
+                }
+            }
         });
+        ui.separator();
+        let jump = st.jump.take();
+        let h = (ui.available_height() - 52.0).max(120.0);
+        egui::ScrollArea::vertical().id_salt(("sp_settings", st.tab as u8)).auto_shrink([false, false]).max_height(h).show(ui, |ui| match st.tab {
+            Tab::General => {
+                section(ui, &tr(lang, "set.sec_ui"), false);
+                ui.horizontal(|ui| {
+                    ui.label(tr(lang, "tools.language"));
+                    ui.radio_value(&mut st.lang, Lang::De, tr(lang, "lang.de"));
+                    ui.radio_value(&mut st.lang, Lang::En, tr(lang, "lang.en"));
+                });
+                ui.horizontal(|ui| {
+                    ui.label(tr(lang, "set.commands"));
+                    ui.radio_value(&mut st.mode, crate::Mode::RibbonFull, tr(lang, "view.ribbon_full"));
+                    ui.radio_value(&mut st.mode, crate::Mode::RibbonSimple, tr(lang, "view.ribbon_simple"));
+                    ui.radio_value(&mut st.mode, crate::Mode::ClassicMenu, tr(lang, "view.classic_menu"));
+                });
+                section(ui, &tr(lang, "set.sec_mouse"), false);
+                ui.checkbox(&mut st.keep_tool, tr(lang, "dlg.keep_tool"));
+                ui.add_space(4.0);
+                ui.label(tr(lang, "dlg.wheel"));
+                ui.radio_value(&mut st.wheel, Wheel::Cad, tr(lang, "dlg.wheel_cad"));
+                ui.radio_value(&mut st.wheel, Wheel::Visio, tr(lang, "dlg.wheel_visio"));
+                ui.label(RichText::new(tr(lang, "dlg.wheel_hint")).weak().small().color(Color32::from_gray(90)));
+            }
+            Tab::Tools => {
+                section(ui, &tr(lang, "set.sec_turn"), jump == Some("turn"));
+                ui.horizontal(|ui| {
+                    ui.label(tr(lang, "set.rot_step"));
+                    ui.add(DragValue::new(&mut st.rot_step).range(0.5..=180.0).speed(0.5).max_decimals(1).suffix(" °"));
+                    for v in [5.0, 15.0, 30.0, 45.0, 90.0] {
+                        if ui.selectable_label(st.rot_step == v, format!("{v}°")).clicked() {
+                            st.rot_step = v;
+                        }
+                    }
+                });
+                ui.label(RichText::new(tr(lang, "set.rot_step_hint")).weak().small());
+                section(ui, &tr(lang, "tools.snap").trim_end_matches('…').to_string(), jump == Some("snap"));
+                self.snap_glue_ui(ui);
+            }
+            Tab::Drawing => {
+                ui.label(RichText::new(tr(lang, "set.drawing_hint")).weak().small());
+                section(ui, &tr(lang, "setup.page"), jump == Some("page"));
+                page_setup_ui(ui, lang, &mut st.page);
+                section(ui, &tr(lang, "tools.ruler_grid").trim_end_matches('…').to_string(), jump == Some("grid"));
+                clear = ruler_grid_ui(ui, lang, &mut st.page, guides, clines);
+                section(ui, &tr(lang, "set.sec_lang"), false);
+                ui.horizontal(|ui| {
+                    ui.label(tr(lang, "prop.lang"));
+                    ui.radio_value(&mut st.english, false, tr(lang, "lang.de"));
+                    ui.radio_value(&mut st.english, true, tr(lang, "lang.en"));
+                });
+                ui.horizontal(|ui| {
+                    ui.label(tr(lang, "prop.date_fmt"));
+                    for f in [crate::frames::DateFmt::De, crate::frames::DateFmt::Iso] {
+                        ui.radio_value(&mut st.date, f, tr(lang, f.text_id()));
+                    }
+                });
+            }
+            Tab::Saving => {
+                let so = &mut st.save;
+                section(ui, &tr(lang, "opt.save"), false);
+                ui.checkbox(&mut so.backup, tr(lang, "opt.backup"));
+                ui.add_enabled_ui(so.backup, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_space(18.0);
+                        ui.radio_value(&mut so.beside, true, tr(lang, "opt.backup_beside"));
+                        ui.radio_value(&mut so.beside, false, tr(lang, "opt.backup_dir"));
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut so.auto, tr(lang, "opt.auto"));
+                    ui.add_enabled(so.auto, DragValue::new(&mut so.minutes).range(1..=120));
+                    ui.label(tr(lang, "opt.minutes"));
+                });
+                section(ui, &tr(lang, "set.sec_folders"), false);
+                egui::Grid::new("sp_set_dirs").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+                    ui.label(tr(lang, "opt.template_dir"));
+                    ui.add(egui::TextEdit::singleline(&mut so.template_dir).desired_width(340.0).hint_text(tr(lang, "opt.template_dir_hint")));
+                    ui.end_row();
+                    ui.label(tr(lang, "opt.stencil_dir"));
+                    ui.add(egui::TextEdit::singleline(&mut so.stencil_dir).desired_width(340.0).hint_text(tr(lang, "opt.stencil_dir_hint")));
+                    ui.end_row();
+                });
+            }
+        });
+        clear
+    }
+
+    /// Take over the edited settings.
+    pub(crate) fn apply_settings_edit(&mut self, st: &Settings) {
+        self.lang = st.lang;
+        self.mode = st.mode;
+        self.wheel = st.wheel;
+        self.keep_tool = st.keep_tool;
+        self.rot_step = st.rot_step.clamp(0.5, 180.0);
+        if st.page != self.page {
+            self.apply_page(st.page.clone());
+        }
+        if self.doc.english != st.english || self.doc.date_fmt != st.date {
+            self.doc.english = st.english;
+            self.doc.date_fmt = st.date;
+            self.files.dirty = true;
+        }
+        self.files.opts = st.save.clone();
     }
 
     /// Open the properties of construction line `i`.
@@ -443,9 +630,7 @@ impl ShapeApp {
         let lang = self.lang;
         let mut open = true;
         let (title, id) = match &dialog {
-            Dialog::RulerGrid(_) => ("tools.ruler_grid", "sp_dlg_ruler"),
-            Dialog::Options(..) => ("tools.options", "sp_dlg_options"),
-            Dialog::SnapGlue => ("tools.snap", "sp_dlg_snap"),
+            Dialog::Settings(..) => ("tools.options", "sp_dlg_settings"),
             Dialog::CLine(..) => ("cl.properties", "sp_dlg_cline"),
             Dialog::Cross(..) => ("cross.title", "sp_dlg_cross"),
         };
@@ -456,15 +641,15 @@ impl ShapeApp {
         let page = self.page.clone();
         let mut dialog = dialog;
         let mut b = Buttons::default();
-        egui::Window::new(tr(lang, title).trim_end_matches('…'))
-            .id(egui::Id::new(id))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| match &mut dialog {
-                Dialog::RulerGrid(p) => {
-                    clear = ruler_grid_ui(ui, lang, p, guides, clines);
-                    b = buttons(ui, lang, true);
+        let settings = matches!(dialog, Dialog::Settings(..));
+        let mut w = egui::Window::new(tr(lang, title).trim_end_matches('…')).id(egui::Id::new(id)).open(&mut open).collapsible(false).resizable(settings);
+        if settings {
+            w = w.default_size([780.0, 600.0]).min_size([520.0, 320.0]);
+        }
+        w.show(ctx, |ui| match &mut dialog {
+                Dialog::Settings(st) => {
+                    clear = self.settings_ui(ui, st, guides, clines);
+                    b = buttons(ui, lang, st.tab == Tab::Drawing);
                 }
                 Dialog::CLine(_, l) => {
                     delete = cline_ui(ui, lang, &page, l);
@@ -472,60 +657,6 @@ impl ShapeApp {
                 }
                 Dialog::Cross(_, c) => {
                     cross_act = cross_ui(ui, lang, &page, c);
-                    b = buttons(ui, lang, false);
-                }
-                Dialog::SnapGlue => {
-                    self.snap_glue_ui(ui);
-                    ui.separator();
-                    if ui.button(tr(lang, "dlg.ok")).clicked() {
-                        b.close = true;
-                    }
-                }
-                Dialog::Options(w, en, df, keep, so) => {
-                    ui.checkbox(keep, tr(lang, "dlg.keep_tool"));
-                    ui.add_space(6.0);
-                    ui.strong(tr(lang, "dlg.wheel"));
-                    ui.radio_value(w, Wheel::Cad, tr(lang, "dlg.wheel_cad"));
-                    ui.radio_value(w, Wheel::Visio, tr(lang, "dlg.wheel_visio"));
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(tr(lang, "dlg.wheel_hint")).weak().small().color(Color32::from_gray(90)));
-                    ui.add_space(8.0);
-                    ui.strong(tr(lang, "opt.new_drawings"));
-                    ui.horizontal(|ui| {
-                        ui.label(tr(lang, "prop.lang"));
-                        ui.radio_value(en, false, tr(lang, "lang.de"));
-                        ui.radio_value(en, true, tr(lang, "lang.en"));
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(tr(lang, "prop.date_fmt"));
-                        for f in [crate::frames::DateFmt::De, crate::frames::DateFmt::Iso] {
-                            ui.radio_value(df, f, tr(lang, f.text_id()));
-                        }
-                    });
-                    ui.label(RichText::new(tr(lang, "opt.new_drawings_hint")).weak().small());
-                    ui.add_space(8.0);
-                    ui.strong(tr(lang, "opt.save"));
-                    ui.checkbox(&mut so.backup, tr(lang, "opt.backup"));
-                    ui.add_enabled_ui(so.backup, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.add_space(18.0);
-                            ui.radio_value(&mut so.beside, true, tr(lang, "opt.backup_beside"));
-                            ui.radio_value(&mut so.beside, false, tr(lang, "opt.backup_dir"));
-                        });
-                    });
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut so.auto, tr(lang, "opt.auto"));
-                        ui.add_enabled(so.auto, egui::DragValue::new(&mut so.minutes).range(1..=120));
-                        ui.label(tr(lang, "opt.minutes"));
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(tr(lang, "opt.template_dir"));
-                        ui.add(egui::TextEdit::singleline(&mut so.template_dir).desired_width(260.0).hint_text(tr(lang, "opt.template_dir_hint")));
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(tr(lang, "opt.stencil_dir"));
-                        ui.add(egui::TextEdit::singleline(&mut so.stencil_dir).desired_width(260.0).hint_text(tr(lang, "opt.stencil_dir_hint")));
-                    });
                     b = buttons(ui, lang, false);
                 }
             });
@@ -537,21 +668,21 @@ impl ShapeApp {
             self.canvas.selected = None;
         }
         if b.reset {
-            match &mut dialog {
-                Dialog::RulerGrid(p) => *p = self.default_page.clone(),
-                Dialog::Options(..) | Dialog::CLine(..) | Dialog::Cross(..) | Dialog::SnapGlue => {}
+            if let Dialog::Settings(st) = &mut dialog {
+                st.page = self.default_page.clone();
+                st.english = self.default_english;
+                st.date = self.default_date;
             }
         }
         if b.apply || b.default {
             match &dialog {
-                Dialog::RulerGrid(p) => self.apply_page(p.clone()),
-                Dialog::SnapGlue => {}
-                Dialog::Options(w, en, df, keep, so) => {
-                    self.files.opts = so.clone();
-                    self.keep_tool = *keep;
-                    self.wheel = *w;
-                    self.default_english = *en;
-                    self.default_date = *df;
+                Dialog::Settings(st) => {
+                    let st = st.clone();
+                    self.apply_settings_edit(&st);
+                    if b.default {
+                        self.default_english = st.english;
+                        self.default_date = st.date;
+                    }
                 }
                 Dialog::CLine(i, l) => {
                     if let Some(x) = self.page.clines.get_mut(*i) {

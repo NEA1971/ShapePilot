@@ -202,3 +202,24 @@ fn connection_point_in_group_frame_via_command() {
     assert_eq!(h.app.sel, vec![g], "the group stays selected");
     assert_eq!(h.conn_count(g), before + 1, "a point in the free part of the frame");
 }
+
+#[test]
+fn settings_window_shows_every_tab() {
+    let mut h = H::new();
+    for (tab, jump) in [
+        (crate::dialogs::Tab::General, None),
+        (crate::dialogs::Tab::Tools, Some("snap")),
+        (crate::dialogs::Tab::Drawing, Some("grid")),
+        (crate::dialogs::Tab::Drawing, Some("page")),
+        (crate::dialogs::Tab::Saving, None),
+    ] {
+        h.app.open_settings(tab, jump);
+        for _ in 0..4 {
+            h.frame(vec![]);
+        }
+        assert!(matches!(&h.app.dialog, Some(crate::dialogs::Dialog::Settings(s)) if s.tab == tab && s.jump.is_none()), "tab {tab:?} stays open");
+    }
+    // The frame manager's page button leads to the Drawing tab.
+    h.app.open_setup(true);
+    assert!(matches!(&h.app.dialog, Some(crate::dialogs::Dialog::Settings(s)) if s.tab == crate::dialogs::Tab::Drawing));
+}

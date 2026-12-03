@@ -70,7 +70,7 @@ pub(crate) fn in_frame(s: &Shape, p: shapes::P) -> bool {
 
 /// The text block after a drag from `grab` to `at`: moved, sized from the opposite side, or turned
 /// (Shift: in steps of 15°).
-pub(crate) fn tb_dragged(start: &shapes::TextFrame, mode: TbMode, grab: shapes::P, at: shapes::P, shift: bool) -> shapes::TextFrame {
+pub(crate) fn tb_dragged(start: &shapes::TextFrame, mode: TbMode, grab: shapes::P, at: shapes::P, shift: Option<f64>) -> shapes::TextFrame {
     let mut f = *start;
     match mode {
         TbMode::Move => f.c = (start.c.0 + at.0 - grab.0, start.c.1 + at.1 - grab.1),
@@ -93,7 +93,7 @@ pub(crate) fn tb_dragged(start: &shapes::TextFrame, mode: TbMode, grab: shapes::
             let d = (at.0 - start.c.0, at.1 - start.c.1);
             if d.0.hypot(d.1) > 1e-9 {
                 let a = d.1.atan2(d.0).to_degrees() - 90.0;
-                let step = if shift { 15.0 } else { 1.0 };
+                let step = shift.filter(|s| *s > 0.0).unwrap_or(1.0);
                 f.angle = shapes::norm_angle((a / step).round() * step);
             }
         }
@@ -515,7 +515,8 @@ impl ShapeApp {
                                 let a1 = (r.1 - c.1).atan2(r.0 - c.0);
                                 let mut ang = o.angle + (a1 - a0).to_degrees();
                                 if mods.shift {
-                                    ang = (ang / 15.0).round() * 15.0;
+                                    let step = f64::from(self.rot_step.max(0.5));
+                                    ang = (ang / step).round() * step;
                                 }
                                 s.turn_about_ref(ang);
                             }
@@ -538,7 +539,7 @@ impl ShapeApp {
                 ObjDrag::TextBlock { id, mode, start, grab, .. } => {
                     if let Some(c) = cursor {
                         let shift = ctx.input(|i| i.modifiers.shift);
-                        let f = tb_dragged(&start, mode, grab, c, shift);
+                        let f = tb_dragged(&start, mode, grab, c, shift.then_some(f64::from(self.rot_step)));
                         if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
                             s.set_text_frame(&f);
                         }

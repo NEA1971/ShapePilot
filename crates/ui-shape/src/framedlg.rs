@@ -30,6 +30,7 @@ enum MgrAct {
     Props,
     SaveDefault,
     LoadDefault,
+    PageSettings,
 }
 
 fn mm(ui: &mut Ui, v: &mut f32, lo: f32, hi: f32) {
@@ -138,6 +139,11 @@ impl ShapeApp {
     /// Open page setup (page format and frames) on the frame of the active page; the page part
     /// (`page`) or the frame templates are marked for a moment.
     pub(crate) fn open_setup(&mut self, page: bool) {
+        // The page is set up in the Settings window.
+        if page {
+            self.open_dialog("file.page_setup");
+            return;
+        }
         let active = self.pages.get(self.current).and_then(|p| p.frame.clone());
         let sel = active.and_then(|n| self.library.iter().position(|t| t.name == n)).unwrap_or(0);
         self.frame_mgr = Some(FrameMgr { sel, mark_page: page, mark_until: None });
@@ -262,15 +268,10 @@ impl ShapeApp {
                     ui.set_width(300.0);
                     mark(m.mark_page).show(ui, |ui| {
                         ui.strong(tr(lang, "setup.page"));
-                        crate::dialogs::page_setup_ui(ui, lang, &mut page_edit);
-                        ui.horizontal(|ui| {
-                            if ui.button(tr(lang, "dlg.save_default")).on_hover_text(tr(lang, "dlg.save_default_hint")).clicked() {
-                                acts.push(MgrAct::SaveDefault);
-                            }
-                            if ui.button(tr(lang, "dlg.load_default")).clicked() {
-                                acts.push(MgrAct::LoadDefault);
-                            }
-                        });
+                        ui.label(RichText::new(self.paper_text()).small());
+                        if ui.button(tr(lang, "set.open_page")).on_hover_text(tr(lang, "set.open_page_tip")).clicked() {
+                            acts.push(MgrAct::PageSettings);
+                        }
                     });
                     ui.add_space(6.0);
                     mark(!m.mark_page).show(ui, |ui| {
@@ -382,6 +383,7 @@ impl ShapeApp {
                 }
                 MgrAct::NoneHere => self.clear_frame(false),
                 MgrAct::Props => self.props_dlg = Some(self.doc.clone()),
+                MgrAct::PageSettings => self.open_dialog("file.page_setup"),
                 MgrAct::SaveDefault => {
                     let mut d = self.page.clone();
                     d.guides.clear();

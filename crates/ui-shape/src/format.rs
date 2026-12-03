@@ -1457,13 +1457,13 @@ mod tests {
     fn text_block_drag_and_background() {
         use crate::objects::{TbMode, tb_dragged};
         let f = shapes::TextFrame { c: (10.0, 5.0), w: 20.0, h: 10.0, angle: 0.0 };
-        let m = tb_dragged(&f, TbMode::Move, (0.0, 0.0), (3.0, 4.0), false);
+        let m = tb_dragged(&f, TbMode::Move, (0.0, 0.0), (3.0, 4.0), None);
         assert_eq!(m.c, (13.0, 9.0));
-        let r = tb_dragged(&f, TbMode::Size(1, 0), (20.0, 5.0), (30.0, 5.0), false);
+        let r = tb_dragged(&f, TbMode::Size(1, 0), (20.0, 5.0), (30.0, 5.0), None);
         assert!((r.w - 30.0).abs() < 1e-9 && (r.c.0 - 15.0).abs() < 1e-9, "{r:?}");
-        let t = tb_dragged(&f, TbMode::Turn, (10.0, 20.0), (0.0, 5.0), false);
+        let t = tb_dragged(&f, TbMode::Turn, (10.0, 20.0), (0.0, 5.0), None);
         assert!((t.angle - 90.0).abs() < 1e-9, "{t:?}");
-        let t = tb_dragged(&f, TbMode::Turn, (10.0, 20.0), (3.0, 12.0), true);
+        let t = tb_dragged(&f, TbMode::Turn, (10.0, 20.0), (3.0, 12.0), Some(15.0));
         assert!((t.angle - 45.0).abs() < 1e-9, "{t:?}");
         assert_eq!(Style::default().text.bg, None, "no background by default");
         let mut s = Style::default();
