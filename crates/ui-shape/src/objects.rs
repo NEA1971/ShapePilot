@@ -415,6 +415,12 @@ impl ShapeApp {
     }
 
     /// The topmost shape under page point `p`.
+    /// All shapes under page point `p`, the topmost first.
+    pub(crate) fn shapes_at(&self, p: shapes::P) -> Vec<u64> {
+        let tol = f64::from(PICK_PX / self.canvas.view.zoom.max(page::ZOOM_MIN));
+        self.shapes.iter().rev().filter(|s| s.hit(p, tol)).map(|s| s.id).collect()
+    }
+
     fn shape_at(&self, p: shapes::P) -> Option<u64> {
         let tol = f64::from(PICK_PX / self.canvas.view.zoom.max(page::ZOOM_MIN));
         self.shapes.iter().rev().find(|s| s.hit(p, tol)).map(|s| s.id)
@@ -541,7 +547,7 @@ impl ShapeApp {
                     self.shapes = orig;
                     self.shapes_to_stencil(z, &picked);
                 } else {
-                    self.finish_obj_drag(mods.shift);
+                    self.finish_obj_drag(mods.shift || mods.ctrl || mods.command);
                 }
             }
             return true;
@@ -696,7 +702,7 @@ impl ShapeApp {
                 self.obj_drag = Some(ObjDrag::Handle { id, handle: h, orig: self.shapes.clone(), start: start_raw });
             } else if let Some(id) = hit {
                 if !self.sel.contains(&id) {
-                    if mods.shift {
+                    if mods.shift || mods.ctrl || mods.command {
                         self.sel.push(id);
                     } else {
                         self.sel = vec![id];
@@ -718,13 +724,17 @@ impl ShapeApp {
             return true;
         }
         if resp.clicked() {
+            let add = mods.shift || mods.ctrl || mods.command;
             match hit {
                 Some(id) => {
-                    if mods.shift {
-                        if let Some(i) = self.sel.iter().position(|x| *x == id) {
+                    if add {
+                        // Shapes lying on top of each other: the topmost one not yet selected is
+                        // added; when all are selected, the topmost is taken out again.
+                        let stack = self.shapes_at(r);
+                        if let Some(next) = stack.iter().find(|x| !self.sel.contains(x)) {
+                            self.sel.push(*next);
+                        } else if let Some(i) = self.sel.iter().position(|x| *x == id) {
                             self.sel.remove(i);
-                        } else {
-                            self.sel.push(id);
                         }
                     } else {
                         self.sel = vec![id];
@@ -733,7 +743,7 @@ impl ShapeApp {
                     return true;
                 }
                 None => {
-                    if !mods.shift {
+                    if !add {
                         self.sel.clear();
                     }
                 }

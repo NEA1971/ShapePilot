@@ -1404,6 +1404,17 @@ mod tests {
     }
 
     #[test]
+    fn stacked_shapes_are_all_found() {
+        let mut a = app();
+        let mut twin = a.shapes[0].clone();
+        twin.id = a.new_id();
+        let at = twin.pin;
+        a.shapes.push(twin.clone());
+        let stack = a.shapes_at(at);
+        assert!(stack.len() >= 2 && stack[0] == twin.id && stack.contains(&a.shapes[0].id), "{stack:?}");
+    }
+
+    #[test]
     fn connection_point_tool() {
         let mut a = app();
         let id = a.shapes[0].id;
