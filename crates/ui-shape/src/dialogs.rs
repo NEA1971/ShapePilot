@@ -718,11 +718,12 @@ impl ShapeApp {
         let mut dialog = dialog;
         let mut b = Buttons::default();
         let settings = matches!(dialog, Dialog::Settings(..));
-        let mut w = egui::Window::new(tr(lang, title).trim_end_matches('…')).id(egui::Id::new(id)).open(&mut open).collapsible(false).resizable(settings);
+        let mut w = egui::Window::new(tr(lang, title).trim_end_matches('…')).id(egui::Id::new(id)).open(&mut open).collapsible(false).resizable(false);
         if settings {
+            // A fixed size that fits the screen (content that fills the width makes a resizable
+            // window grow by itself).
             let screen = ctx.content_rect().size();
-            let max = egui::vec2((screen.x * 0.95).max(400.0), (screen.y * 0.92).max(300.0));
-            w = w.default_size(egui::vec2(820.0, 620.0).min(max)).min_size([560.0, 320.0]).max_size(max);
+            w = w.fixed_size(egui::vec2(860.0_f32.min(screen.x * 0.95 - 20.0).max(400.0), 640.0_f32.min(screen.y * 0.9 - 40.0).max(300.0)));
         }
         w.show(ctx, |ui| match &mut dialog {
                 Dialog::Settings(st) => {
