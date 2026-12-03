@@ -250,8 +250,12 @@ fn shortcuts_run_their_commands() {
     h.app.sel = vec![a];
     key(&mut h, egui::Key::B, egui::Key::B, cs);
     assert!(h.app.shapes.iter().find(|s| s.id == a).is_some_and(|s| s.style.text.bold), "Ctrl+Shift+B: bold");
+    let size = |h: &H| h.app.shapes.iter().find(|s| s.id == a).map_or(0.0, |s| s.style.text.size_pt);
+    let before = size(&h);
     key(&mut h, egui::Key::Period, egui::Key::Period, cs);
-    assert!(h.app.shapes.iter().find(|s| s.id == a).is_some_and(|s| s.style.text.size_pt > 12.0), "Ctrl+Shift+.: bigger");
+    assert!(size(&h) > before, "Ctrl+Shift+.: bigger ({before} -> {})", size(&h));
+    key(&mut h, egui::Key::Comma, egui::Key::Comma, cs);
+    assert!((size(&h) - before).abs() < 1e-9, "Ctrl+Shift+,: back");
     h.app.sel = vec![a, b];
     key(&mut h, egui::Key::G, egui::Key::G, Modifiers::COMMAND);
     assert!(h.app.shapes.iter().any(|s| s.kind == Kind::Group), "Ctrl+G groups");
