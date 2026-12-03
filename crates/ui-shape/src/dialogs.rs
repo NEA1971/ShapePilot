@@ -522,7 +522,12 @@ impl ShapeApp {
         let jump = st.jump.take();
         let mut current: Option<&'static str> = None;
         let tab = st.tab;
-        ui.horizontal_top(|ui| {
+        // A hard limit for the width: the content must never make the window wider than the screen.
+        let cap = (ui.ctx().content_rect().width() * 0.95 - 40.0).max(360.0);
+        let total_w = ui.available_width().min(cap);
+        let right_w = (total_w - 200.0).max(160.0);
+        ui.allocate_ui_with_layout(egui::vec2(total_w, body_h), egui::Layout::left_to_right(egui::Align::TOP), |ui| {
+            ui.set_max_width(total_w);
             ui.vertical(|ui| {
                 ui.set_width(180.0);
                 ui.set_min_height(body_h);
@@ -534,8 +539,8 @@ impl ShapeApp {
                 }
             });
             ui.separator();
-            egui::ScrollArea::vertical().id_salt(("sp_settings", tab as u8)).auto_shrink([false, false]).max_height(body_h).show(ui, |ui| {
-                ui.set_width(ui.available_width());
+            egui::ScrollArea::vertical().id_salt(("sp_settings", tab as u8)).auto_shrink([false, false]).max_height(body_h).max_width(right_w).show(ui, |ui| {
+                ui.set_max_width(right_w - 16.0);
                 let top = ui.clip_rect().top();
                 let mut first = true;
                 let mut head = |ui: &mut Ui, id: &'static str| {
