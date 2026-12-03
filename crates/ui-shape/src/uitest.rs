@@ -9,11 +9,12 @@ struct H {
     ctx: egui::Context,
     app: ShapeApp,
     t: f64,
+    mods: Modifiers,
 }
 
 impl H {
     fn new() -> Self {
-        let mut h = H { ctx: egui::Context::default(), app: ShapeApp::new("ui", crate::Lang::De), t: 1.0 };
+        let mut h = H { ctx: egui::Context::default(), app: ShapeApp::new("ui", crate::Lang::De), t: 1.0, mods: Modifiers::NONE };
         for _ in 0..3 {
             h.frame(vec![]);
         }
@@ -21,7 +22,7 @@ impl H {
     }
 
     fn frame(&mut self, events: Vec<Event>) {
-        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 900.0))), time: Some(self.t), events, ..Default::default() };
+        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 900.0))), time: Some(self.t), events, modifiers: self.mods, ..Default::default() };
         self.t += 0.03;
         let app = &mut self.app;
         let _ = self.ctx.run_ui(raw, |ui| app.ui(ui));
@@ -37,9 +38,18 @@ impl H {
     }
 
     fn click_mod(&mut self, p: Pos2, m: Modifiers) {
+        self.pause();
+        self.mods = m;
         self.frame(vec![Event::PointerMoved(p)]);
         self.button(p, true, m);
         self.button(p, false, m);
+        self.frame(vec![]);
+        self.mods = Modifiers::NONE;
+    }
+
+    /// Let time pass so the next click is not taken as a double-click.
+    fn pause(&mut self) {
+        self.t += 1.0;
         self.frame(vec![]);
     }
 
@@ -48,6 +58,7 @@ impl H {
     }
 
     fn double_click(&mut self, p: Pos2) {
+        self.pause();
         self.frame(vec![Event::PointerMoved(p)]);
         self.button(p, true, Modifiers::NONE);
         self.button(p, false, Modifiers::NONE);
@@ -139,4 +150,53 @@ fn ctrl_click_adds_stacked_shapes() {
     let mut sel = h.app.sel.clone();
     sel.sort_unstable();
     assert_eq!(sel, vec![a, b]);
+}
+
+#[test]
+fn master_circle_gets_text_by_double_click_and_text_block_tool() {
+    let mut h = H::new();
+    let kreis = crate::stencil::builtin(false).into_iter().flat_map(|st| st.masters).find(|m| m.name == "Kreis");
+    let Some(m) = kreis else { panic!("no Kreis master") };
+    h.app.place_master(&m, (60.0, 60.0));
+    let id = h.app.shapes.last().map_or(0, |s| s.id);
+    let c = h.app.shapes.last().map_or((0.0, 0.0), |s| s.pin);
+    let p = h.at(c);
+    h.app.sel.clear();
+    // Pointer tool: double-click and type.
+    h.double_click(p);
+    assert_eq!(h.app.text_edit.as_ref().map(|t| t.0), Some(id), "double-click on the master starts the text");
+    h.frame(vec![Event::Text("Pumpe".into())]);
+    h.click(h.at((150.0, 150.0)));
+    assert_eq!(h.app.shapes.iter().find(|s| s.id == id).map(|s| s.text.clone()), Some("Pumpe".into()));
+    // Text block tool chosen from the ribbon command, shape selected first.
+    h.click(p);
+    h.app.run("tool.text_block");
+    h.frame(vec![]);
+    assert!(h.app.tb_tool);
+    assert_eq!(h.app.sel, vec![id], "the selection stays when the tool is chosen");
+    h.double_click(p);
+    assert_eq!(h.app.text_edit.as_ref().map(|t| t.0), Some(id), "double-click in the block edits the text");
+}
+
+#[test]
+fn connection_point_in_group_frame_via_command() {
+    let mut h = H::new();
+    let ia = h.add(Shape::poly(0, &[(20.0, 20.0), (40.0, 20.0), (30.0, 40.0)], true));
+    let kreis = crate::stencil::builtin(false).into_iter().flat_map(|st| st.masters).find(|m| m.name == "Kreis");
+    let Some(m) = kreis else { panic!("no Kreis master") };
+    h.app.place_master(&m, (90.0, 30.0));
+    let ib = h.app.shapes.last().map_or(0, |s| s.id);
+    h.app.sel = vec![ia, ib];
+    h.app.group_selection();
+    h.app.sel.clear();
+    let g = h.app.shapes.last().map_or(0, |s| s.id);
+    let before = h.conn_count(g);
+    h.click(h.at((30.0, 25.0)));
+    assert_eq!(h.app.sel, vec![g], "a click on a member selects the group");
+    h.app.run("tool.connection_point");
+    h.frame(vec![]);
+    let gap = h.app.shapes.iter().find(|s| s.id == g).map_or((0.0, 0.0), |s| s.pin);
+    h.click(h.at((gap.0, gap.1 + 8.0)));
+    assert_eq!(h.app.sel, vec![g], "the group stays selected");
+    assert_eq!(h.conn_count(g), before + 1, "a point in the free part of the frame");
 }
