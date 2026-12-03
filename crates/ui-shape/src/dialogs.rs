@@ -792,12 +792,26 @@ impl ShapeApp {
             ui.label(RichText::new(tr(lang, "keys.none_here")).weak().small());
             return;
         }
-        egui::Grid::new(("sp_keys", group)).num_columns(4).striped(true).spacing([10.0, 4.0]).show(ui, |ui| {
-            for id in rows {
-                let can = crate::keys::assignable(id);
-                let k = crate::keys::key_in(&st.keys, id);
-                let name = tr(lang, id).trim_end_matches('…').to_string();
-                ui.add_enabled(can, egui::Label::new(name)).on_disabled_hover_text(tr(lang, if crate::keys::FIXED.contains(&id) { "keys.fixed" } else { "keys.later" }));
+        // One line per command: the name on the left, the key block flush right, dots between.
+        let block_w = 150.0 + 8.0 + 72.0 + 8.0 + 24.0;
+        let dot_color = ui.visuals().weak_text_color().gamma_multiply(0.7);
+        for id in rows {
+            let can = crate::keys::assignable(id);
+            let k = crate::keys::key_in(&st.keys, id);
+            let name = tr(lang, id).trim_end_matches('…').to_string();
+            ui.horizontal(|ui| {
+                let full = ui.available_width();
+                let label = ui.add_enabled(can, egui::Label::new(name).truncate()).on_disabled_hover_text(tr(lang, if crate::keys::FIXED.contains(&id) { "keys.fixed" } else { "keys.later" }));
+                let gap = (full - label.rect.width() - block_w - ui.spacing().item_spacing.x).max(8.0);
+                let (r, _) = ui.allocate_exact_size(egui::vec2(gap, label.rect.height()), egui::Sense::hover());
+                // The leader: small dots on the text's base line.
+                let y = label.rect.bottom() - 4.0;
+                let mut x = r.left() + 6.0;
+                let color = if can { dot_color } else { dot_color.gamma_multiply(0.5) };
+                while x < r.right() - 6.0 {
+                    ui.painter().circle_filled(egui::pos2(x, y), 0.9, color);
+                    x += 5.0;
+                }
                 let text = if st.recording == Some(id) { tr(lang, "keys.press").to_string() } else { k.map_or_else(|| "—".to_string(), |k| k.display(lang)) };
                 let b = ui.add_enabled(can, egui::Button::new(text).min_size(egui::vec2(150.0, 0.0)).selected(st.recording == Some(id)));
                 if b.on_hover_text(tr(lang, "keys.click")).clicked() {
@@ -806,7 +820,7 @@ impl ShapeApp {
                     st.key_note = None;
                 }
                 let default = crate::keys::default_key(id).and_then(crate::keys::Combo::parse);
-                if ui.add_enabled(can && k != default, egui::Button::new(tr(lang, "keys.default")).small()).clicked() {
+                if ui.add_enabled(can && k != default, egui::Button::new(tr(lang, "keys.default")).small().min_size(egui::vec2(72.0, 0.0))).clicked() {
                     st.keys.remove(id);
                     if let Some(d) = default
                         && let Some(other) = crate::keys::holder(&st.keys, d, id)
@@ -814,12 +828,11 @@ impl ShapeApp {
                         st.keys.insert(other.to_string(), String::new());
                     }
                 }
-                if ui.add_enabled(can && k.is_some(), egui::Button::new("×").small()).on_hover_text(tr(lang, "keys.clear")).clicked() {
+                if ui.add_enabled(can && k.is_some(), egui::Button::new("×").small().min_size(egui::vec2(24.0, 0.0))).on_hover_text(tr(lang, "keys.clear")).clicked() {
                     crate::keys::assign(&mut st.keys, id, None);
                 }
-                ui.end_row();
-            }
-        });
+            });
+        }
     }
 
     /// Open the properties of construction line `i`.
