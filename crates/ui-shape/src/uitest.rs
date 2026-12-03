@@ -225,10 +225,11 @@ fn settings_window_shows_every_tab() {
     }
     // A click in the list on the left marks that section.
     h.app.open_settings(crate::dialogs::Tab::Drawing, Some("clines"));
-    for _ in 0..4 {
+    // Scrolling there is animated.
+    for _ in 0..60 {
         h.frame(vec![]);
     }
-    assert!(matches!(&h.app.dialog, Some(crate::dialogs::Dialog::Settings(s)) if s.active == Some("clines")), "the section jumped to is marked");
+    assert!(matches!(&h.app.dialog, Some(crate::dialogs::Dialog::Settings(s)) if s.active == Some("clines")), "the section jumped to is marked: {:?}", match &h.app.dialog { Some(crate::dialogs::Dialog::Settings(s)) => s.active, _ => None });
     // The frame manager's page button leads to the Drawing tab.
     h.app.open_setup(true);
     assert!(matches!(&h.app.dialog, Some(crate::dialogs::Dialog::Settings(s)) if s.tab == crate::dialogs::Tab::Drawing));
