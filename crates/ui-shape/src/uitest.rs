@@ -212,9 +212,12 @@ fn settings_window_shows_every_tab() {
         (crate::dialogs::Tab::Drawing, Some("grid")),
         (crate::dialogs::Tab::Drawing, Some("page")),
         (crate::dialogs::Tab::Saving, None),
+        (crate::dialogs::Tab::Keys, None),
+        (crate::dialogs::Tab::Keys, Some("k_other")),
     ] {
         h.app.open_settings(tab, jump);
-        for _ in 0..4 {
+        // Enough frames to see a window that keeps growing.
+        for _ in 0..12 {
             h.frame(vec![]);
         }
         assert!(matches!(&h.app.dialog, Some(crate::dialogs::Dialog::Settings(s)) if s.tab == tab && s.jump.is_none()), "tab {tab:?} stays open");
