@@ -165,8 +165,82 @@ pub fn dashes(pts: &[Pos2], closed: bool, pattern: &[f32]) -> Vec<Vec<Pos2>> {
     out
 }
 
+/// A polyline made safe to stroke: points closer than a tiny distance merged, and split where it
+/// turns back sharply. The painter joins segments with mitres, which grow without limit at such
+/// turns and showed as long spikes (e.g. on imported Visio shapes); the pieces meet with round
+/// ends instead. Returns the pieces and whether the result is still one closed outline.
+pub(crate) fn stroke_pieces(pts: &[Pos2], closed: bool) -> (Vec<Vec<Pos2>>, bool) {
+    let mut p: Vec<Pos2> = Vec::with_capacity(pts.len());
+    for q in pts {
+        if !(q.x.is_finite() && q.y.is_finite()) {
+            continue;
+        }
+        if p.last().is_none_or(|l: &Pos2| (*l - *q).length() > 0.05) {
+            p.push(*q);
+        }
+    }
+    if closed && p.len() > 2 && p.first().zip(p.last()).is_some_and(|(a, b)| (*a - *b).length() <= 0.05) {
+        p.pop();
+    }
+    if p.len() < 2 {
+        return (Vec::new(), false);
+    }
+    // A turn sharper than about 140° gets no mitre.
+    let sharp = |a: Pos2, b: Pos2, c: Pos2| {
+        let (u, v) = (b - a, c - b);
+        let (lu, lv) = (u.length(), v.length());
+        lu > 0.0 && lv > 0.0 && u.dot(v) / (lu * lv) < -0.766
+    };
+    let n = p.len();
+    if closed && n > 2 {
+        let splits: Vec<usize> = (0..n).filter(|&i| sharp(p[(i + n - 1) % n], p[i], p[(i + 1) % n])).collect();
+        let Some(&first) = splits.first() else { return (vec![p], true) };
+        // Walk once round, starting and ending at the first sharp corner.
+        let ring: Vec<Pos2> = (0..=n).map(|k| p[(first + k) % n]).collect();
+        let at: Vec<usize> = splits.iter().map(|s| (s + n - first) % n).chain([n]).collect();
+        let mut out = Vec::new();
+        let mut start = 0;
+        for &e in at.iter().skip(1) {
+            if e > start {
+                out.push(ring[start..=e].to_vec());
+            }
+            start = e;
+        }
+        return (out, false);
+    }
+    let mut out = Vec::new();
+    let mut cur = vec![p[0]];
+    for i in 1..n {
+        cur.push(p[i]);
+        if i + 1 < n && sharp(p[i - 1], p[i], p[i + 1]) {
+            out.push(std::mem::replace(&mut cur, vec![p[i]]));
+        }
+    }
+    out.push(cur);
+    (out, false)
+}
+
 /// Stroke a polyline with a line style.
 fn stroke_path(painter: &egui::Painter, pts: Vec<Pos2>, closed: bool, stroke: Stroke, pattern: &[f32]) {
+    let (pieces, still_closed) = stroke_pieces(&pts, closed);
+    if pieces.len() > 1 || (closed && !still_closed) {
+        // Round the corners where the pieces meet.
+        for piece in &pieces {
+            if let Some(q) = piece.first() {
+                painter.circle_filled(*q, stroke.width / 2.0, stroke.color);
+            }
+        }
+        for piece in pieces {
+            stroke_path_plain(painter, piece, false, stroke, pattern);
+        }
+        return;
+    }
+    if let Some(piece) = pieces.into_iter().next() {
+        stroke_path_plain(painter, piece, still_closed, stroke, pattern);
+    }
+}
+
+fn stroke_path_plain(painter: &egui::Painter, pts: Vec<Pos2>, closed: bool, stroke: Stroke, pattern: &[f32]) {
     if pattern.is_empty() {
         painter.add(if closed { EShape::closed_line(pts, stroke) } else { EShape::line(pts, stroke) });
         return;
@@ -1401,6 +1475,27 @@ mod tests {
         assert!(a.tb_tool && !a.conn_tool);
         a.set_conn_tool(true);
         assert!(!a.tb_tool && a.conn_tool);
+    }
+
+    #[test]
+    fn sharp_turns_are_split_for_stroking() {
+        // A spike: goes right and comes back almost the same way.
+        let p = [pos2(0.0, 0.0), pos2(100.0, 0.0), pos2(0.0, 1.0), pos2(0.0, 1.0), pos2(0.0, 50.0)];
+        let (pieces, closed) = stroke_pieces(&p, false);
+        assert!(!closed);
+        assert_eq!(pieces.len(), 2, "{pieces:?}");
+        assert_eq!(pieces[0], vec![pos2(0.0, 0.0), pos2(100.0, 0.0)]);
+        // A plain square stays one closed outline; a duplicate end point is dropped.
+        let sq = [pos2(0.0, 0.0), pos2(10.0, 0.0), pos2(10.0, 10.0), pos2(0.0, 10.0), pos2(0.0, 0.0)];
+        let (pieces, closed) = stroke_pieces(&sq, true);
+        assert!(closed && pieces.len() == 1 && pieces[0].len() == 4);
+        // A closed outline with a spike becomes open pieces that together go once round.
+        let spike = [pos2(0.0, 0.0), pos2(10.0, 0.0), pos2(10.0, 10.0), pos2(30.0, 10.5), pos2(5.0, 10.0), pos2(0.0, 10.0)];
+        let (pieces, closed) = stroke_pieces(&spike, true);
+        assert!(!closed && !pieces.is_empty(), "{pieces:?}");
+        let segs: usize = pieces.iter().map(|p| p.len() - 1).sum();
+        assert_eq!(segs, spike.len(), "every edge once");
+        assert!(stroke_pieces(&[pos2(1.0, 1.0)], false).0.is_empty());
     }
 
     #[test]
