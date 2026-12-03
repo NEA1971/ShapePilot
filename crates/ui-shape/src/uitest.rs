@@ -217,9 +217,15 @@ fn settings_window_shows_every_tab() {
     ] {
         h.app.open_settings(tab, jump);
         // Enough frames to see a window that keeps growing.
-        for _ in 0..12 {
+        for _ in 0..6 {
             h.frame(vec![]);
         }
+        let w6 = h.ctx.memory(|m| m.area_rect(egui::Id::new("sp_dlg_settings"))).map(|r| r.width());
+        for _ in 0..6 {
+            h.frame(vec![]);
+        }
+        let w12 = h.ctx.memory(|m| m.area_rect(egui::Id::new("sp_dlg_settings"))).map(|r| r.width());
+        assert_eq!(w6, w12, "tab {tab:?}: the window keeps its width");
         assert!(matches!(&h.app.dialog, Some(crate::dialogs::Dialog::Settings(s)) if s.tab == tab && s.jump.is_none()), "tab {tab:?} stays open");
         let r = h.ctx.memory(|m| m.area_rect(egui::Id::new("sp_dlg_settings")));
         if let Some(r) = r {
