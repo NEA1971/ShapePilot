@@ -33,6 +33,8 @@ pub use cadcraft_shapes::style;
 mod pages;
 mod sidebar;
 mod widgets;
+#[cfg(test)]
+mod uitest;
 
 pub use canvas::Wheel;
 

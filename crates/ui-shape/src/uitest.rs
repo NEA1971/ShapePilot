@@ -1,0 +1,142 @@
+//! The whole window driven by simulated mouse and keyboard input, to check what a user does.
+
+use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
+
+use crate::ShapeApp;
+use crate::shapes::{Kind, P, Shape};
+
+struct H {
+    ctx: egui::Context,
+    app: ShapeApp,
+    t: f64,
+}
+
+impl H {
+    fn new() -> Self {
+        let mut h = H { ctx: egui::Context::default(), app: ShapeApp::new("ui", crate::Lang::De), t: 1.0 };
+        for _ in 0..3 {
+            h.frame(vec![]);
+        }
+        h
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 900.0))), time: Some(self.t), events, ..Default::default() };
+        self.t += 0.03;
+        let app = &mut self.app;
+        let _ = self.ctx.run_ui(raw, |ui| app.ui(ui));
+    }
+
+    fn at(&self, p: P) -> Pos2 {
+        let s = self.app.canvas.view.to_screen(self.app.canvas.center, (p.0 as f32, p.1 as f32));
+        pos2(s.0, s.1)
+    }
+
+    fn button(&mut self, p: Pos2, pressed: bool, modifiers: Modifiers) {
+        self.frame(vec![Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers }]);
+    }
+
+    fn click_mod(&mut self, p: Pos2, m: Modifiers) {
+        self.frame(vec![Event::PointerMoved(p)]);
+        self.button(p, true, m);
+        self.button(p, false, m);
+        self.frame(vec![]);
+    }
+
+    fn click(&mut self, p: Pos2) {
+        self.click_mod(p, Modifiers::NONE);
+    }
+
+    fn double_click(&mut self, p: Pos2) {
+        self.frame(vec![Event::PointerMoved(p)]);
+        self.button(p, true, Modifiers::NONE);
+        self.button(p, false, Modifiers::NONE);
+        self.button(p, true, Modifiers::NONE);
+        self.button(p, false, Modifiers::NONE);
+        self.frame(vec![]);
+    }
+
+    fn add(&mut self, s: Shape) -> u64 {
+        self.app.add_shape(s, false);
+        self.app.sel.clear();
+        self.app.shapes.last().map_or(0, |s| s.id)
+    }
+
+    fn conn_count(&self, id: u64) -> usize {
+        self.app.shapes.iter().find(|s| s.id == id).map_or(0, |s| s.own_conn_points().len())
+    }
+}
+
+#[test]
+fn double_click_edits_the_text_with_the_pointer_tool() {
+    let mut h = H::new();
+    let id = h.add(Shape::from_drag(0, Kind::Ellipse, (40.0, 40.0), (80.0, 80.0)));
+    let p = h.at((60.0, 60.0));
+    h.double_click(p);
+    assert_eq!(h.app.text_edit.as_ref().map(|t| t.0), Some(id), "double-click starts the text");
+    h.frame(vec![Event::Text("Hallo".into())]);
+    h.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+    h.frame(vec![]);
+    assert_eq!(h.app.shapes.iter().find(|s| s.id == id).map(|s| s.text.clone()), Some("Hallo".into()));
+}
+
+#[test]
+fn text_block_tool_selects_then_edits_and_moves() {
+    let mut h = H::new();
+    let id = h.add(Shape::from_drag(0, Kind::Ellipse, (40.0, 40.0), (80.0, 80.0)));
+    h.app.set_tb_tool(true);
+    let p = h.at((60.0, 60.0));
+    h.click(p);
+    assert_eq!(h.app.sel, vec![id], "a click selects");
+    h.double_click(p);
+    assert_eq!(h.app.text_edit.as_ref().map(|t| t.0), Some(id), "double-click starts the text");
+    h.frame(vec![Event::Text("Hi".into())]);
+    h.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+    h.frame(vec![]);
+    assert!(h.app.tb_tool, "Esc in the text keeps the tool");
+    // Drag the block from its middle 10 mm to the right.
+    let to = h.at((70.0, 60.0));
+    h.frame(vec![Event::PointerMoved(p)]);
+    h.button(p, true, Modifiers::NONE);
+    for i in 1..=10 {
+        let q = p + (to - p) * (i as f32 / 10.0);
+        h.frame(vec![Event::PointerMoved(q)]);
+    }
+    h.button(to, false, Modifiers::NONE);
+    h.frame(vec![]);
+    let s = h.app.shapes.iter().find(|s| s.id == id).cloned().unwrap_or_default();
+    let c = s.text_frame().c;
+    assert!((c.0 - 70.0).abs() < 1.5 && (c.1 - 60.0).abs() < 1.5, "block moved: {c:?}");
+}
+
+#[test]
+fn connection_point_between_group_members() {
+    let mut h = H::new();
+    let a = Shape::from_drag(0, Kind::Rect, (20.0, 20.0), (40.0, 40.0));
+    let b = Shape::from_drag(0, Kind::Ellipse, (80.0, 20.0), (100.0, 40.0));
+    let ia = h.add(a);
+    let ib = h.add(b);
+    h.app.sel = vec![ia, ib];
+    h.app.group_selection();
+    let g = h.app.sel.first().copied().unwrap_or(0);
+    let before = h.conn_count(g);
+    h.app.set_conn_tool(true);
+    h.app.sel = vec![g];
+    let p = h.at((60.0, 35.0));
+    h.click(p);
+    assert_eq!(h.app.sel, vec![g], "the group stays selected");
+    assert_eq!(h.conn_count(g), before + 1, "a point between the members");
+}
+
+#[test]
+fn ctrl_click_adds_stacked_shapes() {
+    let mut h = H::new();
+    let a = h.add(Shape::from_drag(0, Kind::Rect, (20.0, 20.0), (40.0, 40.0)));
+    let b = h.add(Shape::from_drag(0, Kind::Rect, (20.0, 20.0), (40.0, 40.0)));
+    let p = h.at((30.0, 30.0));
+    h.click(p);
+    h.click_mod(p, Modifiers::CTRL);
+    let mut sel = h.app.sel.clone();
+    sel.sort_unstable();
+    assert_eq!(sel, vec![a, b]);
+}
