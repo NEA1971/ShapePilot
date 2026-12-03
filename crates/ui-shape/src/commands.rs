@@ -67,6 +67,8 @@ pub const COMMANDS: &[Cmd] = &[
     c("font.bold", "sp-bold"),
     c("font.italic", "italic"),
     c("font.underline", "underline"),
+    c("font.grow", "chevrons-up"),
+    c("font.shrink", "chevrons-down"),
     c("font.color", "baseline"),
     c("para.left", "text-align-start"),
     c("para.center", "text-align-center"),
@@ -282,6 +284,11 @@ pub fn is_active(id: &str) -> bool {
                 | "tool.text"
                 | "tool.connection_point"
                 | "tool.text_block"
+                | "font.bold"
+                | "font.italic"
+                | "font.underline"
+                | "font.grow"
+                | "font.shrink"
                 | "draw.rectangle"
                 | "draw.ellipse"
                 | "draw.line"
@@ -387,55 +394,6 @@ pub fn icon(id: &str) -> &'static str {
     find(id).map_or("square", |c| c.icon)
 }
 
-/// Keyboard shortcut shown next to a command, where it has one (the tool shortcuts as in Visio,
-/// the drafting switches as in CAD).
-pub fn shortcut(id: &str) -> Option<&'static str> {
-    Some(match id {
-        "file.new" => "Strg+N",
-        "file.open" => "Strg+O",
-        "file.save" => "Strg+S",
-        "file.save_as" => "Strg+Umschalt+S",
-        "file.print" => "Strg+P",
-        "edit.undo" => "Strg+Z",
-        "edit.redo" => "Strg+Y",
-        "edit.cut" => "Strg+X",
-        "edit.copy" => "Strg+C",
-        "edit.paste" => "Strg+V",
-        "edit.duplicate" => "Strg+D",
-        "edit.select_all" => "Strg+A",
-        "edit.find" => "Strg+F",
-        "tool.pointer" => "Strg+1",
-        "tool.text" => "Strg+2",
-        "tool.connector" => "Strg+3",
-        "draw.pencil" => "Strg+4",
-        "draw.freeform" => "Strg+5",
-        "draw.line" => "Strg+6",
-        "draw.arc" => "Strg+7",
-        "draw.rectangle" => "Strg+8",
-        "draw.ellipse" => "Strg+9",
-        "tool.connection_point" => "Strg+Umschalt+1",
-        "insert.crop" => "Strg+Umschalt+2",
-        "shape.rotate_left" => "Strg+L",
-        "shape.rotate_right" => "Strg+R",
-        "shape.flip_h" => "Strg+H",
-        "shape.flip_v" => "Strg+J",
-        "shape.group" => "Strg+G",
-        "shape.ungroup" => "Strg+Umschalt+U",
-        "shape.front" => "Strg+Umschalt+F",
-        "shape.back" => "Strg+Umschalt+B",
-        "font.bold" => "Strg+Umschalt+D",
-        "font.italic" => "Strg+Umschalt+K",
-        "font.underline" => "Strg+Umschalt+L",
-        "view.ribbon_collapse" => "Strg+F1",
-        "snap.enabled" => "F3",
-        "view.grid" => "F7",
-        "draw.ortho" => "F8",
-        "snap.to_grid" => "F9",
-        "draw.polar" => "F10",
-        _ => return None,
-    })
-}
-
 /// One entry of a ribbon group.
 #[derive(Clone, Copy, Debug)]
 pub enum Item {
@@ -502,7 +460,7 @@ pub const TABS: &[Tab] = &[
                 items: &[
                     Combo("font.name", "Arial", 110.0),
                     Combo("font.size", "10 pt", 56.0),
-                    Icons(&["font.bold", "font.italic", "font.underline", "font.color"]),
+                    Icons(&["font.bold", "font.italic", "font.underline", "font.color", "font.grow", "font.shrink"]),
                 ],
             },
             Group {
@@ -766,6 +724,8 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("format.special"),
             S,
             M("font.bold"),
+            M("font.grow"),
+            M("font.shrink"),
             M("font.italic"),
             M("font.underline"),
             M("font.color"),
@@ -1022,14 +982,4 @@ mod menu_tests {
         assert!(missing.is_empty(), "not in the classic menu: {missing:?}");
     }
 
-    #[test]
-    fn shortcuts_are_unique() {
-        let mut seen: Vec<&str> = Vec::new();
-        for c in COMMANDS {
-            if let Some(s) = shortcut(c.id) {
-                assert!(!seen.contains(&s), "{s} twice");
-                seen.push(s);
-            }
-        }
-    }
 }

@@ -33,11 +33,7 @@ pub(crate) enum Look {
 
 /// The shortcut text for command `id` in `lang`.
 fn shortcut(lang: Lang, id: &str) -> Option<String> {
-    let s = commands::shortcut(id)?;
-    Some(match lang {
-        Lang::De => s.to_string(),
-        Lang::En => s.replace("Strg", "Ctrl").replace("Umschalt", "Shift"),
-    })
+    crate::keys::shown(lang, id)
 }
 
 /// A button for command `id`. A command that is not `active` yet is drawn grey and says so in its

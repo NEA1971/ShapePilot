@@ -13,6 +13,7 @@ mod canvas;
 mod clines;
 pub mod commands;
 mod dialogs;
+mod keys;
 pub mod docfile;
 mod arrange;
 mod stencils;
@@ -323,7 +324,7 @@ impl ShapeApp {
     pub fn settings(&self) -> String {
         let toggles: Vec<&str> = self.toggles.iter().map(String::as_str).collect();
         format!(
-            "mode={};collapsed={};qat={};toggles={};seen={};polar={};bars={};sb={};measures={};wheel={};dlang={};dfmt={};keeptool={};snappx={};rotstep={};objsnap=1",
+            "mode={};collapsed={};qat={};toggles={};seen={};polar={};bars={};sb={};measures={};wheel={};dlang={};dfmt={};keeptool={};snappx={};rotstep={};keys={};objsnap=1",
             self.mode.code(),
             u8::from(self.collapsed),
             self.qat.join(","),
@@ -338,7 +339,8 @@ impl ShapeApp {
             self.default_date.code(),
             u8::from(self.keep_tool),
             self.snap_px.round(),
-            self.rot_step
+            self.rot_step,
+            keys::to_setting(&keys::overrides())
         )
     }
 
@@ -350,6 +352,7 @@ impl ShapeApp {
             let Some((k, v)) = part.split_once('=') else { continue };
             match k.trim() {
                 "mode" => self.mode = Mode::from_code(v.trim()),
+                "keys" => keys::set_overrides(&keys::from_setting(v.trim())),
                 "collapsed" => self.collapsed = v.trim() == "1",
                 "qat" => {
                     self.qat = v.split(',').map(str::trim).filter(|id| commands::find(id).is_some()).take(20).map(String::from).collect();
@@ -461,13 +464,18 @@ impl ShapeApp {
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F1)) {
-            self.run("view.ribbon_collapse");
+        // While the settings wait for a new key, the keys are theirs.
+        if matches!(&self.dialog, Some(dialogs::Dialog::Settings(s)) if s.recording.is_some()) {
+            return;
         }
-        // Drafting switches with the CAD function keys.
-        for (key, id) in [(Key::F3, "snap.enabled"), (Key::F7, "view.grid"), (Key::F8, "draw.ortho"), (Key::F9, "snap.to_grid"), (Key::F10, "draw.polar")] {
-            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
-                self.run(id);
+        // The shortcuts (the user's own or the defaults); the file ones work while typing too.
+        let typing = ctx.egui_wants_keyboard_input();
+        for (id, c) in keys::bindings() {
+            if typing && !matches!(id, "file.save" | "file.save_as" | "file.new" | "file.open" | "file.print") {
+                continue;
+            }
+            if commands::is_active(id) && ctx.input_mut(|i| keys::take(i, c)) {
+                self.run_key(id);
             }
         }
         if self.backstage && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
@@ -476,28 +484,10 @@ impl ShapeApp {
         if self.canvas.tool.is_some() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.end_cline_tool();
         }
-        // File shortcuts work while typing too.
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::S)) {
-            self.run("file.save_as");
-        } else if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::S)) {
-            self.run("file.save");
-        }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::N)) {
-            self.guard(docfile::After::New);
-        }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::P)) {
-            self.run("file.print");
-        }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::O)) {
-            self.guard(docfile::After::Open(None));
-        }
-        if ctx.egui_wants_keyboard_input() {
+        if typing {
             return;
         }
         self.clipboard_events(ctx);
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::D)) {
-            self.duplicate();
-        }
         if !self.click_pts.is_empty() {
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
                 self.finish_click_tool(false);
@@ -520,14 +510,9 @@ impl ShapeApp {
                 self.canvas.selected = None;
             }
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z)) {
-            self.undo();
-        }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Y) || i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)) {
+        // Fixed besides the own keys: Ctrl+Shift+Z redoes as well.
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)) {
             self.redo();
-        }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A)) {
-            self.select_all_shapes();
         }
         if self.conn_tool && self.conn_sel.is_some() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete)) {
             self.delete_conn_point();
@@ -549,6 +534,27 @@ impl ShapeApp {
             && ctx.input_mut(|inp| inp.consume_key(Modifiers::NONE, Key::Delete))
         {
             self.delete_sel(sel);
+        }
+    }
+
+    /// Carry out command `id` from its shortcut (New and Open straight away, as before).
+    fn run_key(&mut self, id: &str) {
+        match id {
+            "file.new" => self.guard(docfile::After::New),
+            "file.open" => self.guard(docfile::After::Open(None)),
+            _ => self.run(id),
+        }
+    }
+
+    /// Change the text of the selected shapes as one undo step.
+    fn restyle_selected(&mut self, f: &dyn Fn(&mut style::Style)) {
+        if self.sel.is_empty() {
+            return;
+        }
+        self.remember();
+        let sel = self.sel.clone();
+        for s in self.shapes.iter_mut().filter(|s| sel.contains(&s.id)) {
+            s.restyle(f);
         }
     }
 
@@ -681,6 +687,31 @@ impl ShapeApp {
             "edit.format_painter" => self.start_painter(false),
             "edit.format_painter_keep" => self.start_painter(true),
             "edit.undo" => self.undo(),
+            "font.bold" | "font.italic" | "font.underline" => {
+                let first = self.shapes.iter().find(|s| self.sel.contains(&s.id)).map(|s| {
+                    let t = &s.leaves().first().map_or_else(|| s.style.text.clone(), |l| l.style.text.clone());
+                    (t.bold, t.italic, t.underline)
+                });
+                if let Some((b, i, u)) = first {
+                    match id {
+                        "font.bold" => self.restyle_selected(&|s: &mut style::Style| s.text.bold = !b),
+                        "font.italic" => self.restyle_selected(&|s: &mut style::Style| s.text.italic = !i),
+                        _ => self.restyle_selected(&|s: &mut style::Style| s.text.underline = !u),
+                    }
+                }
+            }
+            "font.grow" | "font.shrink" => {
+                const SIZES: [f64; 18] = [5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0, 36.0, 48.0, 72.0];
+                let up = id == "font.grow";
+                self.restyle_selected(&|s: &mut style::Style| {
+                    let v = s.text.size_pt;
+                    s.text.size_pt = if up {
+                        SIZES.iter().copied().find(|x| *x > v + 0.01).unwrap_or((v * 1.25).min(500.0))
+                    } else {
+                        SIZES.iter().rev().copied().find(|x| *x < v - 0.01).unwrap_or((v / 1.25).max(1.0))
+                    };
+                });
+            }
             "edit.redo" => self.redo(),
             "edit.delete" => self.delete_selected_shapes(),
             "edit.select_all" => self.select_all_shapes(),

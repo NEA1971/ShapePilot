@@ -25,10 +25,11 @@ pub enum Tab {
     Tools,
     Drawing,
     Saving,
+    Keys,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::General, Tab::Tools, Tab::Drawing, Tab::Saving];
+    pub const ALL: [Tab; 5] = [Tab::General, Tab::Tools, Tab::Drawing, Tab::Saving, Tab::Keys];
 
     fn text_id(self) -> &'static str {
         match self {
@@ -36,6 +37,7 @@ impl Tab {
             Tab::Tools => "set.tab_tools",
             Tab::Drawing => "set.tab_drawing",
             Tab::Saving => "set.tab_saving",
+            Tab::Keys => "set.tab_keys",
         }
     }
 }
@@ -61,6 +63,16 @@ pub struct Settings {
     pub english: bool,
     pub date: crate::frames::DateFmt,
     pub save: crate::docfile::SaveOpts,
+    /// The own keyboard shortcuts (command → key, "" for none).
+    pub keys: std::collections::BTreeMap<String, String>,
+    /// The command waiting for a new key.
+    pub recording: Option<&'static str>,
+    /// A key already used: for the command, the key, and the command that has it.
+    pub conflict: Option<(&'static str, crate::keys::Combo, &'static str)>,
+    /// A note under the list of keys.
+    pub key_note: Option<String>,
+    pub key_filter: String,
+    pub only_bound: bool,
 }
 
 impl Tab {
@@ -71,6 +83,7 @@ impl Tab {
             Tab::Tools => &["turn", "snap", "glue", "ext"],
             Tab::Drawing => &["page", "grid", "rulers", "guides", "clines", "lang"],
             Tab::Saving => &["save", "folders"],
+            Tab::Keys => &["k_file", "k_edit", "k_tools", "k_shape", "k_text", "k_view", "k_other"],
         }
     }
 }
@@ -91,6 +104,13 @@ fn section_title(lang: Lang, id: &str) -> String {
         "clines" => "dlg.clines",
         "lang" => "set.sec_lang",
         "save" => "opt.save",
+        "k_file" => "keys.g_file",
+        "k_edit" => "keys.g_edit",
+        "k_tools" => "keys.g_tools",
+        "k_shape" => "keys.g_shape",
+        "k_text" => "keys.g_text",
+        "k_view" => "keys.g_view",
+        "k_other" => "keys.g_other",
         _ => "set.sec_folders",
     };
     tr(lang, key).to_string()
@@ -493,6 +513,12 @@ impl ShapeApp {
             english: self.doc.english,
             date: self.doc.date_fmt,
             save: self.files.opts.clone(),
+            keys: crate::keys::overrides(),
+            recording: None,
+            conflict: None,
+            key_note: None,
+            key_filter: String::new(),
+            only_bound: false,
         })));
     }
 
@@ -524,6 +550,33 @@ impl ShapeApp {
         });
         st.measured.push(("tabs", tabs_r.response.rect.width()));
         ui.separator();
+        if st.tab == Tab::Keys {
+            Self::record_key(ui, lang, st);
+            ui.horizontal(|ui| {
+                ui.label(tr(lang, "keys.search"));
+                ui.add(egui::TextEdit::singleline(&mut st.key_filter).desired_width(200.0));
+                ui.checkbox(&mut st.only_bound, tr(lang, "keys.only_bound"));
+                if ui.button(tr(lang, "keys.all_default")).clicked() {
+                    st.keys.clear();
+                    st.conflict = None;
+                }
+            });
+            if let Some((id, c, other)) = st.conflict {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(tr(lang, "keys.taken").replace("{k}", &c.display(lang)).replace("{c}", tr(lang, other).trim_end_matches('…'))).color(Color32::from_rgb(170, 90, 0)));
+                    if ui.button(tr(lang, "keys.take")).clicked() {
+                        crate::keys::assign(&mut st.keys, id, Some(c));
+                        st.conflict = None;
+                    }
+                    if ui.button(tr(lang, "dlg.cancel")).clicked() {
+                        st.conflict = None;
+                    }
+                });
+            }
+            if let Some(n) = &st.key_note {
+                ui.label(RichText::new(n.as_str()).color(Color32::from_rgb(170, 90, 0)).small());
+            }
+        }
         let body_h = (ui.available_height() - 58.0).max(120.0);
         let jump = st.jump.take();
         let mut current: Option<&'static str> = None;
@@ -628,6 +681,12 @@ impl ShapeApp {
                             ui.end_row();
                         });
                     }
+                    Tab::Keys => {
+                        for g in Tab::Keys.sections() {
+                            head(ui, *g);
+                            Self::keys_group_ui(ui, lang, st, g);
+                        }
+                    }
                     Tab::Saving => {
                         let so = &mut st.save;
                         head(ui, "save");
@@ -689,6 +748,78 @@ impl ShapeApp {
             self.files.dirty = true;
         }
         self.files.opts = st.save.clone();
+        crate::keys::set_overrides(&st.keys);
+    }
+
+    /// While a command waits for its new key: take the next key press.
+    fn record_key(ui: &mut Ui, lang: Lang, st: &mut Settings) {
+        let Some(id) = st.recording else { return };
+        let press = ui.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => Some((*key, *physical_key, *modifiers)),
+                _ => None,
+            })
+        });
+        let Some((key, physical, m)) = press else { return };
+        ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_))));
+        if key == egui::Key::Escape && !m.any() {
+            st.recording = None;
+            return;
+        }
+        let c = crate::keys::Combo::from_press(m, crate::keys::pressed_key(key, physical, m.shift));
+        if !c.usable() {
+            st.key_note = Some(tr(lang, "keys.unusable").replace("{}", &c.display(lang)));
+            return;
+        }
+        st.recording = None;
+        st.key_note = None;
+        match crate::keys::holder(&st.keys, c, id) {
+            Some(other) => st.conflict = Some((id, c, other)),
+            None => crate::keys::assign(&mut st.keys, id, Some(c)),
+        }
+    }
+
+    /// The list of commands of one group with their keys.
+    fn keys_group_ui(ui: &mut Ui, lang: Lang, st: &mut Settings, group: &str) {
+        let filter = st.key_filter.trim().to_lowercase();
+        let mut rows: Vec<&'static str> = crate::commands::COMMANDS.iter().map(|c| c.id).filter(|id| crate::keys::group(id) == group).collect();
+        rows.retain(|id| {
+            let k = crate::keys::key_in(&st.keys, id);
+            let name = tr(lang, id).to_lowercase();
+            (!st.only_bound || k.is_some()) && (filter.is_empty() || name.contains(&filter) || k.is_some_and(|k| k.display(lang).to_lowercase().contains(&filter)))
+        });
+        if rows.is_empty() {
+            ui.label(RichText::new(tr(lang, "keys.none_here")).weak().small());
+            return;
+        }
+        egui::Grid::new(("sp_keys", group)).num_columns(4).striped(true).spacing([10.0, 4.0]).show(ui, |ui| {
+            for id in rows {
+                let can = crate::keys::assignable(id);
+                let k = crate::keys::key_in(&st.keys, id);
+                let name = tr(lang, id).trim_end_matches('…').to_string();
+                ui.add_enabled(can, egui::Label::new(name)).on_disabled_hover_text(tr(lang, if crate::keys::FIXED.contains(&id) { "keys.fixed" } else { "keys.later" }));
+                let text = if st.recording == Some(id) { tr(lang, "keys.press").to_string() } else { k.map_or_else(|| "—".to_string(), |k| k.display(lang)) };
+                let b = ui.add_enabled(can, egui::Button::new(text).min_size(egui::vec2(150.0, 0.0)).selected(st.recording == Some(id)));
+                if b.on_hover_text(tr(lang, "keys.click")).clicked() {
+                    st.recording = Some(id);
+                    st.conflict = None;
+                    st.key_note = None;
+                }
+                let default = crate::keys::default_key(id).and_then(crate::keys::Combo::parse);
+                if ui.add_enabled(can && k != default, egui::Button::new(tr(lang, "keys.default")).small()).clicked() {
+                    st.keys.remove(id);
+                    if let Some(d) = default
+                        && let Some(other) = crate::keys::holder(&st.keys, d, id)
+                    {
+                        st.keys.insert(other.to_string(), String::new());
+                    }
+                }
+                if ui.add_enabled(can && k.is_some(), egui::Button::new("×").small()).on_hover_text(tr(lang, "keys.clear")).clicked() {
+                    crate::keys::assign(&mut st.keys, id, None);
+                }
+                ui.end_row();
+            }
+        });
     }
 
     /// Open the properties of construction line `i`.

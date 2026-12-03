@@ -234,3 +234,65 @@ fn settings_window_shows_every_tab() {
     h.app.open_setup(true);
     assert!(matches!(&h.app.dialog, Some(crate::dialogs::Dialog::Settings(s)) if s.tab == crate::dialogs::Tab::Drawing));
 }
+
+fn key(h: &mut H, key: egui::Key, physical: egui::Key, m: Modifiers) {
+    h.frame(vec![Event::ModifiersChanged(m), Event::Key { key, physical_key: Some(physical), pressed: true, repeat: false, modifiers: m }]);
+    h.frame(vec![Event::Key { key, physical_key: Some(physical), pressed: false, repeat: false, modifiers: m }, Event::ModifiersChanged(Modifiers::NONE)]);
+}
+
+#[test]
+fn shortcuts_run_their_commands() {
+    let mut h = H::new();
+    crate::keys::set_overrides(&std::collections::BTreeMap::new());
+    let a = h.add(Shape::from_drag(0, Kind::Rect, (20.0, 20.0), (40.0, 40.0)));
+    let b = h.add(Shape::from_drag(0, Kind::Rect, (50.0, 20.0), (70.0, 40.0)));
+    let cs = Modifiers::COMMAND | Modifiers::SHIFT;
+    h.app.sel = vec![a];
+    key(&mut h, egui::Key::B, egui::Key::B, cs);
+    assert!(h.app.shapes.iter().find(|s| s.id == a).is_some_and(|s| s.style.text.bold), "Ctrl+Shift+B: bold");
+    key(&mut h, egui::Key::Period, egui::Key::Period, cs);
+    assert!(h.app.shapes.iter().find(|s| s.id == a).is_some_and(|s| s.style.text.size_pt > 12.0), "Ctrl+Shift+.: bigger");
+    h.app.sel = vec![a, b];
+    key(&mut h, egui::Key::G, egui::Key::G, Modifiers::COMMAND);
+    assert!(h.app.shapes.iter().any(|s| s.kind == Kind::Group), "Ctrl+G groups");
+    key(&mut h, egui::Key::U, egui::Key::U, Modifiers::COMMAND);
+    assert!(!h.app.shapes.iter().any(|s| s.kind == Kind::Group), "Ctrl+U ungroups (old Visio)");
+    // Ctrl+Shift+1 arrives as "!" on the key; it means 1.
+    key(&mut h, egui::Key::Exclamationmark, egui::Key::Num1, cs);
+    assert!(h.app.conn_tool, "Ctrl+Shift+1: connection point tool");
+    key(&mut h, egui::Key::Num1, egui::Key::Num1, Modifiers::COMMAND);
+    assert!(!h.app.conn_tool, "Ctrl+1: pointer");
+}
+
+#[test]
+fn a_new_key_is_recorded_and_conflicts_are_asked() {
+    let mut h = H::new();
+    h.app.open_settings(crate::dialogs::Tab::Keys, None);
+    for _ in 0..3 {
+        h.frame(vec![]);
+    }
+    let set = |h: &mut H, id: &'static str| {
+        if let Some(crate::dialogs::Dialog::Settings(s)) = &mut h.app.dialog {
+            s.recording = Some(id);
+        }
+    };
+    set(&mut h, "shape.group");
+    key(&mut h, egui::Key::K, egui::Key::K, Modifiers::COMMAND);
+    let st = |h: &H| match &h.app.dialog {
+        Some(crate::dialogs::Dialog::Settings(s)) => Some((**s).clone()),
+        _ => None,
+    };
+    let s = st(&h);
+    assert_eq!(s.as_ref().and_then(|s| s.keys.get("shape.group").cloned()), Some("Ctrl+K".into()));
+    assert!(s.as_ref().is_some_and(|s| s.recording.is_none()));
+    // A key that is taken asks first.
+    set(&mut h, "shape.group");
+    key(&mut h, egui::Key::U, egui::Key::U, Modifiers::COMMAND);
+    let s = st(&h);
+    assert!(s.as_ref().is_some_and(|s| s.conflict.is_some_and(|c| c.2 == "shape.ungroup")), "{:?}", s.map(|s| s.conflict));
+    // A letter alone is refused, the tool keeps waiting.
+    set(&mut h, "shape.group");
+    key(&mut h, egui::Key::Q, egui::Key::Q, Modifiers::NONE);
+    let s = st(&h);
+    assert!(s.as_ref().is_some_and(|s| s.recording == Some("shape.group") && s.key_note.is_some()));
+}
