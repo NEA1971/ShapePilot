@@ -104,6 +104,8 @@ fn text_block_tool_selects_then_edits_and_moves() {
     h.frame(vec![Event::Text("Hi".into())]);
     h.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
     h.frame(vec![]);
+    assert_eq!(h.app.shapes.iter().find(|s| s.id == id).map(|s| s.text.clone()), Some("Hi".into()));
+    assert!(h.app.text_edit.is_none());
     assert!(h.app.tb_tool, "Esc in the text keeps the tool");
     // Drag the block from its middle 10 mm to the right.
     let to = h.at((70.0, 60.0));

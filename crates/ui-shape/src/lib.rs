@@ -494,7 +494,8 @@ impl ShapeApp {
                 self.click_pts.pop();
             }
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        // Esc while a text is being typed only ends the text (the editor takes it).
+        if self.text_edit.is_none() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             if self.fmt.pipette.is_some() || self.fmt.painter.is_some() {
                 self.fmt.pipette = None;
                 self.fmt.painter = None;
