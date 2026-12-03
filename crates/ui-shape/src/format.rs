@@ -1404,6 +1404,16 @@ mod tests {
     }
 
     #[test]
+    fn group_frame_takes_connection_points() {
+        use crate::objects::in_frame;
+        let a = Shape::from_drag(1, Kind::Rect, (0.0, 0.0), (10.0, 10.0));
+        let b = Shape::from_drag(2, Kind::Rect, (30.0, 30.0), (40.0, 40.0));
+        let g = Shape::group(3, vec![a, b]);
+        assert!(in_frame(&g, (20.0, 20.0)), "between the members");
+        assert!(!in_frame(&g, (50.0, 20.0)));
+    }
+
+    #[test]
     fn stacked_shapes_are_all_found() {
         let mut a = app();
         let mut twin = a.shapes[0].clone();

@@ -60,6 +60,14 @@ pub fn kind_text(k: PointKind) -> &'static str {
     }
 }
 
+/// Whether page point `p` lies inside the frame of `s` (its box, turned with it; a line's ends
+/// count with a little room).
+pub(crate) fn in_frame(s: &Shape, p: shapes::P) -> bool {
+    let l = s.to_local(p);
+    let room = 1.0;
+    l.0.abs() <= s.w / 2.0 + room && l.1.abs() <= s.h / 2.0 + room
+}
+
 /// The text block after a drag from `grab` to `at`: moved, sized from the opposite side, or turned
 /// (Shift: in steps of 15°).
 pub(crate) fn tb_dragged(start: &shapes::TextFrame, mode: TbMode, grab: shapes::P, at: shapes::P, shift: bool) -> shapes::TextFrame {
@@ -586,7 +594,8 @@ impl ShapeApp {
                             self.sel = vec![id];
                             self.conn_sel = None;
                         }
-                        None => match self.selected_shape().filter(|s| s.hit(r, 2.0)).map(|s| s.id) {
+                        // Anywhere inside the selected shape's frame (also between a group's members).
+                        None => match self.selected_shape().filter(|s| in_frame(s, r)).map(|s| s.id) {
                             Some(id) => self.add_conn_point(id, c),
                             None => {
                                 self.conn_sel = None;
