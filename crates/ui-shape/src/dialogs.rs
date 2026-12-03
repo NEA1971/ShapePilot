@@ -547,6 +547,8 @@ impl ShapeApp {
             });
             ui.separator();
             egui::ScrollArea::vertical().id_salt(("sp_settings", tab as u8)).auto_shrink([false, false]).max_height(body_h).max_width(right_w).show(ui, |ui| {
+                // The scroll area takes over the row layout around it: lay the sections out top-down.
+                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                 ui.set_max_width(right_w - 16.0);
                 let top = ui.clip_rect().top();
                 let mut first = true;
@@ -656,6 +658,7 @@ impl ShapeApp {
                 // Room below the last section, so it can be scrolled up to the top as well.
                 ui.add_space((body_h - 120.0).max(0.0));
                 inner_w = ui.min_rect().width();
+                });
             });
         });
         st.measured.push(("body", body_r.response.rect.width()));
