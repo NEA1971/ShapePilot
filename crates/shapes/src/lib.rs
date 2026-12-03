@@ -8,3 +8,4 @@ pub mod page;
 pub mod shapes;
 pub mod stencil;
 pub mod style;
+pub mod visio;

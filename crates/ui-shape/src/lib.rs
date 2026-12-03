@@ -30,6 +30,7 @@ pub use cadcraft_shapes::page;
 pub use cadcraft_shapes::shapes;
 pub use cadcraft_shapes::stencil;
 pub use cadcraft_shapes::style;
+pub use cadcraft_shapes::visio;
 mod pages;
 mod sidebar;
 mod widgets;

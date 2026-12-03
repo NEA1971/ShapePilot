@@ -133,6 +133,7 @@ enum Act {
     Open(Source),
     Browse,
     NewStencil,
+    ImportVisio,
     Save(usize),
     Rename(usize),
     /// Put a dragged master into stencil `to` before index `at` (at the end if `None`).
@@ -240,6 +241,24 @@ impl ShapeApp {
         self.stencils.next_new += 1;
         let name = format!("{} {n}", self.t("st.new_name"));
         self.stencils.open.push(Open { source: Source::New(n), stencil: Stencil { name, masters: Vec::new() }, dirty: false });
+    }
+
+    /// Import a Visio stencil: it opens as a new stencil named like the file and is saved in the
+    /// stencil folder; when that name is taken, the name is asked for.
+    pub(crate) fn import_visio(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let name = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Visio".into());
+        let (st, rep) = crate::visio::import_vssx(&bytes, &name, &self.t("st.picture"))?;
+        let n = self.stencils.next_new;
+        self.stencils.next_new += 1;
+        self.stencils.open.push(Open { source: Source::New(n), stencil: st, dirty: true });
+        let i = self.stencils.open.len() - 1;
+        if self.save_stencil(i, Some(&name)).is_err() {
+            self.stencils.ask = Some(Ask { items: vec![(i, format!("{name} (Visio)"))], then: Then::Save });
+        }
+        let msg = self.t("st.imported").replace("{n}", &rep.masters.to_string()).replace("{p}", &rep.pictures.to_string());
+        self.set_status(msg);
+        Ok(())
     }
 
     /// Whether any own stencil has unsaved changes.
@@ -477,6 +496,10 @@ impl ShapeApp {
                     act = Some(Act::NewStencil);
                     ui.close();
                 }
+                if ui.button(tr(lang, "st.import_visio")).on_hover_text(tr(lang, "st.import_visio_tip")).clicked() {
+                    act = Some(Act::ImportVisio);
+                    ui.close();
+                }
                 ui.separator();
                 ui.radio_value(view, View::IconsNames, tr(lang, "st.view_both"));
                 ui.radio_value(view, View::Icons, tr(lang, "st.view_icons"));
@@ -633,6 +656,20 @@ impl ShapeApp {
                 }
             }
             Some(Act::NewStencil) => self.new_stencil(),
+            Some(Act::ImportVisio) => {
+                let ask = crate::docfile::FileAsk {
+                    save: false,
+                    title: tr(lang, "st.import_visio").to_string(),
+                    dir: None,
+                    name: String::new(),
+                    filters: vec![(tr(lang, "st.visio_filter").to_string(), vec!["vssx".into()])],
+                };
+                if let Some(p) = self.file_dialog.as_ref().and_then(|f| f(&ask))
+                    && let Err(e) = self.import_visio(&p)
+                {
+                    self.files.error = Some(format!("{}\n{e}", tr(lang, "st.import_failed")));
+                }
+            }
             Some(Act::Save(i)) => {
                 if matches!(self.stencils.open.get(i).map(|o| &o.source), Some(Source::New(_))) {
                     let name = self.stencils.open[i].stencil.name.clone();

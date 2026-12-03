@@ -1,0 +1,1089 @@
+//! Import of Visio stencils (.vssx): the masters become ShapePilot masters with their geometry,
+//! format, text, text block and connection points. Formulas are taken as their current values;
+//! pictures become placeholders, gradients their first colour, holes in areas are not kept.
+
+use std::collections::HashMap;
+use std::io::{Cursor, Read};
+
+use crate::shapes::{Kind, P, Shape, TextFrame};
+use crate::stencil::{Master, Stencil};
+use crate::style::{Dash, EndKind, HAlign, Rgb, Style, VAlign};
+
+/// mm per inch (Visio keeps lengths in inches).
+const IN: f64 = 25.4;
+/// Largest part of the file read.
+const MAX_PART: u64 = 64 << 20;
+/// Most XML elements in one part.
+const MAX_NODES: usize = 4_000_000;
+/// Deepest nesting of XML elements and of groups.
+const MAX_DEPTH: usize = 200;
+/// Most points of one outline.
+const MAX_PTS: usize = 50_000;
+
+// ---------------------------------------------------------------------------------------------
+// A small XML reader: elements, attributes, text; enough for the parts of a Visio file.
+
+/// An XML element: name without prefix, attributes, and its content in order.
+#[derive(Clone, Debug, Default)]
+pub struct Node {
+    pub name: String,
+    pub attrs: Vec<(String, String)>,
+    pub items: Vec<Item>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Item {
+    Elem(Node),
+    Text(String),
+}
+
+impl Node {
+    /// An attribute by name (a prefixed one also by its name without prefix).
+    pub fn attr(&self, name: &str) -> Option<&str> {
+        self.attrs.iter().find(|(k, _)| k == name || k.rsplit(':').next() == Some(name)).map(|(_, v)| v.as_str())
+    }
+
+    /// The child elements.
+    pub fn kids(&self) -> impl Iterator<Item = &Node> {
+        self.items.iter().filter_map(|i| if let Item::Elem(n) = i { Some(n) } else { None })
+    }
+
+    /// The child elements called `name`.
+    pub fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Node> {
+        self.kids().filter(move |n| n.name == name)
+    }
+
+    /// The first child element called `name`.
+    pub fn first(&self, name: &str) -> Option<&Node> {
+        self.kids().find(|n| n.name == name)
+    }
+
+    /// Every element called `name` in the tree, in order.
+    pub fn find_all<'a>(&'a self, name: &str, out: &mut Vec<&'a Node>) {
+        let mut stack = vec![self];
+        while let Some(n) = stack.pop() {
+            if n.name == name {
+                out.push(n);
+            }
+            for k in n.kids().collect::<Vec<_>>().into_iter().rev() {
+                stack.push(k);
+            }
+        }
+    }
+
+    /// All text inside, in order.
+    pub fn text(&self) -> String {
+        let mut s = String::new();
+        let mut stack: Vec<&Item> = self.items.iter().rev().collect();
+        while let Some(i) = stack.pop() {
+            match i {
+                Item::Text(t) => s.push_str(t),
+                Item::Elem(n) => stack.extend(n.items.iter().rev()),
+            }
+        }
+        s
+    }
+}
+
+/// Replace the XML entities in `s`.
+fn unescape(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let Some(end) = rest.find(';').filter(|e| *e <= 12) else {
+            out.push('&');
+            rest = &rest[1..];
+            continue;
+        };
+        let ent = &rest[1..end];
+        let ch = match ent {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            _ => {
+                let code = if let Some(h) = ent.strip_prefix("#x").or_else(|| ent.strip_prefix("#X")) {
+                    u32::from_str_radix(h, 16).ok()
+                } else if let Some(d) = ent.strip_prefix('#') {
+                    d.parse::<u32>().ok()
+                } else {
+                    None
+                };
+                code.and_then(char::from_u32)
+            }
+        };
+        match ch {
+            Some(c) => {
+                out.push(c);
+                rest = &rest[end + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Read an XML document into its root element.
+pub fn parse_xml(text: &str) -> Result<Node, String> {
+    let mut stack: Vec<Node> = vec![Node { name: String::new(), ..Default::default() }];
+    let mut rest = text;
+    let mut count = 0usize;
+    while !rest.is_empty() {
+        let Some(lt) = rest.find('<') else {
+            push_text(&mut stack, rest);
+            break;
+        };
+        if lt > 0 {
+            push_text(&mut stack, &rest[..lt]);
+        }
+        rest = &rest[lt..];
+        if let Some(r) = rest.strip_prefix("<!--") {
+            rest = r.find("-->").map_or("", |e| &r[e + 3..]);
+            continue;
+        }
+        if let Some(r) = rest.strip_prefix("<![CDATA[") {
+            let end = r.find("]]>").unwrap_or(r.len());
+            if let Some(top) = stack.last_mut() {
+                top.items.push(Item::Text(r[..end].to_string()));
+            }
+            rest = r.get(end + 3..).unwrap_or("");
+            continue;
+        }
+        if rest.starts_with("<?") || rest.starts_with("<!") {
+            rest = rest.find('>').map_or("", |e| &rest[e + 1..]);
+            continue;
+        }
+        if let Some(r) = rest.strip_prefix("</") {
+            let end = r.find('>').ok_or("XML: unvollständiges Ende-Tag")?;
+            rest = &r[end + 1..];
+            if stack.len() > 1 {
+                let done = stack.pop().unwrap_or_default();
+                if let Some(top) = stack.last_mut() {
+                    top.items.push(Item::Elem(done));
+                }
+            }
+            continue;
+        }
+        // A start tag: find its end outside quotes.
+        let body = &rest[1..];
+        let mut quote: Option<char> = None;
+        let mut end = None;
+        for (i, c) in body.char_indices() {
+            match (quote, c) {
+                (Some(q), c) if c == q => quote = None,
+                (Some(_), _) => {}
+                (None, '"' | '\'') => quote = Some(c),
+                (None, '>') => {
+                    end = Some(i);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let end = end.ok_or("XML: unvollständiges Tag")?;
+        let mut tag = &body[..end];
+        rest = &body[end + 1..];
+        let closed = tag.ends_with('/');
+        if closed {
+            tag = &tag[..tag.len() - 1];
+        }
+        count += 1;
+        if count > MAX_NODES {
+            return Err("XML: zu viele Elemente".into());
+        }
+        let node = start_tag(tag);
+        if closed {
+            if let Some(top) = stack.last_mut() {
+                top.items.push(Item::Elem(node));
+            }
+        } else {
+            if stack.len() > MAX_DEPTH {
+                return Err("XML: zu tief verschachtelt".into());
+            }
+            stack.push(node);
+        }
+    }
+    while stack.len() > 1 {
+        let done = stack.pop().unwrap_or_default();
+        if let Some(top) = stack.last_mut() {
+            top.items.push(Item::Elem(done));
+        }
+    }
+    let root = stack.pop().unwrap_or_default();
+    root.kids().next().cloned().ok_or_else(|| "XML: kein Inhalt".to_string())
+}
+
+fn push_text(stack: &mut [Node], t: &str) {
+    if let Some(top) = stack.last_mut()
+        && !t.is_empty()
+    {
+        top.items.push(Item::Text(unescape(t)));
+    }
+}
+
+/// Name and attributes of a start tag (without `<` and `>`).
+fn start_tag(tag: &str) -> Node {
+    let tag = tag.trim();
+    let name_end = tag.find(|c: char| c.is_whitespace()).unwrap_or(tag.len());
+    let full = &tag[..name_end];
+    let name = full.rsplit(':').next().unwrap_or(full).to_string();
+    let mut attrs = Vec::new();
+    let mut rest = tag[name_end..].trim_start();
+    while !rest.is_empty() {
+        let Some(eq) = rest.find('=') else { break };
+        let key = rest[..eq].trim().to_string();
+        let after = rest[eq + 1..].trim_start();
+        let Some(q) = after.chars().next().filter(|c| *c == '"' || *c == '\'') else { break };
+        let val_start = &after[1..];
+        let Some(close) = val_start.find(q) else { break };
+        attrs.push((key, unescape(&val_start[..close])));
+        rest = val_start[close + 1..].trim_start();
+    }
+    Node { name, attrs, items: Vec::new() }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Visio document: style sheets, colours, fonts.
+
+struct Doc {
+    sheets: HashMap<String, Node>,
+    colors: HashMap<String, String>,
+    faces: HashMap<String, String>,
+}
+
+impl Doc {
+    fn new(doc: Option<&Node>) -> Doc {
+        let mut d = Doc { sheets: HashMap::new(), colors: HashMap::new(), faces: HashMap::new() };
+        let Some(doc) = doc else { return d };
+        let mut v = Vec::new();
+        doc.find_all("StyleSheet", &mut v);
+        for s in v {
+            if let Some(id) = s.attr("ID") {
+                d.sheets.insert(id.to_string(), s.clone());
+            }
+        }
+        let mut v = Vec::new();
+        doc.find_all("ColorEntry", &mut v);
+        for c in v {
+            if let (Some(ix), Some(rgb)) = (c.attr("IX"), c.attr("RGB")) {
+                d.colors.insert(ix.to_string(), rgb.to_string());
+            }
+        }
+        let mut v = Vec::new();
+        doc.find_all("FaceName", &mut v);
+        for f in v {
+            if let (Some(id), Some(n)) = (f.attr("ID"), f.attr("NameU").or_else(|| f.attr("Name"))) {
+                d.faces.insert(id.to_string(), n.to_string());
+            }
+        }
+        d
+    }
+
+    /// A cell of `el`, else of its style sheet `kind` (LineStyle, FillStyle, TextStyle) and theirs.
+    fn cell<'a>(&'a self, el: &'a Node, name: &str, kind: &str) -> Option<&'a str> {
+        let mut at = el;
+        for _ in 0..20 {
+            if let Some(v) = own_cell(at, name) {
+                return Some(v);
+            }
+            at = self.sheets.get(at.attr(kind)?)?;
+        }
+        None
+    }
+
+    /// The first row of section `sec` of `el`, else of its style sheets.
+    fn row0<'a>(&'a self, el: &'a Node, sec: &str, kind: &str) -> Option<&'a Node> {
+        let mut at = el;
+        for _ in 0..20 {
+            if let Some(r) = section(at, sec).and_then(|s| s.first("Row")) {
+                return Some(r);
+            }
+            at = self.sheets.get(at.attr(kind)?)?;
+        }
+        None
+    }
+
+    fn color(&self, v: Option<&str>) -> Option<Rgb> {
+        let v = v?.trim();
+        if let Some(h) = v.strip_prefix('#') {
+            if h.len() != 6 {
+                return None;
+            }
+            let b = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok();
+            return Some([b(0)?, b(2)?, b(4)?]);
+        }
+        let i = v.parse::<f64>().ok().filter(|x| x.is_finite() && *x >= 0.0)? as usize;
+        if let Some(c) = self.colors.get(&i.to_string()) {
+            return self.color(Some(c));
+        }
+        PALETTE.get(i).and_then(|c| self.color(Some(c)))
+    }
+}
+
+/// Visio's standard colour indexes.
+const PALETTE: [&str; 24] = [
+    "#000000", "#FFFFFF", "#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF", "#00FFFF", "#800000", "#008000", "#000080", "#808000", "#800080",
+    "#008080", "#C0C0C0", "#E6E6E6", "#CDCDCD", "#B3B3B3", "#9A9A9A", "#808080", "#666666", "#4D4D4D", "#333333", "#1A1A1A",
+];
+
+fn own_cell<'a>(el: &'a Node, name: &str) -> Option<&'a str> {
+    el.all("Cell").find(|c| c.attr("N") == Some(name)).and_then(|c| c.attr("V"))
+}
+
+fn section<'a>(el: &'a Node, name: &str) -> Option<&'a Node> {
+    el.all("Section").find(|s| s.attr("N") == Some(name) && s.attr("Del") != Some("1"))
+}
+
+fn num(v: Option<&str>, d: f64) -> f64 {
+    v.and_then(|s| s.trim().parse::<f64>().ok()).filter(|x| x.is_finite()).unwrap_or(d)
+}
+
+fn cell_num(el: &Node, name: &str, d: f64) -> f64 {
+    num(own_cell(el, name), d)
+}
+
+fn ix(n: &Node) -> i64 {
+    n.attr("IX").and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Geometry.
+
+/// An affine transform: page = (a c e / b d f) · local.
+#[derive(Clone, Copy, Debug)]
+struct Xf([f64; 6]);
+
+impl Xf {
+    const ID: Xf = Xf([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+
+    fn ap(&self, p: P) -> P {
+        let [a, b, c, d, e, f] = self.0;
+        (a * p.0 + c * p.1 + e, b * p.0 + d * p.1 + f)
+    }
+
+    /// `self` after `o`.
+    fn then(&self, o: &Xf) -> Xf {
+        let [a, b, c, d, e, f] = self.0;
+        let [aa, bb, cc, dd, ee, ff] = o.0;
+        Xf([a * aa + c * bb, b * aa + d * bb, a * cc + c * dd, b * cc + d * dd, a * ee + c * ff + e, b * ee + d * ff + f])
+    }
+
+    fn angle(&self) -> f64 {
+        self.0[1].atan2(self.0[0]).to_degrees()
+    }
+}
+
+/// From the shape's own coordinates to its parent's.
+fn shape_xf(el: &Node) -> Xf {
+    let (px, py) = (cell_num(el, "PinX", 0.0), cell_num(el, "PinY", 0.0));
+    let (lx, ly) = (cell_num(el, "LocPinX", 0.0), cell_num(el, "LocPinY", 0.0));
+    let an = cell_num(el, "Angle", 0.0);
+    let sx = if cell_num(el, "FlipX", 0.0) > 0.5 { -1.0 } else { 1.0 };
+    let sy = if cell_num(el, "FlipY", 0.0) > 0.5 { -1.0 } else { 1.0 };
+    let (si, co) = an.sin_cos();
+    let t1 = Xf([1.0, 0.0, 0.0, 1.0, -lx, -ly]);
+    let f = Xf([sx, 0.0, 0.0, sy, 0.0, 0.0]);
+    let r = Xf([co, si, -si, co, 0.0, 0.0]);
+    let t2 = Xf([1.0, 0.0, 0.0, 1.0, px, py]);
+    t2.then(&r.then(&f.then(&t1)))
+}
+
+fn circle3(a: P, b: P, c: P) -> Option<P> {
+    let d = 2.0 * (a.0 * (b.1 - c.1) + b.0 * (c.1 - a.1) + c.0 * (a.1 - b.1));
+    if d.abs() < 1e-12 {
+        return None;
+    }
+    let (a2, b2, c2) = (a.0 * a.0 + a.1 * a.1, b.0 * b.0 + b.1 * b.1, c.0 * c.0 + c.1 * c.1);
+    Some(((a2 * (b.1 - c.1) + b2 * (c.1 - a.1) + c2 * (a.1 - b.1)) / d, (a2 * (c.0 - b.0) + b2 * (a.0 - c.0) + c2 * (b.0 - a.0)) / d))
+}
+
+/// Points of the arc from `p0` through `pm` to `p1` (without `p0`).
+fn arc3(p0: P, pm: P, p1: P, n: usize) -> Vec<P> {
+    let Some(c) = circle3(p0, pm, p1) else { return vec![p1] };
+    let r = (p0.0 - c.0).hypot(p0.1 - c.1);
+    let ang = |p: P| (p.1 - c.1).atan2(p.0 - c.0);
+    let tau = std::f64::consts::TAU;
+    let norm = |x: f64| x.rem_euclid(tau);
+    let a0 = ang(p0);
+    let d1 = norm(ang(p1) - a0);
+    let dm = norm(ang(pm) - a0);
+    let sweep = if dm <= d1 { d1 } else { d1 - tau };
+    let mut v: Vec<P> = (1..=n).map(|i| {
+        let a = a0 + sweep * i as f64 / n as f64;
+        (c.0 + r * a.cos(), c.1 + r * a.sin())
+    }).collect();
+    if let Some(l) = v.last_mut() {
+        *l = p1;
+    }
+    v
+}
+
+/// An elliptical arc from `p0` through `pc` to `p1`; the major axis at `ang` (radians) and
+/// `ratio` = major / minor.
+fn ell_arc(p0: P, p1: P, pc: P, ang: f64, ratio: f64) -> Vec<P> {
+    if ratio.abs() < 1e-12 {
+        return vec![p1];
+    }
+    let (si, co) = (-ang).sin_cos();
+    let f = |p: P| ((p.0 * co - p.1 * si) / ratio, p.0 * si + p.1 * co);
+    let (si2, co2) = ang.sin_cos();
+    let g = |p: P| (p.0 * ratio * co2 - p.1 * si2, p.0 * ratio * si2 + p.1 * co2);
+    let mut v: Vec<P> = arc3(f(p0), f(pc), f(p1), 24).into_iter().map(g).collect();
+    if let Some(l) = v.last_mut() {
+        *l = p1;
+    }
+    v
+}
+
+/// The numbers in `NAME(…)` of a formula.
+fn formula_args(f: Option<&str>, name: &str) -> Option<Vec<f64>> {
+    let f = f?;
+    let start = f.find(&format!("{name}("))? + name.len() + 1;
+    let end = f.rfind(')')?;
+    if end < start {
+        return None;
+    }
+    f[start..end].split(',').map(|x| x.trim().parse::<f64>().ok().filter(|v| v.is_finite())).collect()
+}
+
+fn bezier(p0: P, c1: P, c2: P, p1: P, n: usize) -> Vec<P> {
+    (1..=n)
+        .map(|i| {
+            let t = i as f64 / n as f64;
+            let u = 1.0 - t;
+            let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+            (a * p0.0 + b * c1.0 + c * c2.0 + d * p1.0, a * p0.1 + b * c1.1 + c * c2.1 + d * p1.1)
+        })
+        .collect()
+}
+
+/// A rational B-spline (Visio's NURBSTo) from `p0`.
+fn nurbs(p0: P, end: P, a: f64, b: f64, c: f64, d: f64, formula: Option<&str>, w: f64, h: f64) -> Vec<P> {
+    let Some(args) = formula_args(formula, "NURBS") else { return vec![end] };
+    if args.len() < 4 {
+        return vec![end];
+    }
+    let (last, deg, xt, yt) = (args[0], args[1] as usize, args[2], args[3]);
+    if !(1..=10).contains(&deg) {
+        return vec![end];
+    }
+    let mut cps = vec![p0];
+    let mut knots = vec![c];
+    let mut weights = vec![d];
+    for q in args[4..].chunks_exact(4) {
+        let x = if xt == 0.0 { q[0] * w } else { q[0] };
+        let y = if yt == 0.0 { q[1] * h } else { q[1] };
+        cps.push((x, y));
+        knots.push(q[2]);
+        weights.push(q[3]);
+    }
+    cps.push(end);
+    knots.push(a);
+    weights.push(b);
+    knots.push(last);
+    let n = cps.len();
+    if n > MAX_PTS || n < deg + 1 {
+        return vec![end];
+    }
+    let mut kv: Vec<f64> = std::iter::repeat_n(knots[0], deg).chain(knots).collect();
+    kv.truncate(n + deg + 1);
+    while kv.len() < n + deg + 1 {
+        let l = kv.last().copied().unwrap_or(0.0);
+        kv.push(l);
+    }
+    let (t0, t1) = (kv[deg], kv[n]);
+    if t1 <= t0 {
+        return vec![end];
+    }
+    let steps = (n * 8).clamp(8, MAX_PTS);
+    let mut out: Vec<P> = (1..=steps).map(|i| de_boor(t0 + (t1 - t0) * i as f64 / steps as f64, deg, &cps, &weights, &kv)).collect();
+    if let Some(l) = out.last_mut() {
+        *l = end;
+    }
+    out
+}
+
+fn de_boor(t: f64, p: usize, cps: &[P], w: &[f64], kv: &[f64]) -> P {
+    let n = cps.len();
+    let mut k = n - 1;
+    for j in p..n {
+        if kv[j] <= t && t < kv[j + 1] {
+            k = j;
+            break;
+        }
+    }
+    let mut d: Vec<[f64; 3]> = (k - p..=k).map(|j| [cps[j].0 * w[j], cps[j].1 * w[j], w[j]]).collect();
+    for r in 1..=p {
+        for j in (r..=p).rev() {
+            let i = j + k - p;
+            let den = kv[i + p - r + 1] - kv[i];
+            let al = if den == 0.0 { 0.0 } else { (t - kv[i]) / den };
+            for m in 0..3 {
+                d[j][m] = (1.0 - al) * d[j - 1][m] + al * d[j][m];
+            }
+        }
+    }
+    let [x, y, ww] = d[p];
+    if ww.abs() > 1e-12 { (x / ww, y / ww) } else { (x, y) }
+}
+
+/// An outline of a geometry section, in the shape's own coordinates.
+struct Path {
+    pts: Vec<P>,
+    /// A whole ellipse: centre and the two axis ends.
+    ellipse: Option<(P, P, P)>,
+}
+
+/// A geometry section: its outlines and whether it is filled and stroked.
+struct Geo {
+    paths: Vec<Path>,
+    fill: bool,
+    line: bool,
+}
+
+fn geometry(el: &Node) -> Vec<Geo> {
+    let (w, h) = (cell_num(el, "Width", 0.0), cell_num(el, "Height", 0.0));
+    let mut secs: Vec<&Node> = el.all("Section").filter(|s| s.attr("N") == Some("Geometry") && s.attr("Del") != Some("1")).collect();
+    secs.sort_by_key(|s| ix(s));
+    let mut out = Vec::new();
+    for s in secs {
+        if cell_num(s, "NoShow", 0.0) > 0.5 {
+            continue;
+        }
+        let mut rows: Vec<&Node> = s.all("Row").filter(|r| r.attr("Del") != Some("1")).collect();
+        rows.sort_by_key(|r| ix(r));
+        let mut paths: Vec<Path> = Vec::new();
+        let mut open = false;
+        let mut pt: P = (0.0, 0.0);
+        for r in rows {
+            let t = r.attr("T").unwrap_or("");
+            let rel = t.starts_with("Rel");
+            let (sx, sy) = if rel { (w, h) } else { (1.0, 1.0) };
+            let g = |k: &str| cell_num(r, k, 0.0);
+            let at = |kx: &str, ky: &str| (g(kx) * sx, g(ky) * sy);
+            let formula = |k: &str| r.all("Cell").find(|c| c.attr("N") == Some(k)).and_then(|c| c.attr("F"));
+            match t {
+                "MoveTo" | "RelMoveTo" => {
+                    pt = at("X", "Y");
+                    paths.push(Path { pts: vec![pt], ellipse: None });
+                    open = true;
+                }
+                "Ellipse" => {
+                    let c = (g("X"), g("Y"));
+                    let a = (g("A"), g("B"));
+                    let b = (g("C"), g("D"));
+                    let (u, v) = ((a.0 - c.0, a.1 - c.1), (b.0 - c.0, b.1 - c.1));
+                    let pts = (0..64)
+                        .map(|i| {
+                            let t = std::f64::consts::TAU * i as f64 / 64.0;
+                            (c.0 + u.0 * t.cos() + v.0 * t.sin(), c.1 + u.1 * t.cos() + v.1 * t.sin())
+                        })
+                        .collect();
+                    paths.push(Path { pts, ellipse: Some((c, a, b)) });
+                    open = false;
+                }
+                "InfiniteLine" | "SplineStart" | "SplineKnot" => {}
+                _ => {
+                    if !open {
+                        paths.push(Path { pts: vec![pt], ellipse: None });
+                        open = true;
+                    }
+                    let Some(cur) = paths.last_mut() else { continue };
+                    let p1 = at("X", "Y");
+                    let more: Vec<P> = match t {
+                        "ArcTo" => {
+                            let a = g("A");
+                            let (dx, dy) = (p1.0 - pt.0, p1.1 - pt.1);
+                            let l = dx.hypot(dy);
+                            if l > 1e-12 && a.abs() > 1e-12 {
+                                let m = ((pt.0 + p1.0) / 2.0 + dy / l * a, (pt.1 + p1.1) / 2.0 - dx / l * a);
+                                arc3(pt, m, p1, 24)
+                            } else {
+                                vec![p1]
+                            }
+                        }
+                        "EllipticalArcTo" | "RelEllipticalArcTo" => ell_arc(pt, p1, at("A", "B"), g("C"), g("D")),
+                        "RelCubBezTo" => bezier(pt, at("A", "B"), at("C", "D"), p1, 16),
+                        "RelQuadBezTo" => {
+                            let c = at("A", "B");
+                            let c1 = (pt.0 + 2.0 / 3.0 * (c.0 - pt.0), pt.1 + 2.0 / 3.0 * (c.1 - pt.1));
+                            let c2 = (p1.0 + 2.0 / 3.0 * (c.0 - p1.0), p1.1 + 2.0 / 3.0 * (c.1 - p1.1));
+                            bezier(pt, c1, c2, p1, 16)
+                        }
+                        "NURBSTo" => nurbs(pt, p1, g("A"), g("B"), g("C"), g("D"), formula("E"), w, h),
+                        "PolylineTo" => {
+                            let mut v = Vec::new();
+                            if let Some(args) = formula_args(formula("A"), "POLYLINE")
+                                && args.len() >= 2
+                            {
+                                let (xt, yt) = (args[0], args[1]);
+                                for q in args[2..].chunks_exact(2) {
+                                    v.push((if xt == 0.0 { q[0] * w } else { q[0] }, if yt == 0.0 { q[1] * h } else { q[1] }));
+                                }
+                            }
+                            v.push(p1);
+                            v
+                        }
+                        _ => vec![p1],
+                    };
+                    if cur.pts.len() + more.len() <= MAX_PTS {
+                        cur.pts.extend(more);
+                    }
+                    pt = p1;
+                }
+            }
+        }
+        out.push(Geo { paths, fill: cell_num(s, "NoFill", 0.0) < 0.5, line: cell_num(s, "NoLine", 0.0) < 0.5 });
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+// Visio shapes to ShapePilot shapes.
+
+struct Ctx<'a> {
+    doc: &'a Doc,
+    next: u64,
+    picture: &'a str,
+}
+
+impl Ctx<'_> {
+    fn id(&mut self) -> u64 {
+        self.next += 1;
+        self.next
+    }
+}
+
+/// The format of a Visio shape.
+fn style_of(doc: &Doc, el: &Node) -> Style {
+    let mut s = Style::default();
+    let lp = num(doc.cell(el, "LinePattern", "LineStyle"), 1.0);
+    s.line = if lp > 0.0 { Some(doc.color(doc.cell(el, "LineColor", "LineStyle")).unwrap_or([0, 0, 0])) } else { None };
+    s.line_w = (num(doc.cell(el, "LineWeight", "LineStyle"), 0.01) * IN).clamp(0.0, 50.0);
+    s.dash = match lp as i64 {
+        2 | 6..=9 => Dash::Dashed,
+        3 | 10 => Dash::Dotted,
+        4 | 11 => Dash::DashDot,
+        5 => Dash::DashDotDot,
+        n if n > 11 => Dash::Dashed,
+        _ => Dash::Solid,
+    };
+    let fp = num(doc.cell(el, "FillPattern", "FillStyle"), 1.0);
+    let mut fill = doc.color(doc.cell(el, "FillForegnd", "FillStyle")).unwrap_or([255, 255, 255]);
+    if num(doc.cell(el, "FillGradientEnabled", "FillStyle"), 0.0) > 0.5
+        && let Some(c) = doc.row0(el, "FillGradient", "FillStyle").and_then(|r| doc.color(own_cell(r, "GradientStopColor")))
+    {
+        fill = c;
+    }
+    s.fill = (fp > 0.0).then_some(fill);
+    s.transparency = (num(doc.cell(el, "FillForegndTrans", "FillStyle"), 0.0).clamp(0.0, 1.0) * 100.0).round() as u8;
+    if num(doc.cell(el, "BeginArrow", "LineStyle"), 0.0) > 0.5 {
+        s.begin.kind = EndKind::Filled;
+    }
+    if num(doc.cell(el, "EndArrow", "LineStyle"), 0.0) > 0.5 {
+        s.end.kind = EndKind::Filled;
+    }
+    // Text: the first character and paragraph row.
+    if let Some(r) = doc.row0(el, "Character", "TextStyle") {
+        if let Some(c) = doc.color(own_cell(r, "Color")) {
+            s.text.color = c;
+        }
+        s.text.size_pt = (num(own_cell(r, "Size"), 12.0 / 72.0) * 72.0).clamp(1.0, 500.0);
+        let st = num(own_cell(r, "Style"), 0.0) as i64;
+        s.text.bold = st & 1 != 0;
+        s.text.italic = st & 2 != 0;
+        s.text.underline = st & 4 != 0;
+        s.text.strike = num(own_cell(r, "Strikethru"), 0.0) > 0.5;
+        if let Some(f) = own_cell(r, "Font") {
+            let name = if f.parse::<f64>().is_ok() { doc.faces.get(f.trim()).cloned().unwrap_or_default() } else { f.to_string() };
+            s.text.font = if name.eq_ignore_ascii_case("themed") { String::new() } else { name.chars().take(100).collect() };
+        }
+    }
+    if let Some(r) = doc.row0(el, "Paragraph", "TextStyle") {
+        s.text.halign = match num(own_cell(r, "HorzAlign"), 1.0) as i64 {
+            0 => HAlign::Left,
+            2 => HAlign::Right,
+            _ => HAlign::Center,
+        };
+    }
+    s.text.valign = match num(doc.cell(el, "VerticalAlign", "TextStyle"), 1.0) as i64 {
+        0 => VAlign::Top,
+        2 => VAlign::Bottom,
+        _ => VAlign::Middle,
+    };
+    s.text.margin = (num(doc.cell(el, "LeftMargin", "TextStyle"), 0.0556) * IN).clamp(0.0, 100.0);
+    s
+}
+
+/// The text of a shape, line breaks kept.
+fn text_of(el: &Node) -> String {
+    let t = el.first("Text").map(Node::text).unwrap_or_default();
+    let t = t.replace("\r\n", "\n").replace('\r', "\n").replace('\u{2028}', "\n");
+    t.trim_matches('\n').chars().take(10_000).collect()
+}
+
+/// A ShapePilot shape for one outline (page mm).
+fn piece(cx: &mut Ctx, pts: &[P], closed: bool, ellipse: Option<(P, P, P)>, style: &Style, fill: bool, line: bool) -> Option<Shape> {
+    let mut st = style.clone();
+    if !fill || !closed {
+        st.fill = None;
+    }
+    if !line {
+        st.line = None;
+    }
+    if st.fill.is_none() && st.line.is_none() {
+        return None;
+    }
+    if !closed {
+        st.begin = style.begin.clone();
+        st.end = style.end.clone();
+    } else {
+        st.begin = Default::default();
+        st.end = Default::default();
+    }
+    let id = cx.id();
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    let mut s = if let Some((c, a, b)) = ellipse {
+        let (u, v) = ((a.0 - c.0, a.1 - c.1), (b.0 - c.0, b.1 - c.1));
+        if (near(u.1, 0.0) && near(v.0, 0.0)) || (near(u.0, 0.0) && near(v.1, 0.0)) {
+            let (rx, ry) = (u.0.abs().max(v.0.abs()), u.1.abs().max(v.1.abs()));
+            Shape::from_drag(id, Kind::Ellipse, (c.0 - rx, c.1 - ry), (c.0 + rx, c.1 + ry))
+        } else {
+            Shape::poly(id, pts, true)
+        }
+    } else {
+        let mut p: Vec<P> = pts.to_vec();
+        if closed && p.len() > 1 && p.first().zip(p.last()).is_some_and(|(a, b)| near(a.0, b.0) && near(a.1, b.1)) {
+            p.pop();
+        }
+        p.dedup_by(|a, b| near(a.0, b.0) && near(a.1, b.1));
+        if p.len() < 2 {
+            return None;
+        }
+        let axis = |a: &P, b: &P| near(a.0, b.0) || near(a.1, b.1);
+        if !closed && p.len() == 2 {
+            Shape::line(id, p[0], p[1])
+        } else if closed && p.len() == 4 && (0..4).all(|i| axis(&p[i], &p[(i + 1) % 4])) {
+            let (x0, x1) = (p.iter().map(|q| q.0).fold(f64::INFINITY, f64::min), p.iter().map(|q| q.0).fold(f64::NEG_INFINITY, f64::max));
+            let (y0, y1) = (p.iter().map(|q| q.1).fold(f64::INFINITY, f64::min), p.iter().map(|q| q.1).fold(f64::NEG_INFINITY, f64::max));
+            Shape::from_drag(id, Kind::Rect, (x0, y0), (x1, y1))
+        } else {
+            Shape::poly(id, &p, closed && p.len() >= 3)
+        }
+    };
+    s.style = st;
+    s.conn = Some(Vec::new());
+    Some(s)
+}
+
+/// One Visio shape (with its members) as a ShapePilot shape, in page mm.
+fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> {
+    if depth > MAX_DEPTH {
+        return None;
+    }
+    let xf = parent.then(&shape_xf(el));
+    let page = |p: P| {
+        let q = xf.ap(p);
+        (q.0 * IN, q.1 * IN)
+    };
+    let (w, h) = (cell_num(el, "Width", 0.0), cell_num(el, "Height", 0.0));
+    let style = style_of(cx.doc, el);
+    let text = text_of(el);
+    let mut own: Vec<Shape> = Vec::new();
+    let mut text_only = false;
+    if el.attr("Type") == Some("Foreign") {
+        let fmt = foreign_format(el);
+        let corners: Vec<P> = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].into_iter().map(page).collect();
+        let ph = Style { fill: Some([230, 230, 230]), line: Some([128, 128, 128]), dash: Dash::Dashed, line_w: 0.25, ..Style::default() };
+        if let Some(mut s) = piece(cx, &[corners[0], corners[1], corners[2], corners[3], corners[0]], true, None, &ph, true, true) {
+            s.text = if fmt.is_empty() { cx.picture.to_string() } else { format!("{} ({fmt})", cx.picture) };
+            own.push(s);
+        }
+    }
+    for g in geometry(el) {
+        for p in g.paths {
+            let pts: Vec<P> = p.pts.iter().map(|q| page(*q)).collect();
+            let ell = p.ellipse.map(|(c, a, b)| (page(c), page(a), page(b)));
+            let closed = ell.is_some() || (pts.len() > 2 && pts.first().zip(pts.last()).is_some_and(|(a, b)| (a.0 - b.0).hypot(a.1 - b.1) < 1e-6));
+            if let Some(s) = piece(cx, &pts, closed, ell, &style, g.fill, g.line) {
+                own.push(s);
+            }
+        }
+    }
+    let mut kids: Vec<Shape> = Vec::new();
+    if let Some(list) = el.first("Shapes") {
+        for k in list.all("Shape") {
+            if let Some(s) = convert(cx, k, &xf, depth + 1) {
+                kids.push(s);
+            }
+        }
+    }
+    let behind = cell_num(el, "DisplayMode", 2.0) as i64 == 1;
+    let mut members: Vec<Shape> = if behind { own.into_iter().chain(kids).collect() } else { kids.into_iter().chain(own).collect() };
+    let mut s = match members.len() {
+        0 if !text.trim().is_empty() => {
+            text_only = true;
+            let c: Vec<P> = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].into_iter().map(page).collect();
+            let (x0, x1) = (c.iter().map(|q| q.0).fold(f64::INFINITY, f64::min), c.iter().map(|q| q.0).fold(f64::NEG_INFINITY, f64::max));
+            let (y0, y1) = (c.iter().map(|q| q.1).fold(f64::INFINITY, f64::min), c.iter().map(|q| q.1).fold(f64::NEG_INFINITY, f64::max));
+            let id = cx.id();
+            let mut t = Shape::from_drag(id, Kind::Text, (x0, y0), (x1.max(x0 + 0.1), y1.max(y0 + 0.1)));
+            t.style = Style { fill: None, line: None, ..style.clone() };
+            t
+        }
+        0 => return None,
+        1 if el.attr("Type") != Some("Group") => members.pop().unwrap_or_default(),
+        _ => {
+            let id = cx.id();
+            let mut g = Shape::group(id, members);
+            g.style.text = style.text.clone();
+            g
+        }
+    };
+    if !text.trim().is_empty() {
+        s.text = text;
+        let tw = cell_num(el, "TxtWidth", w);
+        let th = cell_num(el, "TxtHeight", h);
+        let (tpx, tpy) = (cell_num(el, "TxtPinX", w / 2.0), cell_num(el, "TxtPinY", h / 2.0));
+        let (tlx, tly) = (cell_num(el, "TxtLocPinX", tw / 2.0), cell_num(el, "TxtLocPinY", th / 2.0));
+        let ta = cell_num(el, "TxtAngle", 0.0);
+        let (si, co) = ta.sin_cos();
+        let (cx0, cy0) = (tw / 2.0 - tlx, th / 2.0 - tly);
+        let centre = page((tpx + cx0 * co - cy0 * si, tpy + cx0 * si + cy0 * co));
+        s.style.text = style.text.clone();
+        if !text_only || ta.abs() > 1e-9 || (xf.angle()).abs() > 1e-9 {
+            s.set_text_frame(&TextFrame { c: centre, w: tw.abs() * IN, h: th.abs() * IN, angle: crate::shapes::norm_angle(xf.angle() + ta.to_degrees()) });
+        }
+    }
+    // Connection points as in Visio (none when it has none).
+    let pts: Vec<P> = section(el, "Connection")
+        .map(|sec| {
+            let mut rows: Vec<&Node> = sec.all("Row").filter(|r| r.attr("Del") != Some("1")).collect();
+            rows.sort_by_key(|r| ix(r));
+            rows.into_iter().map(|r| page((cell_num(r, "X", 0.0), cell_num(r, "Y", 0.0)))).collect()
+        })
+        .unwrap_or_default();
+    s.set_conn_page(&pts);
+    s.sanitize();
+    Some(s)
+}
+
+/// The picture format of a foreign shape (PNG, JPEG, EMF …).
+fn foreign_format(el: &Node) -> String {
+    let Some(f) = el.first("ForeignData") else { return String::new() };
+    let c = f.attr("CompressionType").unwrap_or("");
+    let t = f.attr("ForeignType").unwrap_or("");
+    let v = if !c.is_empty() && !c.eq_ignore_ascii_case("none") {
+        c
+    } else {
+        match t {
+            "EnhMetaFile" => "EMF",
+            "MetaFile" => "WMF",
+            "Bitmap" => "BMP",
+            "Object" => "OLE",
+            other => other,
+        }
+    };
+    v.to_uppercase().chars().take(10).collect()
+}
+
+// ---------------------------------------------------------------------------------------------
+// The file.
+
+/// What an import found.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Report {
+    /// Masters taken over.
+    pub masters: usize,
+    /// Pictures that became placeholders.
+    pub pictures: usize,
+    /// Masters left out (empty or unreadable).
+    pub skipped: usize,
+}
+
+fn zip_part(z: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<String> {
+    let f = z.by_name(name).ok()?;
+    let mut s = String::new();
+    f.take(MAX_PART).read_to_string(&mut s).ok()?;
+    Some(s)
+}
+
+/// Read a Visio stencil (.vssx) named `name`; `picture` is the label of picture placeholders
+/// ("Bild"). Master ids are `vssx:<name>:<id>`.
+pub fn import_vssx(bytes: &[u8], name: &str, picture: &str) -> Result<(Stencil, Report), String> {
+    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("keine Visio-Schablone ({e})"))?;
+    let masters_xml = zip_part(&mut z, "visio/masters/masters.xml").ok_or("keine Visio-Schablone (visio/masters/masters.xml fehlt)")?;
+    let masters = parse_xml(&masters_xml)?;
+    let rels = zip_part(&mut z, "visio/masters/_rels/masters.xml.rels").map(|t| parse_xml(&t)).transpose()?.unwrap_or_default();
+    let targets: HashMap<String, String> = rels.all("Relationship").filter_map(|r| Some((r.attr("Id")?.to_string(), r.attr("Target")?.to_string()))).collect();
+    let doc_node = zip_part(&mut z, "visio/document.xml").map(|t| parse_xml(&t)).transpose().ok().flatten();
+    let doc = Doc::new(doc_node.as_ref());
+    let mut st = Stencil { name: name.to_string(), masters: Vec::new() };
+    let mut rep = Report::default();
+    for m in masters.all("Master") {
+        if m.attr("Hidden") == Some("1") {
+            continue;
+        }
+        let Some(target) = m.first("Rel").and_then(|r| r.attr("id")).and_then(|id| targets.get(id)) else {
+            rep.skipped += 1;
+            continue;
+        };
+        let path = format!("visio/masters/{}", target.trim_start_matches("./").trim_start_matches('/'));
+        let Some(x) = zip_part(&mut z, &path).and_then(|t| parse_xml(&t).ok()) else {
+            rep.skipped += 1;
+            continue;
+        };
+        let mut cx = Ctx { doc: &doc, next: 0, picture };
+        let mut found = Vec::new();
+        x.find_all("ForeignData", &mut found);
+        let pictures = found.len();
+        let mut shapes: Vec<Shape> = Vec::new();
+        if let Some(list) = x.first("Shapes") {
+            for s in list.all("Shape") {
+                if let Some(s) = convert(&mut cx, s, &Xf::ID, 0) {
+                    shapes.push(s);
+                }
+            }
+        }
+        let mut shape = match shapes.len() {
+            0 => {
+                rep.skipped += 1;
+                continue;
+            }
+            1 => shapes.pop().unwrap_or_default(),
+            _ => {
+                let id = cx.id();
+                let mut g = Shape::group(id, shapes);
+                g.conn = Some(Vec::new());
+                g
+            }
+        };
+        let pin = shape.pin;
+        shape.shift((-pin.0, -pin.1));
+        let label = m.attr("Name").or_else(|| m.attr("NameU")).unwrap_or("Master");
+        let id = m.attr("ID").unwrap_or("0");
+        st.masters.push(Master { id: format!("vssx:{name}:{id}"), name: label.chars().take(200).collect(), shape });
+        rep.masters += 1;
+        rep.pictures += pictures;
+        if st.masters.len() >= 5000 {
+            break;
+        }
+    }
+    if st.masters.is_empty() {
+        return Err("die Schablone enthält keine Master".into());
+    }
+    Ok((st, rep))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn near(a: P, b: P) -> bool {
+        (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6
+    }
+
+    #[test]
+    fn xml_reader() {
+        let x = parse_xml("<?xml version='1.0'?><!-- c --><a x='1' p:y=\"a&amp;b\"><b/>Hi &lt;3<c>x<![CDATA[<y>]]></c></a>").unwrap_or_default();
+        assert_eq!(x.name, "a");
+        assert_eq!(x.attr("x"), Some("1"));
+        assert_eq!(x.attr("y"), Some("a&b"));
+        assert_eq!(x.text(), "Hi <3x<y>");
+        assert_eq!(x.kids().count(), 2);
+        assert!(parse_xml("<a").is_err());
+        assert!(parse_xml("").is_err());
+        assert_eq!(unescape("&#x41;&#66;&bad;&"), "AB&bad;&");
+    }
+
+    #[test]
+    fn arcs_and_splines() {
+        let v = arc3((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), 8);
+        assert!(v.iter().all(|p| (p.0.hypot(p.1) - 1.0).abs() < 1e-9) && v.iter().all(|p| p.1 >= -1e-9), "{v:?}");
+        let v = arc3((1.0, 0.0), (0.0, -1.0), (-1.0, 0.0), 8);
+        assert!(v.iter().all(|p| p.1 <= 1e-9), "the other way round");
+        // A cubic B-spline through its end points.
+        let s = nurbs((0.0, 0.0), (3.0, 0.0), 1.0, 1.0, 0.0, 1.0, Some("NURBS(1, 3, 1, 1, 1, 1, 0, 1, 2, 1, 0, 1)"), 1.0, 1.0);
+        assert!(near(*s.last().unwrap_or(&(9.0, 9.0)), (3.0, 0.0)));
+        assert!(s.iter().all(|p| p.1 >= -1e-9 && p.1 <= 1.0 + 1e-9), "{s:?}");
+        assert_eq!(formula_args(Some("POLYLINE(0, 0, 0.5, 1, 1, 0)"), "POLYLINE"), Some(vec![0.0, 0.0, 0.5, 1.0, 1.0, 0.0]));
+        assert_eq!(formula_args(Some("NURBS(1, x)"), "NURBS"), None);
+    }
+
+    fn vssx(master: &str) -> Vec<u8> {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let opt = zip::write::SimpleFileOptions::default();
+        let mut put = |n: &str, t: &str| {
+            let _ = z.start_file(n, opt);
+            let _ = z.write_all(t.as_bytes());
+        };
+        put("visio/masters/masters.xml", "<Masters xmlns:r='rel'><Master ID='4' NameU='Box' Name='Kasten'><Rel r:id='rId1'/></Master><Master ID='5' Name='Hidden' Hidden='1'><Rel r:id='rId1'/></Master></Masters>");
+        put("visio/masters/_rels/masters.xml.rels", "<Relationships><Relationship Id='rId1' Target='master1.xml'/></Relationships>");
+        put("visio/document.xml", "<VisioDocument><StyleSheets><StyleSheet ID='3'><Cell N='LineWeight' V='0.02'/><Cell N='FillForegnd' V='#00ff00'/></StyleSheet></StyleSheets></VisioDocument>");
+        put("visio/masters/master1.xml", master);
+        z.finish().map(|c| c.into_inner()).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_master_with_box_text_points_and_picture() {
+        let m = "<MasterContents><Shapes>\
+            <Shape ID='1' Type='Group' LineStyle='3' FillStyle='3' TextStyle='3'>\
+              <Cell N='PinX' V='1'/><Cell N='PinY' V='0.5'/><Cell N='Width' V='2'/><Cell N='Height' V='1'/><Cell N='LocPinX' V='1'/><Cell N='LocPinY' V='0.5'/>\
+              <Section N='Connection'><Row T='Connection' IX='0'><Cell N='X' V='0'/><Cell N='Y' V='0.5'/></Row></Section>\
+              <Section N='Character'><Row IX='0'><Cell N='Size' V='0.125'/><Cell N='Style' V='1'/><Cell N='Color' V='2'/></Row></Section>\
+              <Text>Pumpe</Text>\
+              <Shapes>\
+                <Shape ID='2' Type='Shape' LineStyle='3' FillStyle='3'>\
+                  <Cell N='PinX' V='1'/><Cell N='PinY' V='0.5'/><Cell N='Width' V='2'/><Cell N='Height' V='1'/><Cell N='LocPinX' V='1'/><Cell N='LocPinY' V='0.5'/>\
+                  <Section N='Geometry' IX='0'><Row T='RelMoveTo' IX='1'><Cell N='X' V='0'/><Cell N='Y' V='0'/></Row>\
+                  <Row T='RelLineTo' IX='2'><Cell N='X' V='1'/><Cell N='Y' V='0'/></Row><Row T='RelLineTo' IX='3'><Cell N='X' V='1'/><Cell N='Y' V='1'/></Row>\
+                  <Row T='RelLineTo' IX='4'><Cell N='X' V='0'/><Cell N='Y' V='1'/></Row><Row T='RelLineTo' IX='5'><Cell N='X' V='0'/><Cell N='Y' V='0'/></Row></Section>\
+                </Shape>\
+                <Shape ID='3' Type='Foreign'><Cell N='PinX' V='1'/><Cell N='PinY' V='0.5'/><Cell N='Width' V='0.5'/><Cell N='Height' V='0.5'/><Cell N='LocPinX' V='0.25'/><Cell N='LocPinY' V='0.25'/>\
+                  <ForeignData ForeignType='Bitmap' CompressionType='PNG'/></Shape>\
+                <Shape ID='4' Type='Shape'><Cell N='PinX' V='1'/><Cell N='PinY' V='0.5'/><Cell N='Width' V='0.4'/><Cell N='Height' V='0.4'/><Cell N='LocPinX' V='0.2'/><Cell N='LocPinY' V='0.2'/>\
+                  <Section N='Geometry' IX='0'><Row T='Ellipse' IX='1'><Cell N='X' V='0.2'/><Cell N='Y' V='0.2'/><Cell N='A' V='0.4'/><Cell N='B' V='0.2'/><Cell N='C' V='0.2'/><Cell N='D' V='0.4'/></Row></Section></Shape>\
+              </Shapes></Shape></Shapes></MasterContents>";
+        let (st, rep) = import_vssx(&vssx(m), "Test", "Bild").unwrap_or_default();
+        assert_eq!(rep, Report { masters: 1, pictures: 1, skipped: 0 });
+        assert_eq!(st.masters.len(), 1, "hidden master left out");
+        let ms = &st.masters[0];
+        assert_eq!((ms.id.as_str(), ms.name.as_str()), ("vssx:Test:4", "Kasten"));
+        let g = &ms.shape;
+        assert_eq!(g.kind, Kind::Group);
+        assert!(near(g.pin, (0.0, 0.0)));
+        assert!((g.w - 50.8).abs() < 1e-6 && (g.h - 25.4).abs() < 1e-6, "{} {}", g.w, g.h);
+        assert_eq!(g.text, "Pumpe");
+        assert_eq!(g.style.text.color, [255, 0, 0]);
+        assert!(g.style.text.bold && (g.style.text.size_pt - 9.0).abs() < 1e-9);
+        let cp = g.conn_points();
+        assert!(cp.iter().any(|p| near(*p, (-25.4, 0.0))), "{cp:?}");
+        let leaves = g.leaves();
+        let rect = leaves.iter().find(|s| s.kind == Kind::Rect).cloned().unwrap_or_default();
+        assert_eq!(rect.style.fill, Some([0, 255, 0]), "fill from the style sheet");
+        assert!((rect.style.line_w - 0.508).abs() < 1e-9);
+        assert!(leaves.iter().any(|s| s.kind == Kind::Ellipse && (s.w - 10.16).abs() < 1e-6), "{:?}", leaves.iter().map(|s| (s.kind, s.w)).collect::<Vec<_>>());
+        assert!(leaves.iter().any(|s| s.text == "Bild (PNG)" && s.style.dash == Dash::Dashed));
+        // It round-trips through the ShapePilot stencil file.
+        let back = crate::stencil::read(&crate::stencil::write(&st).unwrap_or_default()).unwrap_or_default();
+        assert_eq!(back.masters.len(), 1);
+    }
+
+    #[test]
+    fn bad_files_are_refused() {
+        assert!(import_vssx(b"no zip", "x", "Bild").is_err());
+        assert!(import_vssx(&vssx("<MasterContents><Shapes></Shapes></MasterContents>"), "x", "Bild").is_err());
+        assert!(import_vssx(&vssx("<MasterContents><Shapes><Shape"), "x", "Bild").is_err());
+    }
+}
