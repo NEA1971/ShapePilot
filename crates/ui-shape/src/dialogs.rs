@@ -48,6 +48,8 @@ pub struct Settings {
     pub jump: Option<&'static str>,
     /// The section in view, marked in the list on the left.
     pub active: Option<&'static str>,
+    /// Widths measured while laying out (for the tests).
+    pub measured: Vec<(&'static str, f32)>,
     pub lang: Lang,
     pub mode: crate::Mode,
     pub wheel: Wheel,
@@ -481,6 +483,7 @@ impl ShapeApp {
             tab,
             jump,
             active: jump,
+            measured: Vec::new(),
             lang: self.lang,
             mode: self.mode,
             wheel: self.wheel,
@@ -508,7 +511,9 @@ impl ShapeApp {
     fn settings_ui(&mut self, ui: &mut Ui, st: &mut Settings, guides: usize, clines: usize) -> (bool, bool) {
         let lang = self.lang;
         let mut clear = (false, false);
-        ui.horizontal(|ui| {
+        st.measured.clear();
+        st.measured.push(("start", ui.available_width()));
+        let tabs_r = ui.horizontal(|ui| {
             for t in Tab::ALL {
                 if ui.selectable_label(st.tab == t, RichText::new(tr(lang, t.text_id())).size(14.0)).clicked() && st.tab != t {
                     st.tab = t;
@@ -517,6 +522,7 @@ impl ShapeApp {
                 }
             }
         });
+        st.measured.push(("tabs", tabs_r.response.rect.width()));
         ui.separator();
         let body_h = (ui.available_height() - 58.0).max(120.0);
         let jump = st.jump.take();
@@ -526,7 +532,8 @@ impl ShapeApp {
         let cap = (ui.ctx().content_rect().width() * 0.95 - 40.0).max(360.0);
         let total_w = ui.available_width().min(cap);
         let right_w = (total_w - 200.0).max(160.0);
-        ui.allocate_ui_with_layout(egui::vec2(total_w, body_h), egui::Layout::left_to_right(egui::Align::TOP), |ui| {
+        let mut inner_w = 0.0;
+        let body_r = ui.allocate_ui_with_layout(egui::vec2(total_w, body_h), egui::Layout::left_to_right(egui::Align::TOP), |ui| {
             ui.set_max_width(total_w);
             ui.vertical(|ui| {
                 ui.set_width(180.0);
@@ -648,8 +655,12 @@ impl ShapeApp {
                 }
                 // Room below the last section, so it can be scrolled up to the top as well.
                 ui.add_space((body_h - 120.0).max(0.0));
+                inner_w = ui.min_rect().width();
             });
         });
+        st.measured.push(("body", body_r.response.rect.width()));
+        st.measured.push(("inner", inner_w));
+        st.measured.push(("after", ui.min_rect().width()));
         if let Some(c) = current {
             st.active = Some(c);
         }

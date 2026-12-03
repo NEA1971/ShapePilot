@@ -220,7 +220,7 @@ fn settings_window_shows_every_tab() {
         assert!(matches!(&h.app.dialog, Some(crate::dialogs::Dialog::Settings(s)) if s.tab == tab && s.jump.is_none()), "tab {tab:?} stays open");
         let r = h.ctx.memory(|m| m.area_rect(egui::Id::new("sp_dlg_settings")));
         if let Some(r) = r {
-            assert!(r.width() <= 1400.0 * 0.95 + 2.0 && r.height() <= 900.0 * 0.92 + 40.0, "tab {tab:?}: window {r:?} fits the screen");
+            assert!(r.width() <= 1400.0 * 0.95 + 2.0 && r.height() <= 900.0 * 0.92 + 40.0, "tab {tab:?}: window {r:?} fits the screen; {:?}", match &h.app.dialog { Some(crate::dialogs::Dialog::Settings(s)) => s.measured.clone(), _ => vec![] });
         }
     }
     // A click in the list on the left marks that section.
