@@ -46,6 +46,8 @@ pub struct Settings {
     pub tab: Tab,
     /// A section to scroll to once ("page", "grid", "snap").
     pub jump: Option<&'static str>,
+    /// The section in view, marked in the list on the left.
+    pub active: Option<&'static str>,
     pub lang: Lang,
     pub mode: crate::Mode,
     pub wheel: Wheel,
@@ -59,14 +61,37 @@ pub struct Settings {
     pub save: crate::docfile::SaveOpts,
 }
 
-/// A section heading; scrolls into view when it is the one to jump to.
-fn section(ui: &mut Ui, title: &str, here: bool) {
-    ui.add_space(10.0);
-    let r = ui.label(RichText::new(title).strong().size(15.0));
-    ui.separator();
-    if here {
-        r.scroll_to_me(Some(egui::Align::TOP));
+impl Tab {
+    /// The sections of the tab, in order, as shown in the list on the left.
+    pub fn sections(self) -> &'static [&'static str] {
+        match self {
+            Tab::General => &["ui", "mouse"],
+            Tab::Tools => &["turn", "snap", "glue", "ext"],
+            Tab::Drawing => &["page", "grid", "rulers", "guides", "clines", "lang"],
+            Tab::Saving => &["save", "folders"],
+        }
     }
+}
+
+/// The title of a section.
+fn section_title(lang: Lang, id: &str) -> String {
+    let key = match id {
+        "ui" => "set.sec_ui",
+        "mouse" => "set.sec_mouse",
+        "turn" => "set.sec_turn",
+        "snap" => "sg.snap",
+        "glue" => "sg.glue",
+        "ext" => "sg.ext",
+        "page" => "setup.page",
+        "grid" => "dlg.grid",
+        "rulers" => "dlg.rulers",
+        "guides" => "dlg.guides",
+        "clines" => "dlg.clines",
+        "lang" => "set.sec_lang",
+        "save" => "opt.save",
+        _ => "set.sec_folders",
+    };
+    tr(lang, key).to_string()
 }
 
 /// What the guide cross dialog asked for besides OK/Apply.
@@ -236,11 +261,11 @@ pub(crate) fn page_setup_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings) {
 }
 
 /// Returns whether "delete all" was pressed for guides and for construction lines.
-fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings, guides: usize, clines: usize) -> (bool, bool) {
+fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings, guides: usize, clines: usize, head: &mut dyn FnMut(&mut Ui, &'static str)) -> (bool, bool) {
     let mut clear = (false, false);
     let t = |id: &str| tr(lang, id).to_string();
     let unit = p.unit;
-    ui.strong(t("dlg.grid"));
+    head(ui, "grid");
     egui::Grid::new("sp_grid").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
         let g = &mut p.grid;
         ui.label(t("dlg.spacing"));
@@ -311,8 +336,7 @@ fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings, guides: usize, c
         });
         ui.end_row();
     });
-    ui.add_space(8.0);
-    ui.strong(t("dlg.rulers"));
+    head(ui, "rulers");
     egui::Grid::new("sp_rulers").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
         ui.label(t("dlg.subdivision"));
         density_combo(ui, lang, "ruler", &mut p.ruler.density);
@@ -329,8 +353,7 @@ fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings, guides: usize, c
         ui.label(RichText::new(t("dlg.zero_hint")).weak().small());
         ui.end_row();
     });
-    ui.add_space(8.0);
-    ui.strong(t("dlg.guides"));
+    head(ui, "guides");
     ui.horizontal(|ui| {
         ui.label(format!("{}: {}", t("dlg.guide_count"), guides));
         if ui.add_enabled(guides > 0, egui::Button::new(t("dlg.guides_clear"))).clicked() {
@@ -338,8 +361,7 @@ fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings, guides: usize, c
         }
     });
     ui.label(RichText::new(t("dlg.guides_hint")).weak().small());
-    ui.add_space(8.0);
-    ui.strong(t("dlg.clines"));
+    head(ui, "clines");
     ui.horizontal(|ui| {
         ui.label(t("dlg.color"));
         ui.color_edit_button_srgba_unmultiplied(&mut p.cline_color);
@@ -390,66 +412,64 @@ fn cline_ui(ui: &mut Ui, lang: Lang, page: &PageSettings, l: &mut CLine) -> bool
 }
 
 impl ShapeApp {
-    /// Snap & Glue: the switches for snapping, gluing and extension lines, and the strength.
-    fn snap_glue_ui(&mut self, ui: &mut Ui) {
+    /// Snap & Glue: the switches for snapping, gluing and extension lines, and the strength; one
+    /// section each, the switches in two columns.
+    fn snap_glue_ui(&mut self, ui: &mut Ui, head: &mut dyn FnMut(&mut Ui, &'static str)) {
         let lang = self.lang;
         let mut flip: Option<&'static str> = None;
-        let col = |ui: &mut Ui, ids: &[&'static str], flip: &mut Option<&'static str>, toggles: &std::collections::BTreeSet<String>| {
-            for id in ids {
-                let mut on = toggles.contains(*id);
-                if ui.checkbox(&mut on, tr(lang, id)).changed() {
-                    *flip = Some(*id);
+        let grid = |ui: &mut Ui, salt: &str, ids: &[&'static str], flip: &mut Option<&'static str>, toggles: &std::collections::BTreeSet<String>| {
+            egui::Grid::new(salt).num_columns(2).spacing([24.0, 4.0]).show(ui, |ui| {
+                for pair in ids.chunks(2) {
+                    for id in pair {
+                        let mut on = toggles.contains(*id);
+                        if ui.checkbox(&mut on, tr(lang, id)).changed() {
+                            *flip = Some(*id);
+                        }
+                    }
+                    ui.end_row();
                 }
-            }
+            });
         };
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                ui.strong(tr(lang, "sg.snap"));
-                col(ui, &["snap.enabled"], &mut flip, &self.toggles);
-                ui.separator();
-                col(
-                    ui,
-                    &[
-                        "snap.to_vertices",
-                        "snap.to_geometry",
-                        "snap.to_intersections",
-                        "snap.to_guides",
-                        "snap.to_clines",
-                        "snap.to_grid",
-                        "snap.to_ruler",
-                        "snap.to_alignment_box",
-                        "snap.to_handles",
-                        "snap.to_connection_points",
-                        "snap.to_extensions",
-                    ],
-                    &mut flip,
-                    &self.toggles,
-                );
-            });
-            ui.separator();
-            ui.vertical(|ui| {
-                ui.strong(tr(lang, "sg.glue"));
-                col(ui, &["glue.enabled"], &mut flip, &self.toggles);
-                ui.separator();
-                col(ui, &["glue.to_geometry", "glue.to_guides", "glue.to_handles", "glue.to_vertices", "glue.to_connection_points"], &mut flip, &self.toggles);
-            });
-            ui.separator();
-            ui.vertical(|ui| {
-                ui.strong(tr(lang, "sg.ext"));
-                col(
-                    ui,
-                    &["ext.endpoint", "ext.midpoint", "ext.linear", "ext.tangent", "ext.alignment_box", "ext.center_axes", "ext.horz_endpoint", "ext.vert_endpoint", "ext.ellipse_center", "ext.isometric"],
-                    &mut flip,
-                    &self.toggles,
-                );
-            });
-        });
-        ui.separator();
+        head(ui, "snap");
+        grid(ui, "sp_set_snap0", &["snap.enabled"], &mut flip, &self.toggles);
+        ui.add_space(4.0);
+        grid(
+            ui,
+            "sp_set_snap",
+            &[
+                "snap.to_vertices",
+                "snap.to_geometry",
+                "snap.to_intersections",
+                "snap.to_guides",
+                "snap.to_clines",
+                "snap.to_grid",
+                "snap.to_ruler",
+                "snap.to_alignment_box",
+                "snap.to_handles",
+                "snap.to_connection_points",
+                "snap.to_extensions",
+            ],
+            &mut flip,
+            &self.toggles,
+        );
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(tr(lang, "sg.strength"));
             ui.add(egui::Slider::new(&mut self.snap_px, 2.0..=50.0).suffix(" px"));
         });
         ui.label(RichText::new(tr(lang, "sg.hint")).small().weak());
+        head(ui, "glue");
+        grid(ui, "sp_set_glue0", &["glue.enabled"], &mut flip, &self.toggles);
+        ui.add_space(4.0);
+        grid(ui, "sp_set_glue", &["glue.to_geometry", "glue.to_guides", "glue.to_handles", "glue.to_vertices", "glue.to_connection_points"], &mut flip, &self.toggles);
+        head(ui, "ext");
+        grid(
+            ui,
+            "sp_set_ext",
+            &["ext.endpoint", "ext.midpoint", "ext.linear", "ext.tangent", "ext.alignment_box", "ext.center_axes", "ext.horz_endpoint", "ext.vert_endpoint", "ext.ellipse_center", "ext.isometric"],
+            &mut flip,
+            &self.toggles,
+        );
         if let Some(id) = flip {
             self.run(id);
         }
@@ -460,6 +480,7 @@ impl ShapeApp {
         self.dialog = Some(Dialog::Settings(Box::new(Settings {
             tab,
             jump,
+            active: jump,
             lang: self.lang,
             mode: self.mode,
             wheel: self.wheel,
@@ -482,7 +503,8 @@ impl ShapeApp {
         }
     }
 
-    /// The content of the Settings window.
+    /// The content of the Settings window: tabs on top; on the left the sections of the tab, on the
+    /// right all of them one after another, scrolled with the mouse wheel (like Firefox).
     fn settings_ui(&mut self, ui: &mut Ui, st: &mut Settings, guides: usize, clines: usize) -> (bool, bool) {
         let lang = self.lang;
         let mut clear = (false, false);
@@ -491,95 +513,144 @@ impl ShapeApp {
                 if ui.selectable_label(st.tab == t, RichText::new(tr(lang, t.text_id())).size(14.0)).clicked() && st.tab != t {
                     st.tab = t;
                     st.jump = None;
+                    st.active = None;
                 }
             }
         });
         ui.separator();
+        let body_h = (ui.available_height() - 58.0).max(120.0);
         let jump = st.jump.take();
-        let h = (ui.available_height() - 52.0).max(120.0);
-        egui::ScrollArea::vertical().id_salt(("sp_settings", st.tab as u8)).auto_shrink([false, false]).max_height(h).show(ui, |ui| match st.tab {
-            Tab::General => {
-                section(ui, &tr(lang, "set.sec_ui"), false);
-                ui.horizontal(|ui| {
-                    ui.label(tr(lang, "tools.language"));
-                    ui.radio_value(&mut st.lang, Lang::De, tr(lang, "lang.de"));
-                    ui.radio_value(&mut st.lang, Lang::En, tr(lang, "lang.en"));
-                });
-                ui.horizontal(|ui| {
-                    ui.label(tr(lang, "set.commands"));
-                    ui.radio_value(&mut st.mode, crate::Mode::RibbonFull, tr(lang, "view.ribbon_full"));
-                    ui.radio_value(&mut st.mode, crate::Mode::RibbonSimple, tr(lang, "view.ribbon_simple"));
-                    ui.radio_value(&mut st.mode, crate::Mode::ClassicMenu, tr(lang, "view.classic_menu"));
-                });
-                section(ui, &tr(lang, "set.sec_mouse"), false);
-                ui.checkbox(&mut st.keep_tool, tr(lang, "dlg.keep_tool"));
-                ui.add_space(4.0);
-                ui.label(tr(lang, "dlg.wheel"));
-                ui.radio_value(&mut st.wheel, Wheel::Cad, tr(lang, "dlg.wheel_cad"));
-                ui.radio_value(&mut st.wheel, Wheel::Visio, tr(lang, "dlg.wheel_visio"));
-                ui.label(RichText::new(tr(lang, "dlg.wheel_hint")).weak().small().color(Color32::from_gray(90)));
-            }
-            Tab::Tools => {
-                section(ui, &tr(lang, "set.sec_turn"), jump == Some("turn"));
-                ui.horizontal(|ui| {
-                    ui.label(tr(lang, "set.rot_step"));
-                    ui.add(DragValue::new(&mut st.rot_step).range(0.5..=180.0).speed(0.5).max_decimals(1).suffix(" °"));
-                    for v in [5.0, 15.0, 30.0, 45.0, 90.0] {
-                        if ui.selectable_label(st.rot_step == v, format!("{v}°")).clicked() {
-                            st.rot_step = v;
-                        }
+        let mut current: Option<&'static str> = None;
+        let tab = st.tab;
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(180.0);
+                ui.set_min_height(body_h);
+                let active = st.active.or_else(|| tab.sections().first().copied());
+                for id in tab.sections() {
+                    if ui.selectable_label(active == Some(*id), section_title(lang, id)).clicked() {
+                        st.jump = Some(*id);
                     }
-                });
-                ui.label(RichText::new(tr(lang, "set.rot_step_hint")).weak().small());
-                section(ui, &tr(lang, "tools.snap").trim_end_matches('…').to_string(), jump == Some("snap"));
-                self.snap_glue_ui(ui);
-            }
-            Tab::Drawing => {
-                ui.label(RichText::new(tr(lang, "set.drawing_hint")).weak().small());
-                section(ui, &tr(lang, "setup.page"), jump == Some("page"));
-                page_setup_ui(ui, lang, &mut st.page);
-                section(ui, &tr(lang, "tools.ruler_grid").trim_end_matches('…').to_string(), jump == Some("grid"));
-                clear = ruler_grid_ui(ui, lang, &mut st.page, guides, clines);
-                section(ui, &tr(lang, "set.sec_lang"), false);
-                ui.horizontal(|ui| {
-                    ui.label(tr(lang, "prop.lang"));
-                    ui.radio_value(&mut st.english, false, tr(lang, "lang.de"));
-                    ui.radio_value(&mut st.english, true, tr(lang, "lang.en"));
-                });
-                ui.horizontal(|ui| {
-                    ui.label(tr(lang, "prop.date_fmt"));
-                    for f in [crate::frames::DateFmt::De, crate::frames::DateFmt::Iso] {
-                        ui.radio_value(&mut st.date, f, tr(lang, f.text_id()));
+                }
+            });
+            ui.separator();
+            egui::ScrollArea::vertical().id_salt(("sp_settings", tab as u8)).auto_shrink([false, false]).max_height(body_h).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let top = ui.clip_rect().top();
+                let mut first = true;
+                let mut head = |ui: &mut Ui, id: &'static str| {
+                    if !first {
+                        ui.add_space(14.0);
                     }
-                });
-            }
-            Tab::Saving => {
-                let so = &mut st.save;
-                section(ui, &tr(lang, "opt.save"), false);
-                ui.checkbox(&mut so.backup, tr(lang, "opt.backup"));
-                ui.add_enabled_ui(so.backup, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.add_space(18.0);
-                        ui.radio_value(&mut so.beside, true, tr(lang, "opt.backup_beside"));
-                        ui.radio_value(&mut so.beside, false, tr(lang, "opt.backup_dir"));
-                    });
-                });
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut so.auto, tr(lang, "opt.auto"));
-                    ui.add_enabled(so.auto, DragValue::new(&mut so.minutes).range(1..=120));
-                    ui.label(tr(lang, "opt.minutes"));
-                });
-                section(ui, &tr(lang, "set.sec_folders"), false);
-                egui::Grid::new("sp_set_dirs").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
-                    ui.label(tr(lang, "opt.template_dir"));
-                    ui.add(egui::TextEdit::singleline(&mut so.template_dir).desired_width(340.0).hint_text(tr(lang, "opt.template_dir_hint")));
-                    ui.end_row();
-                    ui.label(tr(lang, "opt.stencil_dir"));
-                    ui.add(egui::TextEdit::singleline(&mut so.stencil_dir).desired_width(340.0).hint_text(tr(lang, "opt.stencil_dir_hint")));
-                    ui.end_row();
-                });
-            }
+                    first = false;
+                    let r = ui.label(RichText::new(section_title(lang, id)).strong().size(15.0));
+                    ui.separator();
+                    if jump == Some(id) {
+                        r.scroll_to_me(Some(egui::Align::TOP));
+                    }
+                    if r.rect.top() <= top + 30.0 || current.is_none() {
+                        current = Some(id);
+                    }
+                };
+                match tab {
+                    Tab::General => {
+                        head(ui, "ui");
+                        egui::Grid::new("sp_set_ui").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                            ui.label(tr(lang, "tools.language"));
+                            ui.horizontal(|ui| {
+                                ui.radio_value(&mut st.lang, Lang::De, tr(lang, "lang.de"));
+                                ui.radio_value(&mut st.lang, Lang::En, tr(lang, "lang.en"));
+                            });
+                            ui.end_row();
+                            ui.label(tr(lang, "set.commands"));
+                            ui.vertical(|ui| {
+                                ui.radio_value(&mut st.mode, crate::Mode::RibbonFull, tr(lang, "view.ribbon_full"));
+                                ui.radio_value(&mut st.mode, crate::Mode::RibbonSimple, tr(lang, "view.ribbon_simple"));
+                                ui.radio_value(&mut st.mode, crate::Mode::ClassicMenu, tr(lang, "view.classic_menu"));
+                            });
+                            ui.end_row();
+                        });
+                        head(ui, "mouse");
+                        ui.checkbox(&mut st.keep_tool, tr(lang, "dlg.keep_tool"));
+                        ui.add_space(6.0);
+                        ui.label(tr(lang, "dlg.wheel"));
+                        ui.radio_value(&mut st.wheel, Wheel::Cad, tr(lang, "dlg.wheel_cad"));
+                        ui.radio_value(&mut st.wheel, Wheel::Visio, tr(lang, "dlg.wheel_visio"));
+                        ui.label(RichText::new(tr(lang, "dlg.wheel_hint")).weak().small().color(Color32::from_gray(90)));
+                    }
+                    Tab::Tools => {
+                        head(ui, "turn");
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(tr(lang, "set.rot_step"));
+                            ui.add(DragValue::new(&mut st.rot_step).range(0.5..=180.0).speed(0.5).max_decimals(1).suffix(" °"));
+                            for v in [5.0, 15.0, 30.0, 45.0, 90.0] {
+                                if ui.selectable_label(st.rot_step == v, format!("{v}°")).clicked() {
+                                    st.rot_step = v;
+                                }
+                            }
+                        });
+                        ui.label(RichText::new(tr(lang, "set.rot_step_hint")).weak().small());
+                        self.snap_glue_ui(ui, &mut head);
+                    }
+                    Tab::Drawing => {
+                        ui.label(RichText::new(tr(lang, "set.drawing_hint")).weak().small());
+                        head(ui, "page");
+                        page_setup_ui(ui, lang, &mut st.page);
+                        clear = ruler_grid_ui(ui, lang, &mut st.page, guides, clines, &mut head);
+                        head(ui, "lang");
+                        egui::Grid::new("sp_set_lang").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                            ui.label(tr(lang, "prop.lang"));
+                            ui.horizontal(|ui| {
+                                ui.radio_value(&mut st.english, false, tr(lang, "lang.de"));
+                                ui.radio_value(&mut st.english, true, tr(lang, "lang.en"));
+                            });
+                            ui.end_row();
+                            ui.label(tr(lang, "prop.date_fmt"));
+                            ui.horizontal(|ui| {
+                                for f in [crate::frames::DateFmt::De, crate::frames::DateFmt::Iso] {
+                                    ui.radio_value(&mut st.date, f, tr(lang, f.text_id()));
+                                }
+                            });
+                            ui.end_row();
+                        });
+                    }
+                    Tab::Saving => {
+                        let so = &mut st.save;
+                        head(ui, "save");
+                        ui.checkbox(&mut so.backup, tr(lang, "opt.backup"));
+                        ui.add_enabled_ui(so.backup, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.add_space(18.0);
+                                ui.radio_value(&mut so.beside, true, tr(lang, "opt.backup_beside"));
+                                ui.radio_value(&mut so.beside, false, tr(lang, "opt.backup_dir"));
+                            });
+                        });
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut so.auto, tr(lang, "opt.auto"));
+                            ui.add_enabled(so.auto, DragValue::new(&mut so.minutes).range(1..=120));
+                            ui.label(tr(lang, "opt.minutes"));
+                        });
+                        head(ui, "folders");
+                        egui::Grid::new("sp_set_dirs").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+                            ui.label(tr(lang, "opt.template_dir"));
+                            ui.add(egui::TextEdit::singleline(&mut so.template_dir).desired_width(300.0).hint_text(tr(lang, "opt.template_dir_hint")));
+                            ui.end_row();
+                            ui.label(tr(lang, "opt.stencil_dir"));
+                            ui.add(egui::TextEdit::singleline(&mut so.stencil_dir).desired_width(300.0).hint_text(tr(lang, "opt.stencil_dir_hint")));
+                            ui.end_row();
+                        });
+                    }
+                }
+                // Room below the last section, so it can be scrolled up to the top as well.
+                ui.add_space((body_h - 120.0).max(0.0));
+            });
         });
+        if let Some(c) = current {
+            st.active = Some(c);
+        }
+        if let Some(j) = jump {
+            st.active = Some(j);
+        }
         clear
     }
 
@@ -644,7 +715,9 @@ impl ShapeApp {
         let settings = matches!(dialog, Dialog::Settings(..));
         let mut w = egui::Window::new(tr(lang, title).trim_end_matches('…')).id(egui::Id::new(id)).open(&mut open).collapsible(false).resizable(settings);
         if settings {
-            w = w.default_size([780.0, 600.0]).min_size([520.0, 320.0]);
+            let screen = ctx.content_rect().size();
+            let max = egui::vec2((screen.x * 0.95).max(400.0), (screen.y * 0.92).max(300.0));
+            w = w.default_size(egui::vec2(820.0, 620.0).min(max)).min_size([560.0, 320.0]).max_size(max);
         }
         w.show(ctx, |ui| match &mut dialog {
                 Dialog::Settings(st) => {

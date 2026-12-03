@@ -218,7 +218,17 @@ fn settings_window_shows_every_tab() {
             h.frame(vec![]);
         }
         assert!(matches!(&h.app.dialog, Some(crate::dialogs::Dialog::Settings(s)) if s.tab == tab && s.jump.is_none()), "tab {tab:?} stays open");
+        let r = h.ctx.memory(|m| m.area_rect(egui::Id::new("sp_dlg_settings")));
+        if let Some(r) = r {
+            assert!(r.width() <= 1400.0 * 0.95 + 2.0 && r.height() <= 900.0 * 0.92 + 40.0, "tab {tab:?}: window {r:?} fits the screen");
+        }
     }
+    // A click in the list on the left marks that section.
+    h.app.open_settings(crate::dialogs::Tab::Drawing, Some("clines"));
+    for _ in 0..4 {
+        h.frame(vec![]);
+    }
+    assert!(matches!(&h.app.dialog, Some(crate::dialogs::Dialog::Settings(s)) if s.active == Some("clines")), "the section jumped to is marked");
     // The frame manager's page button leads to the Drawing tab.
     h.app.open_setup(true);
     assert!(matches!(&h.app.dialog, Some(crate::dialogs::Dialog::Settings(s)) if s.tab == crate::dialogs::Tab::Drawing));
