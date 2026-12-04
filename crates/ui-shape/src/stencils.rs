@@ -143,10 +143,14 @@ enum Act {
     Insert { to: usize, at: Option<usize>, drop: MasterDrop },
     RenameMaster(usize, usize),
     DeleteMaster(usize, usize),
+    /// Master bearbeiten (stencil, index).
+    EditMaster(usize, usize),
+    /// Copy a master of a built-in stencil into own stencil `to` (a new one if `None`) and edit it.
+    CopyEdit(Master, Option<usize>),
 }
 
 /// A new id for a master made here.
-fn new_master_id() -> String {
+pub(crate) fn new_master_id() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
@@ -425,7 +429,11 @@ impl ShapeApp {
         let id = s.id;
         self.shapes.push(s);
         self.sel = vec![id];
-        // The drawing's copy follows the master as it is now (renamed, changed).
+        // The drawing's copy follows the master as it is now (renamed, changed); not while a
+        // master is edited (the drawing waits).
+        if self.editing_master() {
+            return;
+        }
         match self.doc_masters.iter_mut().find(|d| d.id == m.id) {
             Some(d) => *d = m.clone(),
             None => self.doc_masters.push(m.clone()),
@@ -516,6 +524,8 @@ impl ShapeApp {
         let set_all = self.stencils.set_all.take();
         let view = self.stencils.view;
         let fonts = self.fonts.clone();
+        // Own stencils, offered for copies of built-in masters.
+        let own: Vec<(usize, String)> = self.stencils.open.iter().enumerate().filter(|(_, o)| o.source.editable()).map(|(i, o)| (i, o.stencil.name.clone())).collect();
         // Shapes from the page dragged over the window.
         let page_drag = matches!(self.obj_drag, Some(crate::objects::ObjDrag::Move { .. }));
         let pointer = ui.ctx().input(|i| i.pointer.latest_pos());
@@ -525,7 +535,7 @@ impl ShapeApp {
             if !search.is_empty() {
                 let hits: Vec<Master> = self.stencils.open.iter().flat_map(|o| o.stencil.masters.iter()).chain(self.doc_masters.iter()).filter(|m| m.name.to_lowercase().contains(&search)).cloned().collect();
                 ui.label(RichText::new(tr(lang, "st.results").replace("{}", &hits.len().to_string())).small().weak());
-                if let Some(a) = masters_ui(ui, None, &hits, view, &fonts, lang) {
+                if let Some(a) = masters_ui(ui, None, &hits, view, &fonts, lang, &own) {
                     act = Some(a);
                 }
                 return;
@@ -536,7 +546,7 @@ impl ShapeApp {
                     if docm.is_empty() {
                         ui.label(RichText::new(tr(lang, "st.doc_empty")).small().weak());
                     }
-                    masters_ui(ui, None, &docm, view, &fonts, lang)
+                    masters_ui(ui, None, &docm, view, &fonts, lang, &own)
                 });
                 if let Some(Some(a)) = r.body_returned {
                     act = Some(a);
@@ -601,7 +611,7 @@ impl ShapeApp {
                         if editable && o.stencil.masters.is_empty() {
                             ui.label(RichText::new(tr(lang, "st.drop_here")).small().weak());
                         }
-                        masters_ui(ui, Some((i, editable)), &o.stencil.masters, view, &fonts, lang)
+                        masters_ui(ui, Some((i, editable)), &o.stencil.masters, view, &fonts, lang, &own)
                     });
                 let mut zone = header.response.rect;
                 if let Some(b) = &body {
@@ -717,6 +727,8 @@ impl ShapeApp {
                     o.dirty = true;
                 }
             }
+            Some(Act::EditMaster(s, m)) => self.start_master_edit(s, m),
+            Some(Act::CopyEdit(m, to)) => self.copy_master_to_edit(&m, to),
             None => {}
         }
     }
@@ -832,7 +844,7 @@ impl ShapeApp {
 
 /// The masters of one stencil in the chosen view: drag starts a drop, double click places; in own
 /// stencils (`stencil` = (index, editable)) drops land before an item and items have a menu.
-fn masters_ui(ui: &mut Ui, stencil: Option<(usize, bool)>, masters: &[Master], view: View, fonts: &crate::fonts::FontStore, lang: crate::Lang) -> Option<Act> {
+fn masters_ui(ui: &mut Ui, stencil: Option<(usize, bool)>, masters: &[Master], view: View, fonts: &crate::fonts::FontStore, lang: crate::Lang, own: &[(usize, String)]) -> Option<Act> {
     let mut act = None;
     let cell = match view {
         View::IconsNames => vec2(72.0, 64.0),
@@ -887,6 +899,10 @@ fn masters_ui(ui: &mut Ui, stencil: Option<(usize, bool)>, masters: &[Master], v
         }
         if editable && let Some((si, _)) = stencil {
             resp.context_menu(|ui| {
+                if ui.button(tr(lang, "st.edit_master")).clicked() {
+                    act = Some(Act::EditMaster(si, k));
+                    ui.close();
+                }
                 if ui.button(tr(lang, "st.rename_master")).clicked() {
                     act = Some(Act::RenameMaster(si, k));
                     ui.close();
@@ -895,6 +911,26 @@ fn masters_ui(ui: &mut Ui, stencil: Option<(usize, bool)>, masters: &[Master], v
                     act = Some(Act::DeleteMaster(si, k));
                     ui.close();
                 }
+                crate::sidebar::bar_menu_tail(ui, lang);
+            });
+        } else if stencil.is_some() {
+            // Built-in stencils stay as they are: their masters are edited as a copy in an own one.
+            resp.context_menu(|ui| {
+                ui.menu_button(tr(lang, "st.copy_edit"), |ui| {
+                    for (i, name) in own {
+                        if ui.button(name.as_str()).clicked() {
+                            act = Some(Act::CopyEdit(m.clone(), Some(*i)));
+                            ui.close();
+                        }
+                    }
+                    if !own.is_empty() {
+                        ui.separator();
+                    }
+                    if ui.button(tr(lang, "st.copy_edit_new")).clicked() {
+                        act = Some(Act::CopyEdit(m.clone(), None));
+                        ui.close();
+                    }
+                });
                 crate::sidebar::bar_menu_tail(ui, lang);
             });
         }

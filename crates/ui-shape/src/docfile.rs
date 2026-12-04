@@ -334,7 +334,12 @@ impl ShapeApp {
             .iter()
             .enumerate()
             .map(|(i, e)| {
-                if i == self.current {
+                if i == self.current
+                    && let Some((settings, shapes, view)) = self.drawing_aside()
+                {
+                    // A master is being edited: the page as it waits behind it.
+                    PageFile { name: e.name.clone(), settings: settings.clone(), frame: e.frame.clone(), view: Some(view), shapes: shapes.to_vec() }
+                } else if i == self.current {
                     PageFile { name: e.name.clone(), settings: self.page.clone(), frame: e.frame.clone(), view: Some(self.canvas.view), shapes: self.shapes.clone() }
                 } else {
                     PageFile { name: e.name.clone(), settings: e.settings.clone(), frame: e.frame.clone(), view: e.view, shapes: e.shapes.clone() }

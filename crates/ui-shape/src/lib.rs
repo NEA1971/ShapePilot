@@ -13,6 +13,7 @@ mod canvas;
 mod clines;
 mod ctxmenu;
 mod editpts;
+mod masteredit;
 pub mod commands;
 mod dialogs;
 mod keys;
@@ -235,6 +236,9 @@ pub struct ShapeApp {
     stencils: stencils::Stencils,
     /// A master dragged over the canvas.
     drop_hover: Option<stencil::Master>,
+    /// Master bearbeiten: the master on its own page, and the question about its copies.
+    master_edit: Option<masteredit::MasterEdit>,
+    master_ask: Option<masteredit::MasterAsk>,
 }
 
 /// The colour a colour button sets (its menu shows the palette).
@@ -325,6 +329,8 @@ impl ShapeApp {
             doc_masters: Vec::new(),
             stencils: stencils::Stencils::default(),
             drop_hover: None,
+            master_edit: None,
+            master_ask: None,
         }
     }
 
@@ -496,8 +502,13 @@ impl ShapeApp {
         if self.backstage && self.mode != Mode::ClassicMenu {
             self.backstage_page(ui, &mut clicked);
         } else {
-            self.page_tabs(ui);
+            if self.editing_master() {
+                self.master_tabs(ui);
+            } else {
+                self.page_tabs(ui);
+            }
             self.sidebars(ui);
+            self.master_bar(ui);
             self.cline_bar(ui);
             self.pts_bar(ui);
             self.drawing_area(ui);
@@ -510,6 +521,7 @@ impl ShapeApp {
         self.file_windows(ui.ctx());
         self.output_windows(ui.ctx());
         self.stencil_windows(ui.ctx());
+        self.master_ask_window(ui.ctx());
         self.clipboard_frame(ui.ctx());
         self.drag_label(ui.ctx());
         let ctx = ui.ctx().clone();
@@ -604,6 +616,9 @@ impl ShapeApp {
 
     /// Carry out command `id` from its shortcut (New and Open straight away, as before).
     fn run_key(&mut self, id: &str) {
+        if self.blocked_by_master_edit(id) {
+            return;
+        }
         match id {
             "file.new" => self.guard(docfile::After::New),
             "file.open" => self.guard(docfile::After::Open(None)),
@@ -631,6 +646,9 @@ impl ShapeApp {
     /// Carry out command `id`; one that is not available yet says so in the status bar.
     pub fn run(&mut self, id: &str) {
         self.status = None;
+        if self.blocked_by_master_edit(id) {
+            return;
+        }
         if commands::is_toggle(id) {
             if !self.toggles.remove(id) {
                 self.toggles.insert(id.to_string());

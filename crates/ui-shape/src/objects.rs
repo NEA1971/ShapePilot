@@ -128,7 +128,7 @@ impl ShapeApp {
         }
     }
 
-    fn keep_selection_valid(&mut self) {
+    pub(crate) fn keep_selection_valid(&mut self) {
         let ids: Vec<u64> = self.shapes.iter().map(|s| s.id).collect();
         self.sel.retain(|id| ids.contains(id));
     }

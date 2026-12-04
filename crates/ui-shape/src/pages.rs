@@ -253,6 +253,9 @@ impl ShapeApp {
 
     /// The frame of the active page, if any.
     pub(crate) fn active_frame(&self) -> Option<&FrameTemplate> {
+        if self.editing_master() {
+            return None;
+        }
         let name = self.pages.get(self.current)?.frame.as_ref()?;
         self.frames.iter().find(|f| &f.name == name)
     }
