@@ -414,7 +414,9 @@ fn start_tab_fits_without_scrolling() {
         }
     }
     println!("ribbon widths: {widths:?}");
-    assert!(widths[0] > 300.0 && widths[0] <= 1380.0, "Start fits a 1400 px window: {}", widths[0]);
+    for (t, name) in [(0, "Start"), (2, "Format"), (3, "Shape")] {
+        assert!(widths[t] > 300.0 && widths[t] <= 1380.0, "{name} fits a 1400 px window: {}", widths[t]);
+    }
 }
 
 #[test]
@@ -459,4 +461,18 @@ fn ctrl_and_shift_click_pick_page_tabs() {
     assert_eq!(h.app.pages[0].name, "Seite-5");
     h.app.delete_pages(vec![0]);
     assert_eq!(h.app.pages.len(), 1, "the last page stays");
+}
+
+#[test]
+fn page_background_menu_opens_on_the_format_tab() {
+    let mut h = H::new();
+    h.app.tab = 2;
+    h.frame(vec![]);
+    h.frame(vec![]);
+    let r = h.app.dropdowns.iter().find(|(d, _)| *d == "page.background").map(|(_, r)| *r);
+    let Some(r) = r else { panic!("Hintergrund is on the Format tab") };
+    h.click(r.center());
+    assert!(h.menu_open(), "a left click opens the (greyed) background menu");
+    h.esc();
+    assert!(crate::commands::TABS.iter().all(|t| t.title != "tab.page"), "no Seite tab any more");
 }

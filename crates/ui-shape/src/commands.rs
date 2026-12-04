@@ -298,6 +298,7 @@ pub fn is_active(id: &str) -> bool {
                 | "shape.add_to_group"
                 | "page.duplicate"
                 | "font.wrap"
+                | "page.background"
                 | "font.color"
                 | "format.fill_color"
                 | "format.line_color"
@@ -512,8 +513,7 @@ pub const TABS: &[Tab] = &[
             Group {
                 title: "grp.clines",
                 items: &[
-                    Large("cline.two_points"),
-                    IconRows(&[&["cline.angle", "cline.horizontal", "cline.vertical"], &["cline.parallel", "cline.bisector"]]),
+                    IconRows(&[&["cline.two_points", "cline.angle", "cline.horizontal"], &["cline.vertical", "cline.parallel", "cline.bisector"]]),
                 ],
             },
             Group {
@@ -543,50 +543,41 @@ pub const TABS: &[Tab] = &[
     Tab {
         title: "tab.format",
         groups: &[
+            Group { title: "grp.shape_format", items: &[Small(&["format.text", "format.line", "format.fill"]), Small(&["format.corners", "format.shadow"])] },
+            Group { title: "grp.styles", items: &[Small(&["format.style", "format.style_define"])] },
             Group {
-                title: "grp.shape_format",
-                items: &[Large("format.text"), Small(&["format.line", "format.fill", "format.corners"]), Small(&["format.shadow"])],
+                title: "grp.behavior_protection",
+                items: &[Small(&["format.behavior", "format.double_click"]), Small(&["format.protection", "format.special"])],
             },
-            Group { title: "grp.styles", items: &[Large("format.style"), Small(&["format.style_define"])] },
-            Group { title: "grp.behavior", items: &[Large("format.behavior"), Small(&["format.double_click"])] },
-            Group { title: "grp.protection", items: &[Large("format.protection"), Small(&["format.special"])] },
+            Group {
+                title: "grp.page_setup",
+                items: &[Large("page.size"), Small(&["page.orientation", "page.rotate", "page.scale"]), Small(&["page.units"])],
+            },
+            Group { title: "grp.background_frame", items: &[Small(&["page.background", "page.frame"])] },
         ],
     },
     Tab {
         title: "tab.shape",
         groups: &[
-            Group { title: "grp.order", items: &[Small(&["shape.front", "shape.back"]), Small(&["shape.forward", "shape.backward"])] },
-            Group { title: "grp.group", items: &[Large("shape.group"), Small(&["shape.ungroup", "shape.add_to_group"])] },
+            Group { title: "grp.order", items: &[IconRows(&[&["shape.front", "shape.forward"], &["shape.back", "shape.backward"]])] },
+            Group { title: "grp.group", items: &[IconRows(&[&["shape.group", "shape.ungroup", "shape.add_to_group"]])] },
             Group {
                 title: "grp.rotate_flip",
-                items: &[
-                    Small(&["shape.rotate_right", "shape.rotate_left", "shape.rotate_180"]),
-                    Small(&["shape.flip_h", "shape.flip_v"]),
-                    Small(&["shape.rotate_angle", "tool.rotate"]),
-                ],
+                items: &[IconRows(&[
+                    &["shape.rotate_right", "shape.rotate_left", "shape.rotate_180", "shape.rotate_angle"],
+                    &["shape.flip_h", "shape.flip_v", "tool.rotate"],
+                ])],
             },
-            Group { title: "grp.align_distribute", items: &[Large("shape.align"), Large("shape.distribute")] },
+            Group { title: "grp.align_distribute", items: &[Large("shape.align"), Large("shape.distribute"), Large("page.layout")] },
             Group {
                 title: "grp.operations",
-                items: &[
-                    Small(&["ops.union", "ops.combine", "ops.fragment"]),
-                    Small(&["ops.intersect", "ops.subtract", "ops.join"]),
-                    Small(&["ops.trim", "ops.offset", "shape.close"]),
-                ],
+                items: &[IconRows(&[
+                    &["ops.union", "ops.combine", "ops.fragment"],
+                    &["ops.intersect", "ops.subtract", "ops.join"],
+                    &["ops.trim", "ops.offset", "shape.close"],
+                ])],
             },
             Group { title: "grp.connect", items: &[Large("shape.connect")] },
-        ],
-    },
-    Tab {
-        title: "tab.page",
-        groups: &[
-            Group {
-                title: "grp.page_setup",
-                items: &[Large("page.size"), Small(&["page.orientation", "page.rotate", "page.scale"]), Small(&["page.units"])],
-            },
-            Group { title: "grp.background", items: &[Large("page.background")] },
-            Group { title: "grp.frame", items: &[Large("page.frame")] },
-            Group { title: "grp.layout", items: &[Large("page.layout")] },
         ],
     },
     Tab {

@@ -871,7 +871,17 @@ impl ShapeApp {
     /// A command button with its tooltip and context menu (Quick Access Toolbar).
     fn button(&mut self, ui: &mut egui::Ui, id: &'static str, look: Look, clicked: &mut Option<String>) -> egui::Response {
         let resp = cmd_button(ui, self.lang, id, look, commands::is_active(id), self.checked(id));
-        if let Some(target) = color_target(id) {
+        if id == "page.background" {
+            // Picture, PDF or another drawing behind the page: comes with a later version.
+            #[cfg(test)]
+            self.dropdowns.push((id, resp.rect));
+            let lang = self.lang;
+            egui::Popup::menu(&resp).id(resp.id.with("sp_dropdown")).show(|ui| {
+                for t in ["ctx.bg_picture", "ctx.bg_pdf", "ctx.bg_drawing"] {
+                    ui.add_enabled(false, egui::Button::new(tr(lang, t))).on_disabled_hover_text(tr(lang, "status.soon"));
+                }
+            });
+        } else if let Some(target) = color_target(id) {
             // A colour button: its menu holds the palette for the selected shapes.
             #[cfg(test)]
             self.dropdowns.push((id, resp.rect));
