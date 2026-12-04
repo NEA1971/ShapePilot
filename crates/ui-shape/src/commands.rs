@@ -593,22 +593,24 @@ pub const TABS: &[Tab] = &[
         groups: &[
             Group {
                 title: "grp.show",
-                items: &[Small(&["view.rulers", "view.grid", "view.guides"]), Small(&["view.clines", "view.connection_points", "view.page_breaks"])],
+                items: &[IconRows(&[&["view.rulers", "view.grid", "view.guides"], &["view.clines", "view.connection_points", "view.page_breaks"]])],
             },
             Group {
                 title: "grp.zoom",
-                items: &[Large("view.zoom_100"), Small(&["view.zoom_in", "view.zoom_out"]), Small(&["view.whole_page", "view.page_width"])],
+                items: &[Large("view.zoom_100"), IconRows(&[&["view.zoom_in", "view.zoom_out"], &["view.whole_page", "view.page_width"]])],
             },
             Group {
                 title: "grp.window",
                 items: &[
                     Large("window.stencils"),
-                    Small(&["window.size_position", "window.format", "window.shape_data"]),
-                    Small(&["window.layers", "window.pan_zoom", "window.explorer"]),
-                    Small(&["window.lines", "window.doc_stencil", "window.float_home"]),
+                    IconRows(&[
+                        &["window.size_position", "window.format", "window.shape_data"],
+                        &["window.layers", "window.pan_zoom", "window.explorer"],
+                        &["window.lines", "window.doc_stencil", "window.float_home"],
+                    ]),
                 ],
             },
-            Group { title: "grp.dock", items: &[Small(&["dock.left", "dock.right"]), Small(&["dock.top", "dock.bottom"])] },
+            Group { title: "grp.dock", items: &[IconRows(&[&["dock.left", "dock.right"], &["dock.top", "dock.bottom"]])] },
             Group {
                 title: "grp.display",
                 items: &[Small(&["view.ribbon_full", "view.ribbon_simple", "view.classic_menu"])],
@@ -622,16 +624,12 @@ pub const TABS: &[Tab] = &[
                 title: "grp.snap",
                 items: &[
                     Large("tools.snap"),
-                    Small(&["snap.enabled", "glue.enabled", "snap.to_grid"]),
-                    Small(&["snap.to_intersections", "snap.to_extensions"]),
-                    Small(&["draw.ortho", "draw.polar"]),
+                    IconRows(&[&["snap.enabled", "glue.enabled", "snap.to_grid", "snap.to_intersections"], &["snap.to_extensions", "draw.ortho", "draw.polar"]]),
                 ],
             },
-            Group { title: "grp.ruler_grid", items: &[Large("tools.ruler_grid")] },
-            Group { title: "grp.layers", items: &[Large("tools.layer_props")] },
+            Group { title: "grp.settings", items: &[Small(&["tools.ruler_grid", "tools.layer_props", "tools.options"])] },
             Group { title: "grp.language", items: &[Language] },
             Group { title: "grp.interface", items: &[Large("tools.open_cad")] },
-            Group { title: "grp.options", items: &[Large("tools.options")] },
         ],
     },
 ];

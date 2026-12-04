@@ -414,8 +414,16 @@ fn start_tab_fits_without_scrolling() {
         }
     }
     println!("ribbon widths: {widths:?}");
-    for (t, name) in [(0, "Start"), (2, "Format"), (3, "Shape")] {
-        assert!(widths[t] > 300.0 && widths[t] <= 1380.0, "{name} fits a 1400 px window: {}", widths[t]);
+    for (t, w) in widths.iter().enumerate() {
+        assert!(*w > 300.0 && *w <= 1380.0, "{} fits a 1400 px window: {w}", crate::commands::TABS[t].title);
+    }
+    // No group title is wider than its group.
+    h.app.tab = 3;
+    h.frame(vec![]);
+    h.frame(vec![]);
+    for (title, w) in h.app.group_w.clone() {
+        let galley = h.ctx.fonts_mut(|f| f.layout_no_wrap(h.app.t(title), egui::FontId::proportional(10.5), egui::Color32::GRAY));
+        assert!(galley.size().x <= w, "{title}: title {} wider than its group {w}", galley.size().x);
     }
 }
 

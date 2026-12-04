@@ -1075,9 +1075,11 @@ impl ShapeApp {
                     self.item_full(ui, item, clicked);
                 }
             });
-            let w = top.response.rect.width().max(40.0);
+            // As wide as the wider of the buttons and the title.
+            let title = ui.painter().layout_no_wrap(self.t(group.title), FontId::proportional(10.5), Color32::from_gray(110));
+            let w = top.response.rect.width().max(title.size().x + 8.0).max(40.0);
             let (rect, _) = ui.allocate_exact_size(vec2(w, 14.0), Sense::hover());
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, self.t(group.title), FontId::proportional(10.5), Color32::from_gray(110));
+            ui.painter().galley(rect.center() - title.size() / 2.0, title, Color32::from_gray(110));
         });
     }
 

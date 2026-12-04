@@ -224,6 +224,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("format.line_color", "Linienfarbe", "Line Colour"),
     ("grp.colors", "Farben", "Colours"),
     ("grp.connect", "Verbinden", "Connect"),
+    ("grp.settings", "Einstellungen", "Settings"),
     ("grp.behavior_protection", "Verhalten und Schutz", "Behaviour & Protection"),
     ("grp.background_frame", "Hintergrund und Rahmen", "Background & Frame"),
     ("pages.delete_some", "Seiten löschen", "Delete pages"),
