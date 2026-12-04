@@ -544,7 +544,8 @@ fn connector_glues_to_points_and_follows_the_shape() {
     h.app.run("tool.connector");
     h.frame(vec![]);
     // From the right middle of a to the left middle of b (a little off: snapping finds the points).
-    drag(&mut h, h.at((50.5, 30.4)), h.at((99.6, 70.3)));
+    let (f, t) = (h.at((50.5, 30.4)), h.at((99.6, 70.3)));
+    drag(&mut h, f, t);
     let link = h.app.shapes.iter().find(|s| s.link.is_some()).cloned();
     let Some(link) = link else { panic!("a connector was drawn") };
     let l = link.link.clone().unwrap_or_default();
@@ -554,7 +555,8 @@ fn connector_glues_to_points_and_follows_the_shape() {
     // Move b with the pointer tool: the connector follows.
     h.app.run("tool.pointer");
     h.frame(vec![]);
-    drag(&mut h, h.at((115.0, 75.0)), h.at((115.0, 95.0)));
+    let (f, t) = (h.at((115.0, 75.0)), h.at((115.0, 95.0)));
+    drag(&mut h, f, t);
     let now = h.app.shapes.iter().find(|s| s.id == link.id).and_then(crate::glue::link_ends);
     let end = now.map(|e| e.1).unwrap_or_default();
     assert!((end.0 - 100.0).abs() < 0.01 && (end.1 - 90.0).abs() < 0.01, "the end followed: {end:?}");
@@ -580,13 +582,15 @@ fn a_device_snaps_into_a_cabinet_and_moves_with_it() {
     h.app.sel.clear();
     h.frame(vec![]);
     // Drag the device by its middle so its top left point comes near the cabinet's point at 100 mm.
-    drag(&mut h, h.at((120.0, 55.0)), h.at((40.7, 94.6)));
+    let (f, t) = (h.at((120.0, 55.0)), h.at((40.7, 94.6)));
+    drag(&mut h, f, t);
     let d = h.app.shapes.iter().find(|s| s.id == dev).cloned().unwrap_or_default();
     let p = d.conn_points()[0];
     assert!((p.0 - 20.0).abs() < 1e-6 && (p.1 - 100.0).abs() < 1e-6, "snapped exactly onto the point: {p:?}");
     assert_eq!(d.stuck.len(), 1, "and sticks there");
     // Moving the cabinet takes the device along.
-    drag(&mut h, h.at((60.0, 30.0)), h.at((90.0, 30.0)));
+    let (f, t) = (h.at((60.0, 30.0)), h.at((90.0, 30.0)));
+    drag(&mut h, f, t);
     let d = h.app.shapes.iter().find(|s| s.id == dev).cloned().unwrap_or_default();
     let c = h.app.shapes.iter().find(|s| s.id == cab).cloned().unwrap_or_default();
     assert_eq!(d.conn_points()[0], c.conn_points()[1], "the device moved with the cabinet");
