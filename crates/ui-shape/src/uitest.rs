@@ -383,3 +383,19 @@ fn right_click_in_the_side_bar_opens_its_menu() {
     h.esc();
     assert!(!egui::Popup::is_id_open(&h.ctx, id));
 }
+
+#[test]
+fn left_click_opens_the_align_and_distribute_menus() {
+    let mut h = H::new();
+    h.app.tab = 3;
+    h.frame(vec![]);
+    h.frame(vec![]);
+    for id in ["shape.align", "shape.distribute"] {
+        let r = h.app.dropdowns.iter().find(|(d, _)| *d == id).map(|(_, r)| *r);
+        let Some(r) = r else { panic!("{id} is on the Shape tab") };
+        h.click(r.center());
+        assert!(h.menu_open(), "{id}: a left click opens the menu");
+        h.esc();
+        assert!(!h.menu_open());
+    }
+}

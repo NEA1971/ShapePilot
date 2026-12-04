@@ -206,6 +206,9 @@ pub struct ShapeApp {
     tab_scroll: f32,
     tab_overflow: bool,
     tab_shown: Option<usize>,
+    /// Buttons with a menu drawn in the last frame (tests).
+    #[cfg(test)]
+    dropdowns: Vec<(&'static str, egui::Rect)>,
     /// Points clicked so far with the polyline or arc tool.
     click_pts: Vec<shapes::P>,
     /// The document stencil: masters used in the drawing.
@@ -276,6 +279,8 @@ impl ShapeApp {
             tab_scroll: 0.0,
             tab_overflow: false,
             tab_shown: None,
+            #[cfg(test)]
+            dropdowns: Vec::new(),
             click_pts: Vec::new(),
             doc_masters: Vec::new(),
             stencils: stencils::Stencils::default(),
@@ -432,6 +437,8 @@ impl ShapeApp {
     /// Draw the whole window for one frame.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let mut clicked: Option<String> = None;
+        #[cfg(test)]
+        self.dropdowns.clear();
         self.files_frame(ui.ctx());
         self.keys(ui.ctx());
         if self.mode == Mode::ClassicMenu {
@@ -804,7 +811,10 @@ impl ShapeApp {
         let resp = cmd_button(ui, self.lang, id, look, commands::is_active(id), self.checked(id));
         if let Some(entries) = commands::submenu(id) {
             // A button with a menu (Ausrichten, Verteilen).
-            egui::Popup::menu(&resp).show(|ui| self.menu_entries(ui, entries, clicked));
+            // Its own id: the quick-access context menu of the button uses the button's id.
+            #[cfg(test)]
+            self.dropdowns.push((id, resp.rect));
+            egui::Popup::menu(&resp).id(resp.id.with("sp_dropdown")).show(|ui| self.menu_entries(ui, entries, clicked));
         } else if resp.clicked() {
             *clicked = Some(id.to_string());
         }
