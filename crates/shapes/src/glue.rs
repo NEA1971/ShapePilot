@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::page::PageSettings;
 use crate::shapes::{P, Shape};
 
 /// Points closer than this (mm) are the same point.
@@ -18,6 +19,12 @@ pub const EPS: f64 = 1e-4;
 
 /// Distance of the bend in front of a point when both ends leave in the same direction (mm).
 pub const STUB: f64 = 10.0;
+
+/// How much a new curved connector bulges, as a part of the distance between its ends.
+pub const BULGE: f64 = 0.25;
+
+/// Own point index meaning "the reference point" (a shape without connection points on a line).
+pub const REF_POINT: usize = usize::MAX;
 
 /// How a connector runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,33 +34,97 @@ pub enum Route {
     Ortho,
     /// Straight from end to end.
     Straight,
+    /// A curve (Bogen), bent by its middle handle.
+    Curve,
 }
 
-/// A connection point of a shape: its id and the index in [`Shape::conn_points`].
+/// A guide, an arm of a guide cross or a construction line of the page, by its place in the
+/// page's lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LineRef {
+    Guide(usize),
+    /// Cross number, vertical arm (true) or horizontal one.
+    Cross(usize, bool),
+    CLine(usize),
+}
+
+/// An endless line: a point on it and its angle in degrees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Endless {
+    pub at: P,
+    pub angle: f64,
+}
+
+/// The guides, cross arms and construction lines of a page.
+pub type Lines = Vec<(LineRef, Endless)>;
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// Where a connector end is glued: connection point `point` of shape `shape`; with `dynamic` to
+/// the shape as a whole (the point nearest the other end is taken each time, `point` is the one
+/// taken last, [`REF_POINT`] for the centre); with `line` to a guide or construction line.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Glue {
+    #[serde(default)]
     pub shape: u64,
+    #[serde(default)]
     pub point: usize,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dynamic: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<LineRef>,
 }
 
-/// What makes a shape a connector.
+impl Glue {
+    /// Glued to connection point `point` of shape `shape`.
+    pub fn point(shape: u64, point: usize) -> Glue {
+        Glue { shape, point, dynamic: false, line: None }
+    }
+
+    /// Glued to a guide or construction line.
+    pub fn line(line: LineRef) -> Glue {
+        Glue { shape: 0, point: 0, dynamic: false, line: Some(line) }
+    }
+}
+
+/// What makes a shape a connector; `mid` is where the middle piece of a right-angled connector
+/// was moved to (x of a vertical, y of a horizontal piece), `bulge` how much a curve bends (a
+/// part of the distance between the ends, to the left of the way from begin to end).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Link {
     pub route: Route,
     pub begin: Option<Glue>,
     pub end: Option<Glue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mid: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bulge: Option<f64>,
 }
 
 /// Connection point `own` of this shape sits on point `point` of shape `to`; `turn` is this
-/// shape's angle against the carrier's when it snapped on (kept when the carrier turns).
+/// shape's angle against the carrier's when it snapped on (kept when the carrier turns). With
+/// `line` the point (or with [`REF_POINT`] the reference point) sits on that line instead.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stick {
     pub own: usize,
+    #[serde(default)]
     pub to: u64,
+    #[serde(default)]
     pub point: usize,
     #[serde(default)]
     pub turn: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<LineRef>,
+}
+
+impl Stick {
+    /// Point `own` of the shape on the line.
+    pub fn on_line(own: usize, line: LineRef) -> Stick {
+        Stick { own, to: 0, point: 0, turn: 0.0, line: Some(line) }
+    }
 }
 
 fn near(a: P, b: P) -> bool {
@@ -126,11 +197,88 @@ pub fn route_points(a: P, b: P, route: Route, da: Option<P>, db: Option<P>) -> V
     v
 }
 
+/// A quadratic curve from `a` to `b` bending by `bulge` (part of the distance) to the left.
+pub fn curve_points(a: P, b: P, bulge: f64) -> Vec<P> {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = dx.hypot(dy);
+    if len < 1e-9 {
+        return vec![a, b];
+    }
+    let n = (-dy / len, dx / len);
+    let h = bulge * len;
+    let c = ((a.0 + b.0) / 2.0 + n.0 * h, (a.1 + b.1) / 2.0 + n.1 * h);
+    (0..=24)
+        .map(|i| {
+            let t = f64::from(i) / 24.0;
+            let u = 1.0 - t;
+            (u * u * a.0 + 2.0 * u * t * c.0 + t * t * b.0, u * u * a.1 + 2.0 * u * t * c.1 + t * t * b.1)
+        })
+        .collect()
+}
+
+/// The points of connector `l` from `a` to `b` with its own changes (moved middle piece, bend).
+pub fn link_points(a: P, b: P, l: &Link, da: Option<P>, db: Option<P>) -> Vec<P> {
+    match l.route {
+        Route::Curve => curve_points(a, b, l.bulge.unwrap_or(BULGE)),
+        Route::Straight => route_points(a, b, Route::Straight, da, db),
+        Route::Ortho => {
+            let mut v = route_points(a, b, Route::Ortho, da, db);
+            if let (Some(m), 4) = (l.mid, v.len()) {
+                if (v[1].0 - v[2].0).abs() < 1e-9 {
+                    v[1].0 = m;
+                    v[2].0 = m;
+                } else {
+                    v[1].1 = m;
+                    v[2].1 = m;
+                }
+                tidy(&mut v);
+            }
+            v
+        }
+    }
+}
+
 /// A new connector from `a` to `b`.
 pub fn connector(id: u64, a: P, b: P, route: Route) -> Shape {
-    let mut s = Shape::poly(id, &route_points(a, b, route, None, None), false);
-    s.link = Some(Link { route, ..Link::default() });
+    let l = Link { route, ..Link::default() };
+    let mut s = Shape::poly(id, &link_points(a, b, &l, None, None), false);
+    s.link = Some(l);
     s
+}
+
+/// Where the handle of a connector's middle sits: the middle piece of a right-angled connector
+/// with three pieces, the top of a curve.
+pub fn bend_handle(s: &Shape) -> Option<P> {
+    let l = s.link.as_ref()?;
+    let p = s.path();
+    match l.route {
+        Route::Ortho if p.len() == 4 => Some(((p[1].0 + p[2].0) / 2.0, (p[1].1 + p[2].1) / 2.0)),
+        Route::Curve if p.len() > 2 => p.get(p.len() / 2).copied(),
+        _ => None,
+    }
+}
+
+/// Drag the middle handle of connector `s` to `at`: the middle piece moves across, a curve
+/// bends through `at`.
+pub fn bend_to(s: &mut Shape, at: P, da: Option<P>, db: Option<P>) {
+    let Some((a, b)) = link_ends(s) else { return };
+    let p = s.path();
+    let Some(l) = s.link.as_mut() else { return };
+    match l.route {
+        Route::Ortho if p.len() == 4 => l.mid = Some(if (p[1].0 - p[2].0).abs() < 1e-9 { at.0 } else { at.1 }),
+        Route::Curve => {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let len = dx.hypot(dy);
+            if len > 1e-9 {
+                let n = (-dy / len, dx / len);
+                let m = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+                let h = 2.0 * ((at.0 - m.0) * n.0 + (at.1 - m.1) * n.1);
+                l.bulge = Some((h / len).clamp(-5.0, 5.0));
+            }
+        }
+        _ => return,
+    }
+    reroute(s, a, b, da, db);
 }
 
 /// The two ends of a connector (or of any open shape) on the page.
@@ -141,8 +289,8 @@ pub fn link_ends(s: &Shape) -> Option<(P, P)> {
 
 /// Run connector `s` anew from `a` to `b`; everything but its geometry stays.
 pub fn reroute(s: &mut Shape, a: P, b: P, da: Option<P>, db: Option<P>) {
-    let route = s.link.as_ref().map(|l| l.route).unwrap_or_default();
-    let n = Shape::poly(s.id, &route_points(a, b, route, da, db), false);
+    let l = s.link.clone().unwrap_or_default();
+    let n = Shape::poly(s.id, &link_points(a, b, &l, da, db), false);
     s.kind = n.kind;
     s.pin = n.pin;
     s.w = n.w;
@@ -154,16 +302,42 @@ pub fn reroute(s: &mut Shape, a: P, b: P, da: Option<P>, db: Option<P>) {
     s.children.clear();
 }
 
-/// The place of glue point `g` and the shape it belongs to.
+/// The place of glue point `g` (glued to a shape) and the shape it belongs to.
 pub fn glue_pos<'a>(shapes: &'a [Shape], g: &Glue) -> Option<(&'a Shape, P)> {
+    if g.line.is_some() {
+        return None;
+    }
     let s = shapes.iter().find(|s| s.id == g.shape)?;
-    let p = s.conn_points().get(g.point).copied()?;
+    let p = match s.conn_points().get(g.point) {
+        Some(p) => *p,
+        None if g.dynamic => s.pin,
+        None => return None,
+    };
     Some((s, p))
+}
+
+/// The connection point of `s` nearest `toward` (its index), or its centre when it has none.
+pub fn nearest_point(s: &Shape, toward: P) -> (P, usize) {
+    let d = |p: &P| (p.0 - toward.0).hypot(p.1 - toward.1);
+    s.conn_points().into_iter().enumerate().min_by(|a, b| d(&a.1).total_cmp(&d(&b.1))).map_or((s.pin, REF_POINT), |(i, p)| (p, i))
 }
 
 /// The connection point at `p` of the topmost shape that is no connector and not in `skip`.
 pub fn glue_at(shapes: &[Shape], p: P, skip: &[u64]) -> Option<Glue> {
-    shapes.iter().rev().filter(|s| s.link.is_none() && !skip.contains(&s.id)).find_map(|s| s.conn_points().iter().position(|q| near(*q, p)).map(|i| Glue { shape: s.id, point: i }))
+    shapes.iter().rev().filter(|s| s.link.is_none() && !skip.contains(&s.id)).find_map(|s| s.conn_points().iter().position(|q| near(*q, p)).map(|i| Glue::point(s.id, i)))
+}
+
+/// The topmost shape (no connector, not in `skip`) whose box holds `p`.
+pub fn shape_over(shapes: &[Shape], p: P, skip: &[u64]) -> Option<u64> {
+    shapes
+        .iter()
+        .rev()
+        .filter(|s| s.link.is_none() && !skip.contains(&s.id))
+        .find(|s| {
+            let l = s.to_local(p);
+            l.0.abs() <= s.w / 2.0 + EPS && l.1.abs() <= s.h / 2.0 + EPS
+        })
+        .map(|s| s.id)
 }
 
 /// Whether shape `a` hangs (directly or through others) on shape `b`.
@@ -179,7 +353,7 @@ pub fn hangs_on(shapes: &[Shape], a: u64, b: u64) -> bool {
         }
         seen.push(x);
         if let Some(s) = shapes.iter().find(|s| s.id == x) {
-            todo.extend(s.stuck.iter().map(|st| st.to));
+            todo.extend(s.stuck.iter().filter(|st| st.line.is_none()).map(|st| st.to));
         }
     }
     false
@@ -195,7 +369,7 @@ pub fn sticks_for(s: &Shape, shapes: &[Shape], skip: &[u64]) -> Vec<Stick> {
             if hangs_on(shapes, c.id, s.id) {
                 continue;
             }
-            out.push(Stick { own, to: c.id, point, turn: s.angle - c.angle });
+            out.push(Stick { own, to: c.id, point, turn: s.angle - c.angle, line: None });
             break;
         }
     }
@@ -207,7 +381,7 @@ pub fn sticks_for(s: &Shape, shapes: &[Shape], skip: &[u64]) -> Vec<Stick> {
 pub fn followers(shapes: &[Shape], ids: &[u64]) -> Vec<u64> {
     let mut set: Vec<u64> = ids.to_vec();
     loop {
-        let more: Vec<u64> = shapes.iter().filter(|s| !set.contains(&s.id) && s.stuck.iter().any(|st| set.contains(&st.to))).map(|s| s.id).collect();
+        let more: Vec<u64> = shapes.iter().filter(|s| !set.contains(&s.id) && s.stuck.iter().any(|st| st.line.is_none() && set.contains(&st.to))).map(|s| s.id).collect();
         if more.is_empty() {
             break;
         }
@@ -216,7 +390,7 @@ pub fn followers(shapes: &[Shape], ids: &[u64]) -> Vec<u64> {
     let links: Vec<u64> = shapes
         .iter()
         .filter(|s| !set.contains(&s.id))
-        .filter(|s| s.link.as_ref().is_some_and(|l| [&l.begin, &l.end].iter().any(|g| g.as_ref().is_some_and(|g| set.contains(&g.shape)))))
+        .filter(|s| s.link.as_ref().is_some_and(|l| [&l.begin, &l.end].iter().any(|g| g.as_ref().is_some_and(|g| g.line.is_none() && set.contains(&g.shape)))))
         .map(|s| s.id)
         .collect();
     set.extend(links);
@@ -244,6 +418,7 @@ pub fn seen(shapes: &[Shape]) -> Seen {
 
 /// Whether anything among `shapes` is glued.
 pub fn any_glue(shapes: &[Shape]) -> bool {
+    // (Line glue counts too: it is kept in the same places.)
     shapes.iter().any(|s| !s.stuck.is_empty() || s.link.as_ref().is_some_and(|l| l.begin.is_some() || l.end.is_some()))
 }
 
@@ -266,6 +441,10 @@ pub fn resolve(shapes: &mut [Shape], before: &Seen) -> bool {
             let mut placed = false;
             let mut touched = false;
             for st in &shapes[i].stuck {
+                if st.line.is_some() {
+                    keep.push(st.clone());
+                    continue;
+                }
                 let Some(c) = shapes.iter().find(|c| c.id == st.to) else {
                     touched = true;
                     continue;
@@ -312,7 +491,21 @@ pub fn resolve(shapes: &mut [Shape], before: &Seen) -> bool {
             let mut glues = [l.begin.clone(), l.end.clone()];
             let mut moved = false;
             for k in 0..2 {
-                let Some(g) = glues[k].clone() else { continue };
+                let Some(mut g) = glues[k].clone() else { continue };
+                if g.line.is_some() {
+                    continue;
+                }
+                if g.dynamic {
+                    // The point nearest the other end (or the other shape's centre).
+                    let other = match &glues[1 - k] {
+                        Some(o) if o.dynamic && o.line.is_none() => shapes.iter().find(|s| s.id == o.shape).map_or(ends[1 - k], |s| s.pin),
+                        _ => ends[1 - k],
+                    };
+                    if let Some(t) = shapes.iter().find(|s| s.id == g.shape) {
+                        g.point = nearest_point(t, other).1;
+                        glues[k] = Some(g.clone());
+                    }
+                }
                 match glue_pos(shapes, &g) {
                     None => glues[k] = None,
                     Some((t, tp)) => {
@@ -350,6 +543,191 @@ pub fn resolve(shapes: &mut [Shape], before: &Seen) -> bool {
     any
 }
 
+// ---- Gluing to guides and construction lines ----
+
+/// The guides, guide cross arms and construction lines of page `p`.
+pub fn page_lines(p: &PageSettings) -> Lines {
+    let mut v = Lines::new();
+    let f = |x: f32| f64::from(x);
+    for (i, g) in p.guides.iter().enumerate() {
+        let e = if g.vertical { Endless { at: (f(g.pos), 0.0), angle: 90.0 } } else { Endless { at: (0.0, f(g.pos)), angle: 0.0 } };
+        v.push((LineRef::Guide(i), e));
+    }
+    for (i, c) in p.crosses.iter().enumerate() {
+        v.push((LineRef::Cross(i, true), Endless { at: (f(c.x), f(c.y)), angle: 90.0 }));
+        v.push((LineRef::Cross(i, false), Endless { at: (f(c.x), f(c.y)), angle: 0.0 }));
+    }
+    for (i, c) in p.clines.iter().enumerate() {
+        v.push((LineRef::CLine(i), Endless { at: (f(c.point.0), f(c.point.1)), angle: f(c.angle) }));
+    }
+    v
+}
+
+/// The point of line `l` nearest `p`.
+pub fn foot(l: &Endless, p: P) -> P {
+    let (s, c) = l.angle.to_radians().sin_cos();
+    let t = (p.0 - l.at.0) * c + (p.1 - l.at.1) * s;
+    (l.at.0 + t * c, l.at.1 + t * s)
+}
+
+/// Lines are kept in f32: a point within this distance (mm) lies on the line.
+const LINE_EPS: f64 = 2e-3;
+
+fn on(l: &Endless, p: P) -> bool {
+    let f = foot(l, p);
+    (f.0 - p.0).hypot(f.1 - p.1) <= LINE_EPS
+}
+
+/// The same line (geometrically) as `l`.
+fn same(a: &Endless, b: &Endless) -> bool {
+    on(a, b.at) && ((a.angle - b.angle).rem_euclid(180.0).min((b.angle - a.angle).rem_euclid(180.0)) < 1e-3)
+}
+
+/// The line `p` lies on, if any.
+pub fn line_at(lines: &Lines, p: P) -> Option<LineRef> {
+    lines.iter().find(|(_, l)| on(l, p)).map(|(r, _)| *r)
+}
+
+/// The point of `s` that sticks with `own` ([`REF_POINT`]: the reference point).
+fn own_point(s: &Shape, own: usize) -> Option<P> {
+    if own == REF_POINT { Some(s.ref_point()) } else { s.conn_points().get(own).copied() }
+}
+
+/// The points of `s` lying on lines: its connection points, or its reference point if it has none.
+pub fn line_sticks(s: &Shape, lines: &Lines) -> Vec<Stick> {
+    let pts = s.conn_points();
+    let own: Vec<(usize, P)> = if pts.is_empty() { vec![(REF_POINT, s.ref_point())] } else { pts.into_iter().enumerate().collect() };
+    let mut out: Vec<Stick> = Vec::new();
+    for (i, p) in own {
+        if let Some(r) = line_at(lines, p)
+            && !out.iter().any(|x| x.line == Some(r))
+        {
+            out.push(Stick::on_line(i, r));
+        }
+    }
+    out
+}
+
+/// After lines were added or removed: line glue follows its line to its new place in the lists
+/// (found by its geometry, also when a cross was split into guides); glue to a removed line goes.
+pub fn remap_lines(shapes: &mut [Shape], before: &Lines, now: &Lines) {
+    let map = |r: LineRef| -> Option<LineRef> {
+        let (_, l) = before.iter().find(|(x, _)| *x == r)?;
+        now.iter().find(|(_, m)| same(l, m)).map(|(x, _)| *x)
+    };
+    for s in shapes.iter_mut() {
+        s.stuck.retain_mut(|st| match st.line {
+            Some(r) => match map(r) {
+                Some(n) => {
+                    st.line = Some(n);
+                    true
+                }
+                None => false,
+            },
+            None => true,
+        });
+        if let Some(l) = s.link.as_mut() {
+            for g in [&mut l.begin, &mut l.end] {
+                if let Some(r) = g.as_ref().and_then(|x| x.line) {
+                    *g = map(r).map(Glue::line);
+                }
+            }
+        }
+    }
+}
+
+/// Bring what is glued to lines back onto them: when a line moved, the shape or connector end
+/// moves across onto it; when the shape (or connector) itself moved away, it comes loose.
+/// `before` are the shape placements, `lines_before` the lines before the change (the same
+/// lists as `lines`). Whether anything changed.
+pub fn resolve_lines(shapes: &mut [Shape], before: &Seen, lines_before: &Lines, lines: &Lines) -> bool {
+    let changed = |s: &Shape| before.get(&s.id).is_none_or(|v| *v != placement(s));
+    let line_moved = |r: LineRef| -> bool {
+        match (lines_before.iter().find(|(x, _)| *x == r), lines.iter().find(|(x, _)| *x == r)) {
+            (Some((_, a)), Some((_, b))) => a != b,
+            _ => true,
+        }
+    };
+    let get = |r: LineRef| lines.iter().find(|(x, _)| *x == r).map(|(_, l)| *l);
+    let mut any = false;
+    for i in 0..shapes.len() {
+        if shapes[i].stuck.iter().any(|st| st.line.is_some()) {
+            let mut s = shapes[i].clone();
+            let moved_itself = changed(&s);
+            let mut keep = Vec::new();
+            let mut touched = false;
+            for st in shapes[i].stuck.clone() {
+                let Some(r) = st.line else {
+                    keep.push(st);
+                    continue;
+                };
+                let (Some(l), Some(p)) = (get(r), own_point(&s, st.own)) else {
+                    touched = true;
+                    continue;
+                };
+                if on(&l, p) {
+                    keep.push(st);
+                    continue;
+                }
+                touched = true;
+                if moved_itself && !line_moved(r) {
+                    continue;
+                }
+                let f = foot(&l, p);
+                s.shift((f.0 - p.0, f.1 - p.1));
+                keep.push(st);
+            }
+            if touched {
+                s.stuck = keep;
+                shapes[i] = s;
+                any = true;
+            }
+        }
+        let Some(link) = shapes[i].link.clone() else { continue };
+        if ![&link.begin, &link.end].iter().any(|g| g.as_ref().is_some_and(|g| g.line.is_some())) {
+            continue;
+        }
+        let Some((a, b)) = link_ends(&shapes[i]) else { continue };
+        let moved_itself = changed(&shapes[i]);
+        let mut ends = [a, b];
+        let mut glues = [link.begin.clone(), link.end.clone()];
+        let mut moved = false;
+        for k in 0..2 {
+            let Some(r) = glues[k].as_ref().and_then(|g| g.line) else { continue };
+            let Some(l) = get(r) else {
+                glues[k] = None;
+                continue;
+            };
+            if on(&l, ends[k]) {
+                continue;
+            }
+            if moved_itself && !line_moved(r) {
+                glues[k] = None;
+            } else {
+                ends[k] = foot(&l, ends[k]);
+                moved = true;
+            }
+        }
+        // Ends glued to shapes keep the direction in which they leave them.
+        let dir = |g: &Option<Glue>| g.as_ref().and_then(|g| glue_pos(shapes, g)).and_then(|(t, p)| exit_dir(t, p));
+        let (da, db) = (dir(&glues[0]), dir(&glues[1]));
+        let [begin, end] = glues;
+        let s = &mut shapes[i];
+        if begin != link.begin || end != link.end {
+            if let Some(x) = s.link.as_mut() {
+                x.begin = begin;
+                x.end = end;
+            }
+            any = true;
+        }
+        if moved {
+            reroute(s, ends[0], ends[1], da, db);
+            any = true;
+        }
+    }
+    any
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -380,7 +758,7 @@ mod tests {
         let (pa, pb) = (a.conn_points()[1], b.conn_points()[3]);
         assert_eq!((pa, pb), ((20.0, 5.0), (60.0, 35.0)));
         let mut c = connector(3, pa, pb, Route::Ortho);
-        c.link = Some(Link { route: Route::Ortho, begin: glue_at(&[a.clone()], pa, &[]), end: Some(Glue { shape: 2, point: 3 }) });
+        c.link = Some(Link { route: Route::Ortho, begin: glue_at(&[a.clone()], pa, &[]), end: Some(Glue::point(2, 3)), ..Link::default() });
         let mut v = vec![a, b, c];
         let before = seen(&v);
         v[1].shift((0.0, 20.0));
@@ -403,7 +781,7 @@ mod tests {
         dev.set_conn_page(&[(0.0, 90.0)]);
         let mut v = vec![cab, dev];
         let st = sticks_for(&v[1], &v, &[]);
-        assert_eq!(st, vec![Stick { own: 0, to: 1, point: 0, turn: 0.0 }]);
+        assert_eq!(st, vec![Stick { own: 0, to: 1, point: 0, turn: 0.0, line: None }]);
         v[1].stuck = st;
         assert!(sticks_for(&v[0], &v, &[]).is_empty(), "no stick back to a shape that hangs on it");
         let before = seen(&v);
@@ -430,13 +808,71 @@ mod tests {
         b.set_conn_page(&[(10.0, 10.0), (20.0, 20.0)]);
         let mut c = rect(3, 20.0, 20.0, 10.0, 10.0);
         c.set_conn_page(&[(20.0, 20.0)]);
-        b.stuck = vec![Stick { own: 0, to: 1, point: 0, turn: 0.0 }];
-        c.stuck = vec![Stick { own: 0, to: 2, point: 1, turn: 0.0 }];
+        b.stuck = vec![Stick { own: 0, to: 1, point: 0, turn: 0.0, line: None }];
+        c.stuck = vec![Stick { own: 0, to: 2, point: 1, turn: 0.0, line: None }];
         let mut v = vec![c, b, a];
         assert_eq!(followers(&v, &[1]), vec![2, 3]);
         let before = seen(&v);
         v[2].shift((5.0, 0.0));
         resolve(&mut v, &before);
         assert_eq!(v[0].pin, (30.0, 25.0), "two steps down the chain");
+    }
+
+    #[test]
+    fn dynamic_ends_take_the_nearest_point() {
+        let a = rect(1, 0.0, 0.0, 20.0, 10.0);
+        let b = rect(2, 60.0, 0.0, 20.0, 10.0);
+        let mut c = connector(3, (20.0, 5.0), (60.0, 5.0), Route::Ortho);
+        let dynamic = |shape| Some(Glue { shape, point: 0, dynamic: true, line: None });
+        c.link = Some(Link { begin: dynamic(1), end: dynamic(2), ..Link::default() });
+        let mut v = vec![a, b, c];
+        let before = seen(&v);
+        // b goes above a: the ends switch to the top of a and the bottom of b.
+        v[1].shift((-60.0, 50.0));
+        resolve(&mut v, &before);
+        assert_eq!(link_ends(&v[2]), Some(((10.0, 10.0), (10.0, 50.0))));
+    }
+
+    #[test]
+    fn middle_pieces_and_curves_bend() {
+        let mut c = connector(1, (0.0, 0.0), (40.0, 20.0), Route::Ortho);
+        assert_eq!(c.path().len(), 4);
+        bend_to(&mut c, (30.0, 7.0), None, None);
+        assert_eq!(c.path()[1], (30.0, 0.0), "the vertical piece moved to x = 30");
+        assert_eq!(bend_handle(&c), Some((30.0, 10.0)));
+        let mut k = connector(2, (0.0, 0.0), (40.0, 0.0), Route::Curve);
+        let top = bend_handle(&k).unwrap_or_default();
+        assert!((top.1 - 5.0).abs() < 1e-9, "a quarter of the length, half of it at the top: {top:?}");
+        bend_to(&mut k, (20.0, -8.0), None, None);
+        assert!((bend_handle(&k).unwrap_or_default().1 + 8.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn glue_to_lines_follows_moves_and_removals() {
+        let mut page = PageSettings::default();
+        page.guides.push(crate::page::Guide { vertical: true, pos: 50.0 });
+        page.guides.push(crate::page::Guide { vertical: false, pos: 80.0 });
+        let lines = page_lines(&page);
+        let mut r = rect(1, 50.0, 10.0, 20.0, 10.0);
+        r.set_conn_page(&[(50.0, 15.0)]);
+        r.stuck = line_sticks(&r, &lines);
+        assert_eq!(r.stuck, vec![Stick::on_line(0, LineRef::Guide(0))]);
+        let mut c = connector(2, (0.0, 80.0), (30.0, 30.0), Route::Straight);
+        c.link = Some(Link { route: Route::Straight, begin: Some(Glue::line(LineRef::Guide(1))), ..Link::default() });
+        let mut v = vec![r, c];
+        let before = seen(&v);
+        let mut moved = page.clone();
+        moved.guides[0].pos = 70.0;
+        moved.guides[1].pos = 90.0;
+        resolve_lines(&mut v, &before, &lines, &page_lines(&moved));
+        let q = v[0].conn_points()[0];
+        assert!((q.0 - 70.0).abs() < 1e-9 && (q.1 - 15.0).abs() < 1e-9, "the shape went with the guide: {q:?}");
+        assert_eq!(link_ends(&v[1]).map(|e| e.0), Some((0.0, 90.0)), "the end too");
+        // The first guide is removed: the shape lets go, the end keeps its (renumbered) guide.
+        let mut fewer = moved.clone();
+        fewer.guides.remove(0);
+        remap_lines(&mut v, &page_lines(&moved), &page_lines(&fewer));
+        assert!(v[0].stuck.is_empty());
+        assert_eq!(v[1].link.as_ref().and_then(|l| l.begin.as_ref()).and_then(|g| g.line), Some(LineRef::Guide(0)));
     }
 }

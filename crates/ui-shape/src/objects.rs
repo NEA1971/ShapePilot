@@ -535,6 +535,7 @@ impl ShapeApp {
                         match handle {
                             Handle::Size(x, y) => s.resize(x, y, c, mods.shift),
                             Handle::LineEnd(e) if o.link.is_some() => self.drag_link_end(&mut s, e, c),
+                            Handle::Bend => self.bend_link(&mut s, c),
                             Handle::LineEnd(e) => s.move_end(e, if mods.shift { constrain(Kind::Line, o.ends().0, c) } else { c }),
                             Handle::Rotate => {
                                 // Turn around the reference point by as much as the pointer turned
@@ -759,6 +760,7 @@ impl ShapeApp {
         if self.canvas.drag == crate::canvas::Drag::None {
             match handle {
                 Some((_, Handle::Rotate)) => ctx.set_cursor_icon(CursorIcon::Alias),
+                Some((_, Handle::Bend)) => ctx.set_cursor_icon(CursorIcon::Move),
                 Some((_, Handle::LineEnd(_))) => ctx.set_cursor_icon(CursorIcon::Crosshair),
                 Some((_, Handle::Size(x, y))) => ctx.set_cursor_icon(match (x, y) {
                     (0, _) => CursorIcon::ResizeVertical,
@@ -865,9 +867,11 @@ impl ShapeApp {
                 self.glue_moved(&moved);
                 self.history.push(orig);
             }
-            ObjDrag::Handle { id, orig, .. } => {
-                if self.shapes.iter().any(|s| s.id == id && s.link.is_some()) {
-                    self.glue_link_ends(id);
+            ObjDrag::Handle { id, handle, orig, .. } => {
+                if let Handle::LineEnd(e) = handle
+                    && self.shapes.iter().any(|s| s.id == id && s.link.is_some())
+                {
+                    self.glue_link_ends(id, Some(e), true);
                 }
                 if orig != self.shapes {
                     self.history.push(orig);
@@ -1091,7 +1095,7 @@ impl ShapeApp {
                         let is_ref = match h {
                             Handle::Size(x, y) => (x, y) == s.refp,
                             Handle::LineEnd(e) => s.refp.0 == if e == 0 { -1 } else { 1 },
-                            Handle::Rotate => false,
+                            Handle::Rotate | Handle::Bend => false,
                         };
                         let r = Rect::from_center_size(q, vec2(7.0, 7.0));
                         painter.rect(r, 1.0, if is_ref { blue } else { Color32::WHITE }, Stroke::new(1.2, blue), StrokeKind::Middle);

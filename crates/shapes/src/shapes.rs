@@ -192,6 +192,8 @@ pub enum Handle {
     LineEnd(u8),
     /// Turning handle above the top edge.
     Rotate,
+    /// Middle of a connector: moves its middle piece or bends its curve.
+    Bend,
 }
 
 fn rot(v: P, deg: f64) -> P {
@@ -888,7 +890,9 @@ impl Shape {
         }
         // A connector is changed at its ends.
         if self.link.is_some() {
-            return crate::glue::link_ends(self).map(|(a, b)| vec![(Handle::LineEnd(0), a), (Handle::LineEnd(1), b)]).unwrap_or_default();
+            let mut v: Vec<(Handle, P)> = crate::glue::link_ends(self).map(|(a, b)| vec![(Handle::LineEnd(0), a), (Handle::LineEnd(1), b)]).unwrap_or_default();
+            v.extend(crate::glue::bend_handle(self).map(|p| (Handle::Bend, p)));
+            return v;
         }
         let (a, b) = (self.w / 2.0, self.h / 2.0);
         let mut v = Vec::new();

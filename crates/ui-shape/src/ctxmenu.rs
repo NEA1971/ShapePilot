@@ -41,13 +41,7 @@ impl ShapeApp {
         }
         // Connectors: how they run.
         if self.only_links_selected() {
-            let now = self.selected_route();
-            for (r, t) in [(crate::glue::Route::Ortho, "link.ortho"), (crate::glue::Route::Straight, "link.straight")] {
-                if ui.radio(now == Some(r), tr(lang, t)).clicked() {
-                    self.set_link_route(r);
-                    ui.close();
-                }
-            }
+            self.link_choices(ui, true);
             ui.separator();
         }
         let editable = n == 1 && self.selected_shape().is_some_and(|s| s.point_editable() || s.kind == Kind::Group);

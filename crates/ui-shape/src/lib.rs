@@ -243,8 +243,11 @@ pub struct ShapeApp {
     master_ask: Option<masteredit::MasterAsk>,
     /// The connector tool is on.
     link_tool: bool,
-    /// Where the shapes were after the last frame (to see what moved, for gluing).
+    /// Where the shapes and the page's lines were after the last frame (to see what moved, for
+    /// gluing), and on which page (and whether on a master page).
     glue_seen: glue::Seen,
+    lines_seen: glue::Lines,
+    glue_page: (usize, bool),
 }
 
 /// The colour a colour button sets (its menu shows the palette).
@@ -339,6 +342,8 @@ impl ShapeApp {
             master_ask: None,
             link_tool: false,
             glue_seen: glue::Seen::new(),
+            lines_seen: glue::Lines::new(),
+            glue_page: (usize::MAX, false),
         }
     }
 
@@ -753,6 +758,7 @@ impl ShapeApp {
             "tool.pointer" => self.set_draw_tool(None),
             "tool.connection_point" => self.set_conn_tool(true),
             "tool.connector" => self.set_link_tool(true),
+            "shape.connect" => self.connect_selected(),
             "tool.text_block" => self.set_tb_tool(true),
             "tool.edit_points" => self.set_pts_tool(true),
             "draw.polyline" => self.set_draw_tool(Some(shapes::Kind::Poly)),
