@@ -309,3 +309,77 @@ fn a_new_key_is_recorded_and_conflicts_are_asked() {
     let s = st(&h);
     assert!(s.as_ref().is_some_and(|s| s.recording == Some("shape.group") && s.key_note.is_some()));
 }
+
+impl H {
+    fn right_click(&mut self, p: Pos2) {
+        self.pause();
+        self.frame(vec![Event::PointerMoved(p)]);
+        self.frame(vec![Event::PointerButton { pos: p, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE }]);
+        self.frame(vec![Event::PointerButton { pos: p, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE }]);
+        self.frame(vec![]);
+    }
+
+    fn esc(&mut self) {
+        self.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+        self.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE }]);
+        self.frame(vec![]);
+    }
+
+    fn menu_open(&self) -> bool {
+        egui::Popup::is_any_open(&self.ctx)
+    }
+}
+
+#[test]
+fn right_click_selects_and_esc_only_closes_the_menu() {
+    let mut h = H::new();
+    let a = h.add(Shape::from_drag(0, Kind::Rect, (20.0, 20.0), (40.0, 40.0)));
+    let b = h.add(Shape::from_drag(0, Kind::Ellipse, (60.0, 20.0), (80.0, 40.0)));
+    h.right_click(h.at((30.0, 30.0)));
+    assert_eq!(h.app.sel, vec![a], "right-click selects the shape");
+    assert!(h.app.canvas.menu_obj && h.menu_open(), "the menu for shapes is open");
+    h.esc();
+    assert!(!h.menu_open(), "Esc closes the menu");
+    assert_eq!(h.app.sel, vec![a], "Esc with a menu open keeps the selection");
+    // Inside a selection of several shapes the selection stays.
+    h.app.sel = vec![a, b];
+    h.right_click(h.at((70.0, 30.0)));
+    assert_eq!(h.app.sel, vec![a, b]);
+    assert!(h.app.canvas.menu_obj);
+    h.esc();
+    // On the empty page: the page menu, the selection stays as it is.
+    h.right_click(h.at((150.0, 150.0)));
+    assert!(!h.app.canvas.menu_obj && h.menu_open(), "the page menu is open");
+    h.esc();
+    assert!(!h.menu_open());
+}
+
+#[test]
+fn many_pages_scroll_and_keep_the_active_tab_in_view() {
+    let mut h = H::new();
+    for _ in 0..40 {
+        h.app.add_page();
+    }
+    for _ in 0..30 {
+        h.frame(vec![]);
+    }
+    assert_eq!(h.app.current, 40);
+    assert!(h.app.tab_overflow, "the tabs do not fit any more");
+    assert!(h.app.tab_scroll > 0.0, "the last page's tab was scrolled into view");
+    h.app.switch_page(0);
+    for _ in 0..30 {
+        h.frame(vec![]);
+    }
+    assert!(h.app.tab_scroll < 1.0, "back to the first tab: {}", h.app.tab_scroll);
+}
+
+#[test]
+fn right_click_in_the_side_bar_opens_its_menu() {
+    let mut h = H::new();
+    assert!(h.app.bars.bar(crate::sidebar::Side::Left).open, "the stencils bar is open");
+    h.right_click(pos2(100.0, 760.0));
+    let id = egui::Id::new(("sp_bar_menu", crate::sidebar::Side::Left));
+    assert!(egui::Popup::is_id_open(&h.ctx, id), "the bar's menu is open");
+    h.esc();
+    assert!(!egui::Popup::is_id_open(&h.ctx, id));
+}

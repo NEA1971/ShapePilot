@@ -11,6 +11,7 @@
 
 mod canvas;
 mod clines;
+mod ctxmenu;
 pub mod commands;
 mod dialogs;
 mod keys;
@@ -199,8 +200,12 @@ pub struct ShapeApp {
     output: output::Output,
     /// Clipboard work asked for by a command.
     clip_ask: Option<arrange::ClipAsk>,
-    /// The align or distribute window.
-    arrange_win: Option<arrange::ArrangeWin>,
+    /// "Hier einfügen": the page point and until when the clipboard may arrive (time).
+    paste_at: Option<(shapes::P, f64)>,
+    /// Page tabs: scroll offset seen last, whether they overflow, the page last made visible.
+    tab_scroll: f32,
+    tab_overflow: bool,
+    tab_shown: Option<usize>,
     /// Points clicked so far with the polyline or arc tool.
     click_pts: Vec<shapes::P>,
     /// The document stencil: masters used in the drawing.
@@ -267,7 +272,10 @@ impl ShapeApp {
             file_dialog: None,
             output: output::Output::default(),
             clip_ask: None,
-            arrange_win: None,
+            paste_at: None,
+            tab_scroll: 0.0,
+            tab_overflow: false,
+            tab_shown: None,
             click_pts: Vec::new(),
             doc_masters: Vec::new(),
             stencils: stencils::Stencils::default(),
@@ -451,7 +459,6 @@ impl ShapeApp {
         self.color_dialog(ui.ctx());
         self.file_windows(ui.ctx());
         self.output_windows(ui.ctx());
-        self.arrange_window(ui.ctx());
         self.stencil_windows(ui.ctx());
         self.clipboard_frame(ui.ctx());
         self.drag_label(ui.ctx());
@@ -466,6 +473,10 @@ impl ShapeApp {
     fn keys(&mut self, ctx: &egui::Context) {
         // While the settings wait for a new key, the keys are theirs.
         if matches!(&self.dialog, Some(dialogs::Dialog::Settings(s)) if s.recording.is_some()) {
+            return;
+        }
+        // Esc with a menu open only closes the menu (egui does that), nothing else.
+        if egui::Popup::is_any_open(ctx) && ctx.input(|i| i.key_pressed(Key::Escape)) {
             return;
         }
         // The shortcuts (the user's own or the defaults); the file ones work while typing too.
@@ -674,8 +685,30 @@ impl ShapeApp {
             "shape.back" => self.reorder(true, false),
             "shape.forward" => self.reorder(false, true),
             "shape.backward" => self.reorder(false, false),
-            "shape.align" => self.arrange_win = Some(arrange::ArrangeWin::Align),
-            "shape.distribute" => self.arrange_win = Some(arrange::ArrangeWin::Distribute),
+            // These two are menus; run on their own (command search) they show what they need.
+            "shape.align" => self.set_status(self.t("arr.need_two")),
+            "shape.distribute" => self.set_status(self.t("arr.need_three")),
+            "align.left" => self.align(arrange::Align::Left),
+            "align.center" => self.align(arrange::Align::Center),
+            "align.right" => self.align(arrange::Align::Right),
+            "align.top" => self.align(arrange::Align::Top),
+            "align.middle" => self.align(arrange::Align::Middle),
+            "align.bottom" => self.align(arrange::Align::Bottom),
+            "dist.across" => self.distribute(true),
+            "dist.up" => self.distribute(false),
+            "edit.text" => {
+                if let Some(id) = self.selected_shape().map(|s| s.id) {
+                    self.start_text_edit(id);
+                }
+            }
+            "edit.paste_here" => {
+                let at = self.canvas.menu_at.unwrap_or(self.canvas.view.center);
+                self.paste_at = Some(((f64::from(at.0), f64::from(at.1)), f64::INFINITY));
+                self.clip_ask = Some(arrange::ClipAsk::Paste);
+            }
+            "shape.close" => self.close_selected_shapes(),
+            "shape.add_to_group" => self.add_to_group(),
+            "page.duplicate" => self.duplicate_page(self.current),
             "shape.flip_h" => self.flip_selection(true),
             "shape.flip_v" => self.flip_selection(false),
             "shape.rotate_left" => self.turn_selection(90.0),
@@ -769,7 +802,10 @@ impl ShapeApp {
     /// A command button with its tooltip and context menu (Quick Access Toolbar).
     fn button(&mut self, ui: &mut egui::Ui, id: &'static str, look: Look, clicked: &mut Option<String>) -> egui::Response {
         let resp = cmd_button(ui, self.lang, id, look, commands::is_active(id), self.checked(id));
-        if resp.clicked() {
+        if let Some(entries) = commands::submenu(id) {
+            // A button with a menu (Ausrichten, Verteilen).
+            egui::Popup::menu(&resp).show(|ui| self.menu_entries(ui, entries, clicked));
+        } else if resp.clicked() {
             *clicked = Some(id.to_string());
         }
         // Format Painter stays on with a double click.

@@ -37,6 +37,7 @@ impl Default for PageEntry {
 enum TabAct {
     Switch(usize),
     Add,
+    Duplicate(usize),
     Delete(usize),
     StartRename(usize),
     Rename(usize, String),
@@ -112,6 +113,29 @@ impl ShapeApp {
         self.page = self.pages[at].settings.clone();
         self.load_page_shapes();
         self.canvas.fit = Some(crate::canvas::Fit::WholePage);
+        self.canvas.selected = None;
+    }
+
+    /// A copy of page `i` with everything on it, right after it, made the active page.
+    pub(crate) fn duplicate_page(&mut self, i: usize) {
+        if self.pages.len() >= 999 || i >= self.pages.len() {
+            return;
+        }
+        self.sync_page();
+        let mut entry = self.pages[i].clone();
+        entry.history = Default::default();
+        let base = entry.name.clone();
+        entry.name = (2..).map(|n| format!("{base} ({n})")).find(|n| !self.pages.iter().any(|p| &p.name == n)).unwrap_or(base);
+        let view = entry.view;
+        let at = i + 1;
+        self.pages.insert(at, entry);
+        self.current = at;
+        self.page = self.pages[at].settings.clone();
+        self.load_page_shapes();
+        match view {
+            Some(v) => self.canvas.view = v,
+            None => self.canvas.fit = Some(crate::canvas::Fit::WholePage),
+        }
         self.canvas.selected = None;
     }
 
@@ -208,78 +232,134 @@ impl ShapeApp {
         let current = self.current;
         let count = names.len();
         let renaming = self.renaming.clone();
+        // Scroll by the arrows; make the active tab visible when it changed.
+        let mut scroll_by = 0.0;
+        let reveal = self.tab_shown != Some(current);
+        let overflow = self.tab_overflow;
+        let offset = self.tab_scroll;
+        let mut seen: Option<(f32, bool)> = None;
         egui::Panel::bottom("sp_pages").exact_size(24.0).show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                for (i, name) in names.iter().enumerate() {
-                    if let Some((ri, text)) = &renaming
-                        && *ri == i
-                    {
-                        let mut t = text.clone();
-                        let r = ui.add(egui::TextEdit::singleline(&mut t).desired_width(110.0));
-                        r.request_focus();
-                        let (enter, esc) = ui.input(|inp| (inp.key_pressed(egui::Key::Enter), inp.key_pressed(egui::Key::Escape)));
-                        if esc {
-                            acts.push(TabAct::StartRename(usize::MAX));
-                        } else if enter || r.lost_focus() {
-                            acts.push(TabAct::Rename(i, t));
-                        } else {
-                            acts.push(TabAct::Rename(usize::MAX - 1, t));
-                        }
-                        continue;
+                if overflow {
+                    if ui.add(egui::Button::new("◀").small().frame(false)).on_hover_text(tr(lang, "pages.prev")).clicked() {
+                        scroll_by -= 160.0;
                     }
-                    let r = ui.selectable_label(i == current, name.as_str()).on_hover_text(tr(lang, "pages.tab_hint"));
-                    if r.double_clicked() {
-                        acts.push(TabAct::StartRename(i));
-                    } else if r.clicked() {
-                        acts.push(TabAct::Switch(i));
+                    if ui.add(egui::Button::new("▶").small().frame(false)).on_hover_text(tr(lang, "pages.next")).clicked() {
+                        scroll_by += 160.0;
                     }
-                    r.context_menu(|ui| {
-                        if ui.button(tr(lang, "insert.page")).clicked() {
-                            acts.push(TabAct::Switch(i));
-                            acts.push(TabAct::Add);
-                            ui.close();
-                        }
-                        if ui.button(tr(lang, "pages.rename")).clicked() {
-                            acts.push(TabAct::StartRename(i));
-                            ui.close();
-                        }
-                        if ui.add_enabled(count > 1, egui::Button::new(tr(lang, "pages.delete"))).clicked() {
-                            acts.push(TabAct::Delete(i));
-                            ui.close();
-                        }
-                        ui.separator();
-                        if ui.add_enabled(i > 0, egui::Button::new(tr(lang, "pages.left"))).clicked() {
-                            acts.push(TabAct::Move(i, -1));
-                            ui.close();
-                        }
-                        if ui.add_enabled(i + 1 < count, egui::Button::new(tr(lang, "pages.right"))).clicked() {
-                            acts.push(TabAct::Move(i, 1));
-                            ui.close();
-                        }
-                        ui.separator();
-                        ui.menu_button(tr(lang, "setup.title"), |ui| {
-                            if ui.button(tr(lang, "setup.format")).clicked() {
-                                acts.push(TabAct::Switch(i));
-                                acts.push(TabAct::Setup(true));
-                                ui.close();
+                }
+                // Room for "+" and the page list on the right.
+                let room = (ui.available_width() - if overflow { 130.0 } else { 30.0 }).max(60.0);
+                let mut area = egui::ScrollArea::horizontal()
+                    .id_salt("sp_page_tabs")
+                    .max_width(room)
+                    .auto_shrink([true, true])
+                    .scroll_bar_visibility(egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden);
+                if scroll_by != 0.0 {
+                    area = area.horizontal_scroll_offset((offset + scroll_by).max(0.0));
+                }
+                ui.style_mut().always_scroll_the_only_direction = true;
+                let out = area.show(ui, |ui| {
+                    ui.horizontal_centered(|ui| {
+                        for (i, name) in names.iter().enumerate() {
+                            if let Some((ri, text)) = &renaming
+                                && *ri == i
+                            {
+                                let mut t = text.clone();
+                                let r = ui.add(egui::TextEdit::singleline(&mut t).desired_width(110.0));
+                                r.request_focus();
+                                let (enter, esc) = ui.input(|inp| (inp.key_pressed(egui::Key::Enter), inp.key_pressed(egui::Key::Escape)));
+                                if esc {
+                                    acts.push(TabAct::StartRename(usize::MAX));
+                                } else if enter || r.lost_focus() {
+                                    acts.push(TabAct::Rename(i, t));
+                                } else {
+                                    acts.push(TabAct::Rename(usize::MAX - 1, t));
+                                }
+                                continue;
                             }
-                            if ui.button(tr(lang, "setup.frame")).clicked() {
+                            let r = ui.selectable_label(i == current, name.as_str()).on_hover_text(tr(lang, "pages.tab_hint"));
+                            if i == current && reveal && scroll_by == 0.0 {
+                                r.scroll_to_me(None);
+                            }
+                            if r.double_clicked() {
+                                acts.push(TabAct::StartRename(i));
+                            } else if r.clicked() {
                                 acts.push(TabAct::Switch(i));
-                                acts.push(TabAct::Setup(false));
-                                ui.close();
+                            }
+                            r.context_menu(|ui| {
+                                if ui.button(tr(lang, "insert.page")).clicked() {
+                                    acts.push(TabAct::Switch(i));
+                                    acts.push(TabAct::Add);
+                                    ui.close();
+                                }
+                                if ui.button(tr(lang, "page.duplicate")).clicked() {
+                                    acts.push(TabAct::Duplicate(i));
+                                    ui.close();
+                                }
+                                if ui.button(tr(lang, "pages.rename")).clicked() {
+                                    acts.push(TabAct::StartRename(i));
+                                    ui.close();
+                                }
+                                if ui.add_enabled(count > 1, egui::Button::new(tr(lang, "pages.delete"))).clicked() {
+                                    acts.push(TabAct::Delete(i));
+                                    ui.close();
+                                }
+                                ui.separator();
+                                if ui.add_enabled(i > 0, egui::Button::new(tr(lang, "pages.left"))).clicked() {
+                                    acts.push(TabAct::Move(i, -1));
+                                    ui.close();
+                                }
+                                if ui.add_enabled(i + 1 < count, egui::Button::new(tr(lang, "pages.right"))).clicked() {
+                                    acts.push(TabAct::Move(i, 1));
+                                    ui.close();
+                                }
+                                ui.separator();
+                                ui.menu_button(tr(lang, "setup.title"), |ui| {
+                                    if ui.button(tr(lang, "setup.format")).clicked() {
+                                        acts.push(TabAct::Switch(i));
+                                        acts.push(TabAct::Setup(true));
+                                        ui.close();
+                                    }
+                                    if ui.button(tr(lang, "setup.frame")).clicked() {
+                                        acts.push(TabAct::Switch(i));
+                                        acts.push(TabAct::Setup(false));
+                                        ui.close();
+                                    }
+                                });
+                            });
+                        }
+                    });
+                });
+                seen = Some((out.state.clamped_offset().x, out.content_size.x > out.inner_rect.width() + 1.0));
+                if crate::widgets::icon_button(ui, "plus", true).on_hover_text(tr(lang, "insert.page")).clicked() {
+                    acts.push(TabAct::Add);
+                }
+                if overflow {
+                    let all = ui.add(egui::Button::new(format!("{} ▾", tr(lang, "pages.all"))).small()).on_hover_text(tr(lang, "pages.all"));
+                    egui::Popup::menu(&all).show(|ui| {
+                        egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                            for (i, name) in names.iter().enumerate() {
+                                if ui.selectable_label(i == current, name.as_str()).clicked() {
+                                    acts.push(TabAct::Switch(i));
+                                    ui.close();
+                                }
                             }
                         });
                     });
                 }
-                if crate::widgets::icon_button(ui, "plus", true).on_hover_text(tr(lang, "insert.page")).clicked() {
-                    acts.push(TabAct::Add);
-                }
             });
         });
+        if let Some((x, over)) = seen {
+            self.tab_scroll = x;
+            self.tab_overflow = over;
+        }
+        self.tab_shown = Some(current);
         for a in acts {
             match a {
                 TabAct::Switch(i) => self.switch_page(i),
                 TabAct::Add => self.add_page(),
+                TabAct::Duplicate(i) => self.duplicate_page(i),
                 TabAct::Delete(i) => self.delete_page(i),
                 TabAct::StartRename(i) => {
                     self.renaming = self.pages.get(i).map(|p| (i, p.name.clone()));

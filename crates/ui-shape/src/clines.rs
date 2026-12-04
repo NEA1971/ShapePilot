@@ -87,6 +87,38 @@ impl ClDraft {
     }
 }
 
+/// What was typed for the second point of a line through two points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Second {
+    /// X;Y.
+    Point(f32, f32),
+    /// @dX;dY, relative to the first point.
+    Rel(f32, f32),
+    /// <Winkel, from the X axis counter-clockwise.
+    Angle(f32),
+}
+
+/// Read "X;Y", "@dX;dY" or "<Winkel"; `None` when it is none of them.
+pub fn parse_second(text: &str, german: bool) -> Option<Second> {
+    let t = text.trim();
+    if let Some(rest) = t.strip_prefix('<') {
+        let nums = page::parse_numbers(rest, german)?;
+        return match nums.as_slice() {
+            [a] => Some(Second::Angle(*a)),
+            _ => None,
+        };
+    }
+    let (rel, rest) = match t.strip_prefix('@') {
+        Some(r) => (true, r),
+        None => (false, t),
+    };
+    match page::parse_numbers(rest, german)?.as_slice() {
+        [x, y] if rel => Some(Second::Rel(*x, *y)),
+        [x, y] => Some(Second::Point(*x, *y)),
+        _ => None,
+    }
+}
+
 fn c32(c: [u8; 4]) -> Color32 {
     Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3])
 }
@@ -178,10 +210,35 @@ impl ShapeApp {
         self.canvas.tool = Some(d);
     }
 
+    /// The line through the first point and what is typed in the bar (second point, relative
+    /// point or angle).
+    fn second_line(&self, a: (f32, f32), typed: Second) -> Option<CLine> {
+        let p = &self.page;
+        match typed {
+            Second::Angle(w) => Some(CLine::new(a, w)),
+            Second::Point(x, y) => CLine::through(a, (p.from_shown(x, false), p.from_shown(y, true))),
+            Second::Rel(dx, dy) => CLine::through(a, (a.0 + p.to_page(dx * p.unit.mm()), a.1 + p.to_page(dy * p.unit.mm()))),
+        }
+    }
+
     /// Enter in the input bar: take the typed point, angle or distance.
     pub(crate) fn cl_enter(&mut self) {
         let Some(d) = self.canvas.tool.clone() else { return };
         let german = self.lang == crate::Lang::De;
+        if let (ClTool::TwoPoints, Some(a)) = (d.tool, d.first) {
+            match parse_second(&d.input, german).and_then(|t| self.second_line(a, t)) {
+                Some(l) => {
+                    self.add_cline(l);
+                    if let Some(t) = self.canvas.tool.as_mut() {
+                        t.first = None;
+                        t.input.clear();
+                        t.focus = true;
+                    }
+                }
+                None => self.set_status(tr(self.lang, "cl.need_second")),
+            }
+            return;
+        }
         let Some(nums) = page::parse_numbers(&d.input, german) else {
             self.set_status(tr(self.lang, "cl.bad_input"));
             return;
@@ -341,7 +398,13 @@ impl ShapeApp {
         let german = self.lang == crate::Lang::De;
         let typed = page::parse_numbers(&d.input, german).filter(|n| n.len() == 1).map(|n| n[0]);
         match d.tool {
-            ClTool::TwoPoints => CLine::through(d.first?, c?),
+            ClTool::TwoPoints => {
+                let a = d.first?;
+                match parse_second(&d.input, german) {
+                    Some(t) => self.second_line(a, t),
+                    None => CLine::through(a, c?),
+                }
+            }
             ClTool::Angle => {
                 let a = d.first?;
                 match typed {
@@ -512,6 +575,33 @@ mod tests {
         a.canvas.tool.as_mut().unwrap().input = "abc".into();
         a.cl_enter();
         assert_eq!(a.page.clines.len(), 1);
+    }
+
+    #[test]
+    fn second_point_typed_as_point_relative_or_angle() {
+        assert_eq!(parse_second("<45", true), Some(Second::Angle(45.0)));
+        assert_eq!(parse_second(" @10;-5 ", true), Some(Second::Rel(10.0, -5.0)));
+        assert_eq!(parse_second("2,5;3", true), Some(Second::Point(2.5, 3.0)));
+        assert_eq!(parse_second("<", true), None);
+        assert_eq!(parse_second("@1", true), None);
+        let mut a = app();
+        a.run("cline.two_points");
+        a.cl_point((10.0, 10.0));
+        a.canvas.tool.as_mut().unwrap().input = "<45".into();
+        a.cl_enter();
+        assert_eq!(a.page.clines.len(), 1);
+        assert!((a.page.clines[0].angle - 45.0).abs() < 1e-3);
+        assert_eq!(a.page.clines[0].point, (10.0, 10.0));
+        assert_eq!(a.canvas.tool.as_ref().map(|d| d.first), Some(None), "ready for the next line");
+        a.cl_point((10.0, 10.0));
+        a.canvas.tool.as_mut().unwrap().input = "@0;20".into();
+        a.cl_enter();
+        assert_eq!(a.page.clines.len(), 2);
+        assert!((a.page.clines[1].angle - 90.0).abs() < 1e-3);
+        a.cl_point((0.0, 0.0));
+        a.canvas.tool.as_mut().unwrap().input = "abc".into();
+        a.cl_enter();
+        assert_eq!(a.page.clines.len(), 2, "wrong input adds nothing");
     }
 
     #[test]

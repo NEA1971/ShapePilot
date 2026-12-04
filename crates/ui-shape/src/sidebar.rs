@@ -236,6 +236,84 @@ impl Default for Sidebars {
     }
 }
 
+/// What a bar's context menu is about: the bar and the content under the pointer.
+#[derive(Clone, Debug, PartialEq)]
+struct BarMenu {
+    side: Side,
+    content: Option<Content>,
+    pinned: bool,
+    present: Vec<Content>,
+    collapsed: (bool, bool),
+}
+
+/// Temp data: the bar menu of the content being drawn (for the end of the content's own
+/// menus), and a change chosen there.
+const BAR_MENU_CTX: &str = "sp_bar_menu_ctx";
+const BAR_MENU_ACT: &str = "sp_bar_menu_act";
+
+/// The entries of a bar's context menu; returns the chosen change.
+fn bar_menu_items(ui: &mut Ui, lang: crate::Lang, m: &BarMenu) -> Option<Act> {
+    let mut act = None;
+    ui.menu_button(tr(lang, "bar.add"), |ui| {
+        for c in Content::ALL {
+            if !m.present.contains(&c) && ui.button(tr(lang, c.cmd())).clicked() {
+                act = Some(Act::Add(m.side, c));
+                ui.close();
+            }
+        }
+    });
+    if ui.add_enabled(m.content.is_some(), egui::Button::new(tr(lang, "bar.remove"))).clicked()
+        && let Some(c) = m.content
+    {
+        act = Some(Act::Remove(c));
+        ui.close();
+    }
+    ui.add_enabled_ui(m.content.is_some(), |ui| {
+        ui.menu_button(tr(lang, "bar.to_other"), |ui| {
+            let Some(c) = m.content else { return };
+            for to in Side::ALL {
+                if to != m.side && ui.button(tr(lang, to.name())).clicked() {
+                    act = Some(Act::Move(c, to));
+                    ui.close();
+                }
+            }
+            if ui.button(tr(lang, "bar.float")).clicked() {
+                act = Some(Act::Float(c));
+                ui.close();
+            }
+        });
+    });
+    ui.separator();
+    if ui.add_enabled(m.collapsed.1, egui::Button::new(tr(lang, "bar.collapse_all"))).clicked() {
+        act = Some(Act::CollapseAll(m.side, true));
+        ui.close();
+    }
+    if ui.add_enabled(m.collapsed.0, egui::Button::new(tr(lang, "bar.expand_all"))).clicked() {
+        act = Some(Act::CollapseAll(m.side, false));
+        ui.close();
+    }
+    ui.separator();
+    if ui.button(tr(lang, if m.pinned { "bar.unpin" } else { "bar.pin" })).clicked() {
+        act = Some(Act::Pin(m.side));
+        ui.close();
+    }
+    if ui.button(tr(lang, "bar.close_bar")).clicked() {
+        act = Some(Act::CloseBar(m.side));
+        ui.close();
+    }
+    act
+}
+
+/// The bar's entries at the end of a content's own context menu (only while the content is
+/// drawn in a bar).
+pub(crate) fn bar_menu_tail(ui: &mut Ui, lang: crate::Lang) {
+    let Some(m) = ui.ctx().data(|d| d.get_temp::<Option<BarMenu>>(Id::new(BAR_MENU_CTX))).flatten() else { return };
+    ui.separator();
+    if let Some(a) = bar_menu_items(ui, lang, &m) {
+        ui.ctx().data_mut(|d| d.insert_temp(Id::new(BAR_MENU_ACT), Some(a)));
+    }
+}
+
 /// A change asked for in a bar, done after drawing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
@@ -246,6 +324,8 @@ enum Act {
     Remove(Content),
     Move(Content, Side),
     Collapse(Side, usize),
+    /// Collapse (true) or expand all contents of a bar.
+    CollapseAll(Side, bool),
     StartDrag(Content),
     Float(Content),
     DockBack(Content),
@@ -470,6 +550,11 @@ impl Sidebars {
                     it.collapsed = !it.collapsed;
                 }
             }
+            Act::CollapseAll(s, on) => {
+                for it in &mut self.bars[s.i()].items {
+                    it.collapsed = on;
+                }
+            }
             Act::StartDrag(c) => self.dnd = Some(c),
             Act::Float(c) => self.float(c, None),
             Act::DockBack(c) => self.dock_back(c),
@@ -516,8 +601,57 @@ impl ShapeApp {
             let rect = if self.bars.bar(side).pinned { self.bar_pinned(ui, side, &mut acts) } else { self.bar_strip(ui, side, &mut acts) };
             self.bars.bar_rects[side.i()] = Some(rect);
         }
+        if let Some(a) = ui.ctx().data_mut(|d| d.remove_temp::<Option<Act>>(Id::new(BAR_MENU_ACT))).flatten() {
+            acts.push(a);
+        }
         for a in acts {
             self.bars.apply(a);
+        }
+    }
+
+    /// The bar's menu for this side, with the content at `p` (screen) if any.
+    fn bar_menu(&self, side: Side, p: Option<Pos2>) -> BarMenu {
+        let bar = self.bars.bar(side);
+        let content = p.and_then(|p| {
+            self.bars.item_rects.iter().find(|(s, _, r)| *s == side && r.contains(p)).and_then(|(_, i, _)| bar.items.get(*i)).map(|it| it.content)
+        });
+        BarMenu {
+            side,
+            content,
+            pinned: bar.pinned,
+            present: bar.items.iter().map(|it| it.content).collect(),
+            collapsed: (bar.items.iter().any(|it| it.collapsed), bar.items.iter().any(|it| !it.collapsed)),
+        }
+    }
+
+    /// Right-click anywhere in a bar (where no content opened its own menu) opens the bar's
+    /// menu.
+    fn bar_context(&mut self, ui: &Ui, side: Side, rect: Rect, acts: &mut Vec<Act>) {
+        let ctx = ui.ctx().clone();
+        let id = Id::new(("sp_bar_menu", side));
+        let (clicked, pos) = ctx.input(|i| (i.pointer.secondary_clicked(), i.pointer.interact_pos()));
+        let hit = clicked && pos.is_some_and(|p| rect.contains(p));
+        let taken = egui::Popup::is_any_open(&ctx) && !egui::Popup::is_id_open(&ctx, id);
+        let open_now = hit && !taken;
+        if !open_now && !egui::Popup::is_id_open(&ctx, id) {
+            return;
+        }
+        // The content under the pointer when the menu opened.
+        let at = if open_now { pos } else { ctx.data(|d| d.get_temp::<Pos2>(id.with("at"))) };
+        if open_now && let Some(p) = pos {
+            ctx.data_mut(|d| d.insert_temp(id.with("at"), p));
+        }
+        let m = self.bar_menu(side, at);
+        let lang = self.lang;
+        let mut pick = None;
+        egui::Popup::new(id, ctx.clone(), egui::PopupAnchor::PointerFixed, ui.layer_id())
+            .kind(egui::PopupKind::Menu)
+            .layout(egui::Layout::top_down_justified(egui::Align::Min))
+            .style(egui::containers::menu::menu_style)
+            .open_memory(if open_now { Some(egui::SetOpenCommand::Bool(true)) } else { None })
+            .show(|ui| pick = bar_menu_items(ui, lang, &m));
+        if let Some(a) = pick {
+            acts.push(a);
         }
     }
 
@@ -528,7 +662,9 @@ impl ShapeApp {
             Side::Top => egui::Panel::top("sp_bar_top").default_size(BAR_H).min_size(80.0),
             Side::Bottom => egui::Panel::bottom("sp_bar_bottom").default_size(BAR_H).min_size(80.0),
         };
-        panel.resizable(true).show(ui, |ui| self.bar_body(ui, side, acts)).response.rect
+        let rect = panel.resizable(true).show(ui, |ui| self.bar_body(ui, side, acts)).response.rect;
+        self.bar_context(ui, side, rect, acts);
+        rect
     }
 
     /// An unpinned bar: a strip with the contents' symbols; over it, the bar opens on top of the
@@ -588,6 +724,7 @@ impl ShapeApp {
             });
         });
         self.bars.hover[side.i()] = Some(resp.response.rect);
+        self.bar_context(ui, side, resp.response.rect.union(strip), acts);
         resp.response.rect
     }
 
@@ -711,7 +848,11 @@ impl ShapeApp {
             });
         });
         if !it.collapsed {
+            // Menus of the content end with the bar's entries.
+            let m = BarMenu { content: Some(it.content), ..self.bar_menu(side, None) };
+            ui.ctx().data_mut(|d| d.insert_temp(Id::new(BAR_MENU_CTX), Some(m)));
             ui.push_id(("sp_bar_content", it.content), |ui| self.content_body(ui, it.content));
+            ui.ctx().data_mut(|d| d.insert_temp::<Option<BarMenu>>(Id::new(BAR_MENU_CTX), None));
         }
     }
 

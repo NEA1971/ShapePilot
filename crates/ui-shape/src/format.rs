@@ -648,6 +648,63 @@ impl ShapeApp {
         true
     }
 
+    /// A colour menu for the selected shapes (context menu, ribbon): no colour, palette, recent,
+    /// more (Objekteigenschaften at the matching section).
+    pub(crate) fn color_menu(&mut self, ui: &mut Ui, target: Target) {
+        let lang = self.lang;
+        let cur = self.selected_shape().map(|s| target.get(&s.leaves().first().map_or_else(|| s.style.clone(), |l| l.style.clone())));
+        let recent = self.fmt.recent.clone();
+        let mut pick: Option<Option<Rgb>> = None;
+        let mut more = false;
+        ui.set_min_width(214.0);
+        if target != Target::Text && ui.button(tr(lang, "fmt.none")).clicked() {
+            pick = Some(None);
+        }
+        for (r, row) in style::PALETTE.chunks(10).enumerate() {
+            if r == 1 || r == 7 {
+                ui.add_space(4.0);
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                for c in row {
+                    if swatch(ui, vec2(18.0, 18.0), Some(Some(*c)), cur == Some(Some(*c))).on_hover_text(style::to_hex(*c)).clicked() {
+                        pick = Some(Some(*c));
+                    }
+                }
+            });
+        }
+        if !recent.is_empty() {
+            ui.label(RichText::new(tr(lang, "fmt.recent")).small().weak());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                for c in &recent {
+                    if swatch(ui, vec2(18.0, 18.0), Some(Some(*c)), false).on_hover_text(style::to_hex(*c)).clicked() {
+                        pick = Some(Some(*c));
+                    }
+                }
+            });
+        }
+        ui.separator();
+        if ui.button(tr(lang, "ctx.more")).clicked() {
+            more = true;
+        }
+        if let Some(c) = pick {
+            if let Some(c) = c {
+                self.add_recent(c);
+            }
+            self.restyle_selected(&|st: &mut Style| target.set(st, c));
+            ui.close();
+        }
+        if more {
+            self.open_format(match target {
+                Target::Fill => 0,
+                Target::Line => 1,
+                Target::Text | Target::TextBg => 2,
+            });
+            ui.close();
+        }
+    }
+
     /// A colour button with its menu: no colour, palette, recent, custom colour, eyedropper.
     fn color_button(&mut self, ui: &mut Ui, target: Target, cur: Option<Option<Rgb>>, allow_none: bool) -> Option<Option<Rgb>> {
         let lang = self.lang;

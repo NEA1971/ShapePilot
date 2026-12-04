@@ -41,6 +41,8 @@ pub const COMMANDS: &[Cmd] = &[
     c("edit.select", "square-dashed-mouse-pointer"),
     c("edit.find", "search"),
     c("edit.layers", "layers"),
+    c("edit.text", "type"),
+    c("edit.paste_here", "clipboard-paste"),
     // Tools
     c("tool.pointer", "mouse-pointer-2"),
     c("tool.connector", "sp-connector"),
@@ -103,6 +105,17 @@ pub const COMMANDS: &[Cmd] = &[
     c("shape.flip_h", "sp-flip"),
     c("shape.flip_v", "sp-flip-v"),
     c("shape.rotate_angle", "radius"),
+    c("shape.close", "sp-polyline"),
+    c("shape.add_to_group", "group"),
+    // Align and distribute (in the menus under "Ausrichten" and "Verteilen")
+    c("align.left", "text-align-start"),
+    c("align.center", "text-align-center"),
+    c("align.right", "text-align-end"),
+    c("align.top", "align-vertical-justify-start"),
+    c("align.middle", "align-vertical-justify-center"),
+    c("align.bottom", "align-vertical-justify-end"),
+    c("dist.across", "align-horizontal-distribute-center"),
+    c("dist.up", "align-center-vertical"),
     // Shape operations
     c("ops.union", "squares-unite"),
     c("ops.combine", "combine"),
@@ -115,6 +128,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("shape.connect", "route"),
     // Insert
     c("insert.page", "copy-plus"),
+    c("page.duplicate", "copy"),
     c("insert.picture", "image"),
     c("insert.cad", "drafting-compass"),
     c("insert.crop", "crop"),
@@ -267,6 +281,19 @@ pub fn is_active(id: &str) -> bool {
                 | "shape.backward"
                 | "shape.align"
                 | "shape.distribute"
+                | "align.left"
+                | "align.center"
+                | "align.right"
+                | "align.top"
+                | "align.middle"
+                | "align.bottom"
+                | "dist.across"
+                | "dist.up"
+                | "edit.text"
+                | "edit.paste_here"
+                | "shape.close"
+                | "shape.add_to_group"
+                | "page.duplicate"
                 | "shape.flip_h"
                 | "shape.flip_v"
                 | "shape.rotate_left"
@@ -478,7 +505,7 @@ pub const TABS: &[Tab] = &[
     Tab {
         title: "tab.insert",
         groups: &[
-            Group { title: "grp.pages", items: &[Large("insert.page")] },
+            Group { title: "grp.pages", items: &[Large("insert.page"), Small(&["page.duplicate"])] },
             Group { title: "grp.graphics", items: &[Large("insert.picture"), Large("insert.cad"), Small(&["insert.crop"])] },
             Group { title: "grp.text", items: &[Large("insert.textbox"), Small(&["insert.field"])] },
             Group { title: "grp.links", items: &[Large("insert.hyperlink"), Small(&["shape.connect"])] },
@@ -500,7 +527,7 @@ pub const TABS: &[Tab] = &[
         title: "tab.shape",
         groups: &[
             Group { title: "grp.order", items: &[Small(&["shape.front", "shape.back"]), Small(&["shape.forward", "shape.backward"])] },
-            Group { title: "grp.group", items: &[Large("shape.group"), Small(&["shape.ungroup"])] },
+            Group { title: "grp.group", items: &[Large("shape.group"), Small(&["shape.ungroup", "shape.add_to_group"])] },
             Group {
                 title: "grp.rotate_flip",
                 items: &[
@@ -515,7 +542,7 @@ pub const TABS: &[Tab] = &[
                 items: &[
                     Small(&["ops.union", "ops.combine", "ops.fragment"]),
                     Small(&["ops.intersect", "ops.subtract", "ops.join"]),
-                    Small(&["ops.trim", "ops.offset"]),
+                    Small(&["ops.trim", "ops.offset", "shape.close"]),
                 ],
             },
             Group { title: "grp.connect_layout", items: &[Large("shape.connect"), Large("page.layout")] },
@@ -657,6 +684,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("edit.paste"),
             M("edit.duplicate"),
             M("edit.format_painter"),
+            M("edit.text"),
             M("edit.delete"),
             S,
             M("edit.select_all"),
@@ -696,6 +724,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
         "menu.insert",
         &[
             M("insert.page"),
+            M("page.duplicate"),
             S,
             M("insert.picture"),
             M("insert.cad"),
@@ -777,6 +806,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
         &[
             M("shape.group"),
             M("shape.ungroup"),
+            M("shape.add_to_group"),
             S,
             Sub("grp.order", &[M("shape.front"), M("shape.back"), M("shape.forward"), M("shape.backward")]),
             Sub(
@@ -792,15 +822,15 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
                     M("shape.rotate_angle"),
                 ],
             ),
-            M("shape.align"),
-            M("shape.distribute"),
+            Sub("shape.align", ALIGN_MENU),
+            Sub("shape.distribute", DISTRIBUTE_MENU),
             S,
             M("shape.connect"),
             M("page.layout"),
             S,
             Sub(
                 "grp.operations",
-                &[M("ops.union"), M("ops.combine"), M("ops.fragment"), M("ops.intersect"), M("ops.subtract"), S, M("ops.join"), M("ops.trim"), M("ops.offset")],
+                &[M("ops.union"), M("ops.combine"), M("ops.fragment"), M("ops.intersect"), M("ops.subtract"), S, M("ops.join"), M("ops.trim"), M("ops.offset"), S, M("shape.close")],
             ),
         ],
     ),
@@ -851,6 +881,21 @@ pub fn menu_ids(entries: &[MenuEntry], out: &mut Vec<&'static str>) {
             MenuEntry::Sub(_, sub) => menu_ids(sub, out),
             MenuEntry::Separator | MenuEntry::Language => {}
         }
+    }
+}
+
+/// The entries of the "Ausrichten" menu (ribbon button, classic menu, context menu).
+pub const ALIGN_MENU: &[MenuEntry] = &[M("align.left"), M("align.center"), M("align.right"), S, M("align.top"), M("align.middle"), M("align.bottom")];
+
+/// The entries of the "Verteilen" menu.
+pub const DISTRIBUTE_MENU: &[MenuEntry] = &[M("dist.across"), M("dist.up")];
+
+/// The menu a command button opens instead of running a command.
+pub fn submenu(id: &str) -> Option<&'static [MenuEntry]> {
+    match id {
+        "shape.align" => Some(ALIGN_MENU),
+        "shape.distribute" => Some(DISTRIBUTE_MENU),
+        _ => None,
     }
 }
 
@@ -952,7 +997,12 @@ mod tests {
         ribbon.extend(BACKSTAGE.iter().flatten().copied());
         // Reached by the Quick Access Toolbar and the help button instead.
         // The ribbon collapses with the small arrow in the header.
-        let mut elsewhere = vec!["edit.undo", "edit.redo", "edit.delete", "edit.select_all", "help.commands", "view.ribbon_collapse"];
+        let mut elsewhere =
+            vec!["edit.undo", "edit.redo", "edit.delete", "edit.select_all", "help.commands", "view.ribbon_collapse", "edit.text", "edit.paste_here"];
+        // Reached through the menus of the "Ausrichten" and "Verteilen" buttons.
+        for id in ["shape.align", "shape.distribute"] {
+            menu_ids(submenu(id).unwrap_or(&[]), &mut elsewhere);
+        }
         // Reached through the status bar switches' menus.
         for t in STATUS_TOGGLES {
             elsewhere.extend_from_slice(toggle_options(t));
@@ -974,7 +1024,8 @@ mod menu_tests {
             menu_ids(entries, &mut ids);
         }
         // Reached through the status bar switches' menus and the Datei page in the classic menu too.
-        let mut elsewhere: Vec<&str> = vec!["tools.language", "view.ribbon_collapse"];
+        // "Ausrichten" and "Verteilen" are submenus there.
+        let mut elsewhere: Vec<&str> = vec!["tools.language", "view.ribbon_collapse", "edit.paste_here", "shape.align", "shape.distribute"];
         for t in STATUS_TOGGLES {
             elsewhere.extend_from_slice(toggle_options(t));
         }

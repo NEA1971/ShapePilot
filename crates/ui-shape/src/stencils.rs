@@ -579,6 +579,7 @@ impl ShapeApp {
                                 act = Some(Act::Close(i));
                                 ui.close();
                             }
+                            crate::sidebar::bar_menu_tail(ui, lang);
                         });
                         if editable && (o.dirty || matches!(o.source, Source::New(_))) {
                             if crate::widgets::icon_button(ui, "save", true).on_hover_text(tr(lang, "st.save")).clicked() {
@@ -887,6 +888,7 @@ fn masters_ui(ui: &mut Ui, stencil: Option<(usize, bool)>, masters: &[Master], v
                     act = Some(Act::DeleteMaster(si, k));
                     ui.close();
                 }
+                crate::sidebar::bar_menu_tail(ui, lang);
             });
         }
     };

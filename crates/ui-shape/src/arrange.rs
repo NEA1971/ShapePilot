@@ -1,7 +1,6 @@
 //! Editing the selection: clipboard (the system's, so between windows too), duplicate, group and
 //! ungroup, order, align and distribute, flip and turn.
 
-use egui::{RichText, Ui};
 use serde::{Deserialize, Serialize};
 
 use crate::shapes::{self, Kind, Shape};
@@ -24,13 +23,6 @@ pub enum ClipAsk {
     Copy,
     Cut,
     Paste,
-}
-
-/// The small windows for aligning and distributing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ArrangeWin {
-    Align,
-    Distribute,
 }
 
 /// How to align.
@@ -88,7 +80,12 @@ impl ShapeApp {
         match self.clip_ask.take() {
             Some(ClipAsk::Copy) => self.copy_to(ctx, false),
             Some(ClipAsk::Cut) => self.copy_to(ctx, true),
-            Some(ClipAsk::Paste) => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
+            Some(ClipAsk::Paste) => {
+                if let Some((_, until)) = self.paste_at.as_mut() {
+                    *until = ctx.input(|i| i.time) + 2.0;
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+            }
             None => {}
         }
     }
@@ -100,7 +97,12 @@ impl ShapeApp {
             match e {
                 egui::Event::Copy => self.copy_to(ctx, false),
                 egui::Event::Cut => self.copy_to(ctx, true),
-                egui::Event::Paste(text) => self.paste_text(&text),
+                egui::Event::Paste(text) => {
+                    // "Hier einfügen" waits a moment for the system's clipboard.
+                    let now = ctx.input(|i| i.time);
+                    let at = self.paste_at.take().filter(|(_, until)| now <= *until).map(|(p, _)| p);
+                    self.paste_text(&text, at);
+                }
                 _ => {}
             }
         }
@@ -117,13 +119,17 @@ impl ShapeApp {
         }
     }
 
-    /// Paste clipboard text: shapes, or plain text as a text shape in the middle of the view.
-    pub(crate) fn paste_text(&mut self, text: &str) {
-        if let Some(shapes) = clip_shapes(text) {
+    /// Paste clipboard text: shapes, or plain text as a text shape in the middle of the view;
+    /// with `at` (Hier einfügen) around that page point.
+    pub(crate) fn paste_text(&mut self, text: &str, at: Option<shapes::P>) {
+        if let Some(mut shapes) = clip_shapes(text) {
+            if let Some(p) = at {
+                Self::place_at(&mut shapes, p);
+            }
             self.paste_shapes(shapes, false);
         } else if !text.trim().is_empty() {
             let c = self.canvas.view.center;
-            let c = (f64::from(c.0), f64::from(c.1));
+            let c = at.unwrap_or((f64::from(c.0), f64::from(c.1)));
             let mut s = Shape::from_drag(0, Kind::Text, (c.0 - 30.0, c.1 - 7.5), (c.0 + 30.0, c.1 + 7.5));
             s.text = text.chars().take(10_000).collect();
             self.add_shape(s, false);
@@ -321,50 +327,64 @@ impl ShapeApp {
         }
     }
 
-    /// The align and distribute windows.
-    pub(crate) fn arrange_window(&mut self, ctx: &egui::Context) {
-        let Some(win) = self.arrange_win else { return };
-        let lang = self.lang;
-        let mut open = true;
-        let mut act: Option<Box<dyn FnOnce(&mut ShapeApp)>> = None;
-        let title = tr(lang, if win == ArrangeWin::Align { "shape.align" } else { "shape.distribute" });
-        egui::Window::new(title).id(egui::Id::new("sp_arrange")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui: &mut Ui| {
-            match win {
-                ArrangeWin::Align => {
-                    ui.label(RichText::new(tr(lang, "arr.align_hint")).small().weak());
-                    ui.horizontal(|ui| {
-                        for (a, t) in [(Align::Left, "arr.left"), (Align::Center, "arr.center"), (Align::Right, "arr.right")] {
-                            if ui.button(tr(lang, t)).clicked() {
-                                act = Some(Box::new(move |me: &mut ShapeApp| me.align(a)));
-                            }
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        for (a, t) in [(Align::Top, "arr.top"), (Align::Middle, "arr.middle"), (Align::Bottom, "arr.bottom")] {
-                            if ui.button(tr(lang, t)).clicked() {
-                                act = Some(Box::new(move |me: &mut ShapeApp| me.align(a)));
-                            }
-                        }
-                    });
-                }
-                ArrangeWin::Distribute => {
-                    ui.label(RichText::new(tr(lang, "arr.distribute_hint")).small().weak());
-                    ui.horizontal(|ui| {
-                        if ui.button(tr(lang, "arr.across")).clicked() {
-                            act = Some(Box::new(|me: &mut ShapeApp| me.distribute(true)));
-                        }
-                        if ui.button(tr(lang, "arr.up")).clicked() {
-                            act = Some(Box::new(|me: &mut ShapeApp| me.distribute(false)));
-                        }
-                    });
-                }
-            }
-        });
-        if let Some(f) = act {
-            f(self);
+    /// Close the selected open polylines (a polygon) and arcs (a segment).
+    pub(crate) fn close_selected_shapes(&mut self) {
+        if !self.shapes.iter().any(|s| self.sel.contains(&s.id) && matches!(s.kind, Kind::Poly | Kind::Arc) && s.is_open()) {
+            return;
         }
-        if !open {
-            self.arrange_win = None;
+        self.remember();
+        let sel = self.sel.clone();
+        for s in self.shapes.iter_mut().filter(|s| sel.contains(&s.id) && s.is_open()) {
+            match s.kind {
+                Kind::Poly => s.closed = true,
+                Kind::Arc => {
+                    let mut n = Shape::poly(s.id, &s.outline(), true);
+                    n.style = s.style.clone();
+                    n.text = s.text.clone();
+                    n.name = s.name.clone();
+                    n.master = s.master.clone();
+                    *s = n;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Put the other selected shapes into the one selected group.
+    pub(crate) fn add_to_group(&mut self) {
+        let groups: Vec<u64> = self.shapes.iter().filter(|s| self.sel.contains(&s.id) && s.kind == Kind::Group).map(|s| s.id).collect();
+        let [gid] = groups.as_slice() else {
+            self.set_status(self.t("arr.need_group"));
+            return;
+        };
+        let gid = *gid;
+        if self.sel.len() < 2 {
+            self.set_status(self.t("arr.need_group"));
+            return;
+        }
+        self.remember();
+        let Some(at) = self.shapes.iter().position(|s| s.id == gid) else { return };
+        let g = self.shapes[at].clone();
+        let mut members = g.members();
+        let others: Vec<Shape> = self.shapes.iter().filter(|s| self.sel.contains(&s.id) && s.id != gid).cloned().collect();
+        members.extend(others);
+        let mut n = Shape::group(gid, members);
+        n.name = g.name.clone();
+        n.master = g.master.clone();
+        n.text = g.text.clone();
+        n.style.text = g.style.text.clone();
+        self.shapes[at] = n;
+        let sel = self.sel.clone();
+        self.shapes.retain(|s| s.id == gid || !sel.contains(&s.id));
+        self.sel = vec![gid];
+    }
+
+    /// Move shapes so that the middle of their bounds lies on page point `at`.
+    pub(crate) fn place_at(shapes: &mut [Shape], at: shapes::P) {
+        let Some(b) = shapes.iter().fold(None, |b, s| union(b, s.bounds())) else { return };
+        let d = (at.0 - (b.0 + b.2) / 2.0, at.1 - (b.1 + b.3) / 2.0);
+        for s in shapes {
+            s.shift(d);
         }
     }
 }
@@ -388,13 +408,13 @@ mod tests {
         let text = clip_text(&a.selected_shapes());
         assert!(text.starts_with(CLIP_HEAD));
         assert!(clip_shapes("hello").is_none());
-        a.paste_text(&text);
+        a.paste_text(&text, None);
         assert_eq!(a.shapes.len(), 4);
         let p = &a.shapes[3];
         assert_ne!(p.id, a.shapes[0].id);
         assert_eq!(p.pin, (a.shapes[0].pin.0 + PASTE_OFFSET, a.shapes[0].pin.1 - PASTE_OFFSET), "moved off the original");
         assert_eq!(a.sel, vec![p.id]);
-        a.paste_text("Nur Text");
+        a.paste_text("Nur Text", None);
         assert_eq!(a.shapes.last().map(|s| (s.kind, s.text.as_str())), Some((Kind::Text, "Nur Text")));
         a.undo();
         a.undo();

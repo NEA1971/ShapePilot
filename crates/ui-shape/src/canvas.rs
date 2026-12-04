@@ -85,6 +85,10 @@ pub struct Canvas {
     menu_cline: Option<usize>,
     /// Guide cross under the pointer when the context menu opened.
     menu_cross: Option<usize>,
+    /// The context menu is the one for the selected shapes (else the page's).
+    pub menu_obj: bool,
+    /// Page point where the context menu opened (paste here).
+    pub menu_at: Option<(f32, f32)>,
     /// The construction line tool at work.
     pub tool: Option<ClDraft>,
     /// Selected guide, guide cross or construction line (Delete removes it).
@@ -111,6 +115,8 @@ impl Default for Canvas {
             menu_guide: None,
             menu_cline: None,
             menu_cross: None,
+            menu_obj: false,
+            menu_at: None,
             tool: None,
             selected: None,
             hover_line: None,
@@ -339,9 +345,31 @@ impl ShapeApp {
             self.canvas.menu_guide = hovered_guide;
             self.canvas.menu_cline = hovered_cline;
             self.canvas.menu_cross = hovered_cross.map(|(i, _)| i);
+            self.canvas.menu_at = pointer.map(|p| self.canvas.view.to_page(center, (p.x, p.y)));
+            // A shape under the pointer: it is selected (a selection it belongs to stays) and the
+            // menu is the one for shapes. Guide lines lying over a shape win.
+            let free = self.canvas.tool.is_none()
+                && self.draw_tool.is_none()
+                && self.text_edit.is_none()
+                && hovered_guide.is_none()
+                && hovered_cline.is_none()
+                && hovered_cross.is_none();
+            let stack =
+                if free { self.canvas.menu_at.map(|p| self.shapes_at((f64::from(p.0), f64::from(p.1)))).unwrap_or_default() } else { Vec::new() };
+            self.canvas.menu_obj = !stack.is_empty();
+            if let Some(top) = stack.first()
+                && !stack.iter().any(|x| self.sel.contains(x))
+            {
+                self.sel = vec![*top];
+                self.canvas.selected = None;
+            }
         }
         let lang = self.lang;
         resp.context_menu(|ui| {
+            if self.canvas.menu_obj && !self.sel.is_empty() {
+                self.object_menu(ui);
+                return;
+            }
             if self.canvas.tool.is_some() && ui.button(tr(lang, "cl.finish")).clicked() {
                 self.end_cline_tool();
                 ui.close();
@@ -382,23 +410,7 @@ impl ShapeApp {
                 self.canvas.menu_guide = None;
                 ui.close();
             }
-            for id in ["view.whole_page", "view.page_width", "view.zoom_100"] {
-                if ui.button(tr(lang, id)).clicked() {
-                    self.run(id);
-                    ui.close();
-                }
-            }
-            ui.separator();
-            ui.menu_button(tr(lang, "setup.title"), |ui| {
-                if ui.button(tr(lang, "setup.format")).clicked() {
-                    self.open_setup(true);
-                    ui.close();
-                }
-                if ui.button(tr(lang, "setup.frame")).clicked() {
-                    self.open_setup(false);
-                    ui.close();
-                }
-            });
+            self.page_menu(ui);
         });
     }
 
