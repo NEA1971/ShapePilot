@@ -12,6 +12,7 @@
 mod canvas;
 mod clines;
 mod ctxmenu;
+mod editpts;
 pub mod commands;
 mod dialogs;
 mod keys;
@@ -175,6 +176,14 @@ pub struct ShapeApp {
     conn_sel: Option<(u64, usize)>,
     /// The text block tool is on.
     tb_tool: bool,
+    /// Form bearbeiten: on, the picked point, the edited member of a selected group, the menu
+    /// of a point or edge, the input bar text and whether it takes the keyboard next frame.
+    pts_tool: bool,
+    pt_sel: Option<usize>,
+    pt_member: Option<usize>,
+    pt_menu: Option<editpts::PtMenu>,
+    pt_input: String,
+    pt_focus: bool,
     obj_drag: Option<objects::ObjDrag>,
     /// Shape whose text is being edited, the text so far, and whether the editor is new.
     text_edit: Option<(u64, String, bool)>,
@@ -281,6 +290,12 @@ impl ShapeApp {
             conn_tool: false,
             conn_sel: None,
             tb_tool: false,
+            pts_tool: false,
+            pt_sel: None,
+            pt_member: None,
+            pt_menu: None,
+            pt_input: String::new(),
+            pt_focus: false,
             obj_drag: None,
             text_edit: None,
             keep_tool: false,
@@ -484,6 +499,7 @@ impl ShapeApp {
             self.page_tabs(ui);
             self.sidebars(ui);
             self.cline_bar(ui);
+            self.pts_bar(ui);
             self.drawing_area(ui);
         }
         self.about(ui.ctx());
@@ -548,7 +564,7 @@ impl ShapeApp {
                 self.fmt.painter = None;
             } else if !self.click_pts.is_empty() {
                 self.click_pts.clear();
-            } else if self.draw_tool.is_some() || self.conn_tool || self.tb_tool {
+            } else if self.draw_tool.is_some() || self.conn_tool || self.tb_tool || self.pts_tool {
                 self.set_draw_tool(None);
             } else {
                 self.sel.clear();
@@ -561,6 +577,10 @@ impl ShapeApp {
         }
         if self.conn_tool && self.conn_sel.is_some() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete)) {
             self.delete_conn_point();
+        }
+        // Form bearbeiten: Del takes the red point away, not the shape.
+        if self.pts_tool && self.pt_sel.is_some() && !typing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete)) {
+            self.delete_edit_point();
         }
         if !self.sel.is_empty() {
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete)) {
@@ -706,6 +726,7 @@ impl ShapeApp {
             "tool.pointer" => self.set_draw_tool(None),
             "tool.connection_point" => self.set_conn_tool(true),
             "tool.text_block" => self.set_tb_tool(true),
+            "tool.edit_points" => self.set_pts_tool(true),
             "draw.polyline" => self.set_draw_tool(Some(shapes::Kind::Poly)),
             "draw.arc" => self.set_draw_tool(Some(shapes::Kind::Arc)),
             "edit.copy" => self.clip_ask = Some(arrange::ClipAsk::Copy),
@@ -795,6 +816,7 @@ impl ShapeApp {
                 });
             }
             "edit.redo" => self.redo(),
+            "edit.delete" if self.pts_tool && self.pt_sel.is_some() => self.delete_edit_point(),
             "edit.delete" => self.delete_selected_shapes(),
             "edit.select_all" => self.select_all_shapes(),
             "tools.snap" => self.open_dialog(id),
@@ -822,9 +844,10 @@ impl ShapeApp {
             "view.ribbon_simple" => self.mode == Mode::RibbonSimple,
             "view.classic_menu" => self.mode == Mode::ClassicMenu,
             "view.ribbon_collapse" => self.collapsed,
-            "tool.pointer" => self.draw_tool.is_none() && self.canvas.tool.is_none() && !self.conn_tool && !self.tb_tool,
+            "tool.pointer" => self.draw_tool.is_none() && self.canvas.tool.is_none() && !self.conn_tool && !self.tb_tool && !self.pts_tool,
             "tool.connection_point" => self.conn_tool,
             "tool.text_block" => self.tb_tool,
+            "tool.edit_points" => self.pts_tool,
             "draw.rectangle" => self.draw_tool == Some(shapes::Kind::Rect),
             "draw.ellipse" => self.draw_tool == Some(shapes::Kind::Ellipse),
             "draw.line" => self.draw_tool == Some(shapes::Kind::Line),

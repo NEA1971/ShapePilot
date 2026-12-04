@@ -1001,7 +1001,8 @@ impl ShapeApp {
         let first = st[0].clone();
         let any_box = parts.iter().any(|s| !s.is_open());
         let any_line = parts.iter().any(Shape::is_open);
-        let any_rect = parts.iter().any(|s| s.kind == Kind::Rect);
+        // Boxes, polylines and polygons can have rounded corners.
+        let any_rect = parts.iter().any(|s| matches!(s.kind, Kind::Rect | Kind::Poly));
         let focus = self.fmt.focus.take();
         let mut ch: Vec<Change> = Vec::new();
         let force = |i: usize| (focus == Some(i)).then_some(true);
@@ -1098,7 +1099,7 @@ impl ShapeApp {
                 }
                 if any_rect {
                     ui.label(tr(lang, "fmt.radius"));
-                    let rects: Vec<&Style> = parts.iter().filter(|s| s.kind == Kind::Rect).map(|s| &s.style).collect();
+                    let rects: Vec<&Style> = parts.iter().filter(|s| matches!(s.kind, Kind::Rect | Kind::Poly)).map(|s| &s.style).collect();
                     let cr = common(&rects, |s| s.radius);
                     let mut r = cr.unwrap_or(0.0);
                     if ui.add(num(&mut r, cr.is_none(), " mm", 0.1, 0.0..=1000.0)).changed() {

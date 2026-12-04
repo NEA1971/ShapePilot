@@ -134,6 +134,7 @@ pub fn default_key(id: &str) -> Option<&'static str> {
         "insert.crop" => "Ctrl+Shift+2",
         "tool.stamp" => "Ctrl+Shift+3",
         "tool.text_block" => "Ctrl+Shift+4",
+        "tool.edit_points" => "Ctrl+Shift+5",
         "shape.rotate_left" => "Ctrl+L",
         "shape.rotate_right" => "Ctrl+R",
         "shape.flip_h" => "Ctrl+H",

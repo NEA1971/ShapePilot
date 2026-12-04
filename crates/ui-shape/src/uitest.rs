@@ -484,3 +484,36 @@ fn page_background_menu_opens_on_the_format_tab() {
     h.esc();
     assert!(crate::commands::TABS.iter().all(|t| t.title != "tab.page"), "no Seite tab any more");
 }
+
+#[test]
+fn edit_shape_drags_points_and_offers_insert_on_an_edge() {
+    let mut h = H::new();
+    h.app.toggles.remove("snap.enabled");
+    let id = h.add(Shape::poly(0, &[(20.0, 20.0), (60.0, 20.0), (60.0, 50.0)], true));
+    h.app.sel = vec![id];
+    h.app.run("tool.edit_points");
+    h.frame(vec![]);
+    // Drag the corner (60, 50) to (70, 60).
+    let from = h.at((60.0, 50.0));
+    let to = h.at((70.0, 60.0));
+    h.pause();
+    h.frame(vec![Event::PointerMoved(from)]);
+    h.button(from, true, Modifiers::NONE);
+    for i in 1..=10 {
+        h.frame(vec![Event::PointerMoved(from + (to - from) * (i as f32 / 10.0))]);
+    }
+    h.button(to, false, Modifiers::NONE);
+    h.frame(vec![]);
+    let p = h.app.shapes.iter().find(|s| s.id == id).map(|s| s.edit_points()[2]).unwrap_or_default();
+    assert!((p.0 - 70.0).abs() < 1.0 && (p.1 - 60.0).abs() < 1.0, "point dragged: {p:?}");
+    assert_eq!(h.app.pt_sel, Some(2), "the dragged point is the red one");
+    // Right-click on the bottom edge: the menu offers a new point there.
+    h.right_click(h.at((40.0, 20.0)));
+    assert!(matches!(h.app.pt_menu, Some(crate::editpts::PtMenu::Edge(0, _))), "{:?}", h.app.pt_menu);
+    h.esc();
+    // Del removes the red point only if the polygon keeps three.
+    h.frame(vec![Event::Key { key: egui::Key::Delete, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+    h.frame(vec![]);
+    assert_eq!(h.app.shapes.iter().find(|s| s.id == id).map(|s| s.edit_points().len()), Some(3));
+    assert!(h.app.shapes.iter().any(|s| s.id == id), "the shape stays");
+}

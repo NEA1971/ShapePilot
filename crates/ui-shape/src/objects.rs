@@ -30,6 +30,8 @@ pub enum ObjDrag {
     Conn { id: u64, idx: usize, orig: Vec<Shape>, at: shapes::P },
     /// Moving, sizing or turning the text block of shape `id`, from `start`, grabbed at `grab`.
     TextBlock { id: u64, orig: Vec<Shape>, mode: TbMode, start: shapes::TextFrame, grab: shapes::P },
+    /// Moving edit point `idx` (Form bearbeiten); `start` are the points when it was taken.
+    EditPt { idx: usize, orig: Vec<Shape>, start: Vec<shapes::P> },
 }
 
 /// What a drag with the text block tool does.
@@ -137,6 +139,10 @@ impl ShapeApp {
         self.draw_tool = kind;
         self.conn_tool = false;
         self.tb_tool = false;
+        self.pts_tool = false;
+        self.pt_sel = None;
+        self.pt_member = None;
+        self.pt_menu = None;
         self.conn_sel = None;
         self.obj_drag = None;
         self.click_pts.clear();
@@ -227,6 +233,7 @@ impl ShapeApp {
         match &self.obj_drag {
             Some(ObjDrag::Move { .. }) => self.sel.clone(),
             Some(ObjDrag::Handle { id, .. }) => vec![*id],
+            Some(ObjDrag::EditPt { .. }) => self.sel.clone(),
             _ => Vec::new(),
         }
     }
@@ -536,6 +543,16 @@ impl ShapeApp {
                         self.obj_drag = Some(ObjDrag::Conn { id, idx, orig, at: c });
                     }
                 }
+                ObjDrag::EditPt { idx, ref start, .. } => {
+                    if let Some(c) = cursor {
+                        let at = self.pt_constrain(start, idx, c, mods.shift);
+                        let mut pts = start.clone();
+                        if let Some(q) = pts.get_mut(idx) {
+                            *q = at;
+                            self.set_target_points(&pts);
+                        }
+                    }
+                }
                 ObjDrag::TextBlock { id, mode, start, grab, .. } => {
                     if let Some(c) = cursor {
                         let shift = ctx.input(|i| i.modifiers.shift);
@@ -560,6 +577,11 @@ impl ShapeApp {
                 }
             }
             return true;
+        }
+
+        // Form bearbeiten: the points of the selected shape (or group member).
+        if self.pts_tool {
+            return self.pts_tool_input(&ctx, resp, center, press, pointer, raw);
         }
 
         // Connection point tool: a click on a shape adds a point there, a point can be picked,
@@ -799,7 +821,7 @@ impl ShapeApp {
                     self.history.push(orig);
                 }
             }
-            ObjDrag::TextBlock { orig, .. } => {
+            ObjDrag::TextBlock { orig, .. } | ObjDrag::EditPt { orig, .. } => {
                 if orig != self.shapes {
                     self.history.push(orig);
                 }
@@ -990,14 +1012,14 @@ impl ShapeApp {
         // Reference points of the selected shapes: a filled dot, unless a handle sits there
         // (then that handle is filled, below).
         let single = self.selected_shape().map(|s| s.id);
-        for s in self.shapes.iter().filter(|s| self.sel.contains(&s.id) && !self.tb_tool) {
+        for s in self.shapes.iter().filter(|s| self.sel.contains(&s.id) && !self.tb_tool && !self.pts_tool) {
             let on_handle = Some(s.id) == single && s.refp != (0, 0) && !(s.kind == Kind::Line && s.refp.0 == 0);
             if !on_handle {
                 painter.circle(to(s.ref_point()), 3.5, accent(), Stroke::new(1.0, Color32::WHITE));
             }
         }
         // With the text block tool the shape's own handles give way to those of its text block.
-        if let Some(s) = self.selected_shape().filter(|_| !self.tb_tool) {
+        if let Some(s) = self.selected_shape().filter(|_| !self.tb_tool && !self.pts_tool) {
             let rot_mm = f64::from(ROT_PX / v.zoom.max(page::ZOOM_MIN));
             for (h, p) in s.handles(rot_mm) {
                 let q = to(p);

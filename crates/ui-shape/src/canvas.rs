@@ -181,6 +181,7 @@ impl ShapeApp {
             self.paint_clines(&painter, canvas, center);
             self.paint_selection(&painter, center);
             self.paint_text_block(&painter, center);
+            self.paint_edit_points(&painter, center);
             self.paint_cursor(&painter, center);
 
             if rulers {
@@ -357,6 +358,16 @@ impl ShapeApp {
             let stack =
                 if free { self.canvas.menu_at.map(|p| self.shapes_at((f64::from(p.0), f64::from(p.1)))).unwrap_or_default() } else { Vec::new() };
             self.canvas.menu_obj = !stack.is_empty();
+            // Form bearbeiten: the menu of a point or an edge of the edited shape.
+            self.pt_menu = None;
+            if self.pts_tool
+                && let Some(p) = pointer
+            {
+                self.pt_menu = match self.edit_point_at(center, p) {
+                    Some(i) => Some(crate::editpts::PtMenu::Point(i)),
+                    None => self.edit_edge_at(center, p).map(|(i, q)| crate::editpts::PtMenu::Edge(i, q)),
+                };
+            }
             if let Some(top) = stack.first()
                 && !stack.iter().any(|x| self.sel.contains(x))
             {
@@ -366,6 +377,9 @@ impl ShapeApp {
         }
         let lang = self.lang;
         resp.context_menu(|ui| {
+            if self.pts_tool && self.edit_point_menu(ui) {
+                return;
+            }
             if self.canvas.menu_obj && !self.sel.is_empty() {
                 self.object_menu(ui);
                 return;

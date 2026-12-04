@@ -109,6 +109,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("shape.flip_v", "sp-flip-v"),
     c("shape.rotate_angle", "radius"),
     c("shape.close", "sp-polyline"),
+    c("tool.edit_points", "spline-pointer"),
     c("shape.add_to_group", "group"),
     // Align and distribute (in the menus under "Ausrichten" and "Verteilen")
     c("align.left", "text-align-start"),
@@ -299,6 +300,7 @@ pub fn is_active(id: &str) -> bool {
                 | "page.duplicate"
                 | "font.wrap"
                 | "page.background"
+                | "tool.edit_points"
                 | "font.color"
                 | "format.fill_color"
                 | "format.line_color"
@@ -571,7 +573,7 @@ pub const TABS: &[Tab] = &[
             Group { title: "grp.align_distribute", items: &[Large("shape.align"), Large("shape.distribute"), Large("page.layout")] },
             Group {
                 title: "grp.operations",
-                items: &[IconRows(&[
+                items: &[Large("tool.edit_points"), IconRows(&[
                     &["ops.union", "ops.combine", "ops.fragment"],
                     &["ops.intersect", "ops.subtract", "ops.join"],
                     &["ops.trim", "ops.offset", "shape.close"],
@@ -849,7 +851,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             S,
             Sub(
                 "grp.operations",
-                &[M("ops.union"), M("ops.combine"), M("ops.fragment"), M("ops.intersect"), M("ops.subtract"), S, M("ops.join"), M("ops.trim"), M("ops.offset"), S, M("shape.close")],
+                &[M("ops.union"), M("ops.combine"), M("ops.fragment"), M("ops.intersect"), M("ops.subtract"), S, M("ops.join"), M("ops.trim"), M("ops.offset"), S, M("shape.close"), M("tool.edit_points")],
             ),
         ],
     ),

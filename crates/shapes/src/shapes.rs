@@ -336,6 +336,14 @@ impl Shape {
         (f(self.w, self.base.0), f(self.h, self.base.1))
     }
 
+    /// A page point in the own coordinates of `pts`/`children` (at base size).
+    pub fn page_to_inner(&self, p: P) -> P {
+        let (sx, sy) = self.scale();
+        let l = self.to_local(p);
+        let f = |v: f64, s: f64| if s.abs() > 1e-12 { v / s } else { v };
+        (f(l.0, sx), f(l.1, sy))
+    }
+
     /// A point of `pts`/`children` (own coordinates at base size) on the page.
     fn inner_to_page(&self, p: P) -> P {
         let (sx, sy) = self.scale();
@@ -534,11 +542,111 @@ impl Shape {
                 .collect(),
             Kind::Rect if self.corner_radius() > 1e-9 => self.rounded(self.corner_radius()),
             Kind::Rect | Kind::Text | Kind::Group => self.corners().to_vec(),
+            Kind::Poly if self.style.radius > 1e-9 && self.pts.len() >= 3 => round_corners(&self.path(), self.style.radius, self.closed),
             Kind::Poly | Kind::Arc => {
                 let p = self.path();
                 if p.is_empty() { vec![self.pin] } else { p }
             }
         }
+    }
+
+    /// Whether the points of the shape can be edited one by one (Form bearbeiten): polylines,
+    /// polygons, lines, arcs and boxes (which become polygons).
+    pub fn point_editable(&self) -> bool {
+        matches!(self.kind, Kind::Poly | Kind::Line | Kind::Arc | Kind::Rect)
+    }
+
+    /// The points that can be edited, on the page: the corners of a polyline/polygon, the ends
+    /// of a line, start, middle and end of an arc, the corners of a box.
+    pub fn edit_points(&self) -> Vec<P> {
+        match self.kind {
+            Kind::Poly | Kind::Arc => self.pts.iter().map(|p| self.inner_to_page(*p)).collect(),
+            Kind::Line => {
+                let (a, b) = self.ends();
+                vec![a, b]
+            }
+            Kind::Rect => self.corners().to_vec(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The edges between edit points, as (index of the first point, its end points); a new point
+    /// can be put on them.
+    pub fn edit_edges(&self) -> Vec<(usize, P, P)> {
+        if !matches!(self.kind, Kind::Poly | Kind::Rect) {
+            return Vec::new();
+        }
+        let p = self.edit_points();
+        let n = p.len();
+        if n < 2 {
+            return Vec::new();
+        }
+        let closed = self.kind == Kind::Rect || self.closed;
+        let last = if closed { n } else { n - 1 };
+        (0..last).map(|i| (i, p[i], p[(i + 1) % n])).collect()
+    }
+
+    /// Set the edit points (page): the shape keeps its format, text, name and turn; a box becomes
+    /// a polygon.
+    pub fn set_edit_points(&mut self, pts: &[P]) {
+        let take = |s: &mut Shape, n: Shape| {
+            s.kind = n.kind;
+            s.pin = n.pin;
+            s.w = n.w;
+            s.h = n.h;
+            s.angle = n.angle;
+            s.pts = n.pts;
+            s.base = n.base;
+        };
+        match (self.kind, pts) {
+            (Kind::Line, [a, b]) => take(self, Shape::line(self.id, *a, *b)),
+            (Kind::Arc, [a, m, b]) => take(self, Shape::arc(self.id, *a, *m, *b)),
+            (Kind::Poly | Kind::Rect, _) if pts.len() >= 2 => {
+                let closed = self.kind == Kind::Rect || self.closed;
+                // In the shape's own turn, so a turned shape stays turned.
+                let local: Vec<P> = pts.iter().map(|p| self.to_local(*p)).collect();
+                let (x0, y0, x1, y1) = bounds_of(&local);
+                let c = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+                let pin = self.to_page(c);
+                self.pin = pin;
+                self.w = x1 - x0;
+                self.h = y1 - y0;
+                self.pts = local.iter().map(|p| (p.0 - c.0, p.1 - c.1)).collect();
+                self.base = (self.w, self.h);
+                self.kind = Kind::Poly;
+                self.closed = closed;
+            }
+            _ => {}
+        }
+    }
+
+    /// Put a new point `p` after edit point `after` (on the edge that starts there).
+    pub fn insert_edit_point(&mut self, after: usize, p: P) -> bool {
+        if !matches!(self.kind, Kind::Poly | Kind::Rect) {
+            return false;
+        }
+        let mut v = self.edit_points();
+        if after >= v.len() {
+            return false;
+        }
+        v.insert(after + 1, p);
+        self.set_edit_points(&v);
+        true
+    }
+
+    /// Remove edit point `i`; a polygon keeps three points, a polyline two, lines and arcs all.
+    pub fn remove_edit_point(&mut self, i: usize) -> bool {
+        if !matches!(self.kind, Kind::Poly | Kind::Rect) {
+            return false;
+        }
+        let closed = self.kind == Kind::Rect || self.closed;
+        let mut v = self.edit_points();
+        if i >= v.len() || v.len() <= if closed { 3 } else { 2 } {
+            return false;
+        }
+        v.remove(i);
+        self.set_edit_points(&v);
+        true
     }
 
     /// The corner radius in effect: at most half the shorter side.
@@ -918,6 +1026,59 @@ impl Shape {
     }
 }
 
+/// The corners of a polyline/polygon rounded with radius `r` (8 steps per corner); a corner gets
+/// a smaller radius when its edges are too short, the ends of a polyline stay sharp.
+pub fn round_corners(pts: &[P], r: f64, closed: bool) -> Vec<P> {
+    let n = pts.len();
+    if n < 3 || r <= 1e-9 {
+        return pts.to_vec();
+    }
+    let unit = |v: P| {
+        let l = v.0.hypot(v.1);
+        if l > 1e-12 { ((v.0 / l, v.1 / l), l) } else { ((0.0, 0.0), 0.0) }
+    };
+    let mut out = Vec::with_capacity(n * 9);
+    for i in 0..n {
+        let p = pts[i];
+        if !closed && (i == 0 || i == n - 1) {
+            out.push(p);
+            continue;
+        }
+        let a = pts[(i + n - 1) % n];
+        let b = pts[(i + 1) % n];
+        let (u, lu) = unit((a.0 - p.0, a.1 - p.1));
+        let (v, lv) = unit((b.0 - p.0, b.1 - p.1));
+        let ang = (u.0 * v.0 + u.1 * v.1).clamp(-1.0, 1.0).acos();
+        if lu < 1e-9 || lv < 1e-9 || ang < 1e-3 || std::f64::consts::PI - ang < 1e-3 {
+            out.push(p);
+            continue;
+        }
+        let half = ang / 2.0;
+        // Distance from the corner to where the arc touches the edges, at most half an edge.
+        let t = (r / half.tan()).min(lu / 2.0).min(lv / 2.0);
+        let rr = t * half.tan();
+        let (bis, _) = unit((u.0 + v.0, u.1 + v.1));
+        let d = rr / half.sin();
+        let c = (p.0 + bis.0 * d, p.1 + bis.1 * d);
+        let p1 = (p.0 + u.0 * t, p.1 + u.1 * t);
+        let p2 = (p.0 + v.0 * t, p.1 + v.1 * t);
+        let a1 = (p1.1 - c.1).atan2(p1.0 - c.0);
+        let a2 = (p2.1 - c.1).atan2(p2.0 - c.0);
+        let mut da = a2 - a1;
+        while da > std::f64::consts::PI {
+            da -= std::f64::consts::TAU;
+        }
+        while da < -std::f64::consts::PI {
+            da += std::f64::consts::TAU;
+        }
+        for k in 0..=8 {
+            let t = a1 + da * f64::from(k) / 8.0;
+            out.push((c.0 + rr * t.cos(), c.1 + rr * t.sin()));
+        }
+    }
+    out
+}
+
 /// Bounds (x0, y0, x1, y1) of points.
 pub fn bounds_of(points: &[P]) -> (f64, f64, f64, f64) {
     let b = points.iter().fold((f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)));
@@ -1006,6 +1167,64 @@ mod tests {
 
     fn near(a: P, b: P) -> bool {
         dist(a, b) < 1e-6
+    }
+
+    #[test]
+    fn edit_points_of_boxes_lines_and_polygons() {
+        // A box becomes a polygon on the first edit and keeps its format.
+        let mut r = Shape::from_drag(1, Kind::Rect, (0.0, 0.0), (40.0, 20.0));
+        r.style.fill = Some([1, 2, 3]);
+        r.text = "A".into();
+        let mut p = r.edit_points();
+        assert_eq!(p.len(), 4);
+        p[2] = (50.0, 30.0);
+        r.set_edit_points(&p);
+        assert_eq!((r.kind, r.closed), (Kind::Poly, true));
+        assert!(near(r.edit_points()[2], (50.0, 30.0)) && near(r.edit_points()[0], (0.0, 0.0)));
+        assert_eq!((r.style.fill, r.text.as_str()), (Some([1, 2, 3]), "A"));
+        // A turned polygon stays turned.
+        let mut t = Shape::poly(2, &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], true);
+        t.turn_about(30.0, (0.0, 0.0));
+        let before = t.edit_points();
+        let mut q = before.clone();
+        q[1] = (q[1].0 + 2.0, q[1].1 + 1.0);
+        t.set_edit_points(&q);
+        assert!((t.angle - 30.0).abs() < 1e-9);
+        for (a, b) in t.edit_points().iter().zip(&q) {
+            assert!(near(*a, *b), "{a:?} {b:?}");
+        }
+        // Insert on an edge, remove again; a triangle keeps three points.
+        assert!(t.insert_edit_point(0, (5.0, -1.0)));
+        assert_eq!(t.edit_points().len(), 4);
+        assert!(t.remove_edit_point(1));
+        assert!(!t.remove_edit_point(0), "a polygon keeps three points");
+        assert_eq!(t.edit_edges().len(), 3);
+        // Line ends and arc points move; nothing to add or remove there.
+        let mut l = Shape::line(3, (0.0, 0.0), (10.0, 0.0));
+        l.set_edit_points(&[(0.0, 0.0), (0.0, 10.0)]);
+        assert!(near(l.ends().1, (0.0, 10.0)));
+        assert!(!l.insert_edit_point(0, (0.0, 5.0)) && l.edit_edges().is_empty());
+        let mut a = Shape::arc(4, (0.0, 0.0), (5.0, 5.0), (10.0, 0.0));
+        a.set_edit_points(&[(0.0, 0.0), (5.0, 3.0), (10.0, 0.0)]);
+        assert!(near(a.edit_points()[1], (5.0, 3.0)));
+        assert!(!Shape::from_drag(5, Kind::Ellipse, (0.0, 0.0), (5.0, 5.0)).point_editable());
+    }
+
+    #[test]
+    fn polygon_corners_round() {
+        let mut p = Shape::poly(1, &[(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)], true);
+        assert_eq!(p.outline().len(), 4);
+        p.style.radius = 5.0;
+        let o = p.outline();
+        assert_eq!(o.len(), 36);
+        // The corner (20, 0) is cut: no outline point closer than the radius allows.
+        let corner = (20.0, 0.0);
+        let min = o.iter().map(|q| dist(*q, corner)).fold(f64::INFINITY, f64::min);
+        assert!((min - (5.0 * 2f64.sqrt() - 5.0)).abs() < 1e-6, "{min}");
+        // Too large a radius is cut to half an edge; the ends of a polyline stay.
+        let open = round_corners(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], 100.0, false);
+        assert!(near(open[0], (0.0, 0.0)) && near(*open.last().unwrap_or(&(0.0, 0.0)), (10.0, 10.0)));
+        assert!(open.iter().all(|q| q.0 >= -1e-9 && q.0 <= 10.0 + 1e-9));
     }
 
     #[test]

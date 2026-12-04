@@ -39,7 +39,11 @@ impl ShapeApp {
         if closable {
             self.menu_cmd(ui, "shape.close", &mut chosen);
         }
-        if n == 1 || closable {
+        let editable = n == 1 && self.selected_shape().is_some_and(|s| s.point_editable() || s.kind == Kind::Group);
+        if editable {
+            self.menu_cmd(ui, "tool.edit_points", &mut chosen);
+        }
+        if n == 1 || closable || editable {
             ui.separator();
         }
         ui.menu_button(tr(lang, "grp.rotate_flip"), |ui| {

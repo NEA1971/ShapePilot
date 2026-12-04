@@ -670,6 +670,8 @@ fn style_of(doc: &Doc, el: &Node) -> Style {
     let lp = num(doc.cell(el, "LinePattern", "LineStyle"), 1.0);
     s.line = if lp > 0.0 { Some(doc.color(doc.cell(el, "LineColor", "LineStyle")).unwrap_or([0, 0, 0])) } else { None };
     s.line_w = (num(doc.cell(el, "LineWeight", "LineStyle"), 0.01) * IN).clamp(0.0, 50.0);
+    // Visio's rounding of all corners (line format) is the corner radius.
+    s.radius = (num(doc.cell(el, "Rounding", "LineStyle"), 0.0) * IN).clamp(0.0, 1000.0);
     s.dash = match lp as i64 {
         2 | 6..=9 => Dash::Dashed,
         3 | 10 => Dash::Dotted,
@@ -1045,7 +1047,7 @@ mod tests {
               <Text>Pumpe</Text>\
               <Shapes>\
                 <Shape ID='2' Type='Shape' LineStyle='3' FillStyle='3'>\
-                  <Cell N='PinX' V='1'/><Cell N='PinY' V='0.5'/><Cell N='Width' V='2'/><Cell N='Height' V='1'/><Cell N='LocPinX' V='1'/><Cell N='LocPinY' V='0.5'/>\
+                  <Cell N='Rounding' V='0.1'/><Cell N='PinX' V='1'/><Cell N='PinY' V='0.5'/><Cell N='Width' V='2'/><Cell N='Height' V='1'/><Cell N='LocPinX' V='1'/><Cell N='LocPinY' V='0.5'/>\
                   <Section N='Geometry' IX='0'><Row T='RelMoveTo' IX='1'><Cell N='X' V='0'/><Cell N='Y' V='0'/></Row>\
                   <Row T='RelLineTo' IX='2'><Cell N='X' V='1'/><Cell N='Y' V='0'/></Row><Row T='RelLineTo' IX='3'><Cell N='X' V='1'/><Cell N='Y' V='1'/></Row>\
                   <Row T='RelLineTo' IX='4'><Cell N='X' V='0'/><Cell N='Y' V='1'/></Row><Row T='RelLineTo' IX='5'><Cell N='X' V='0'/><Cell N='Y' V='0'/></Row></Section>\
@@ -1073,6 +1075,7 @@ mod tests {
         let rect = leaves.iter().find(|s| s.kind == Kind::Rect).cloned().unwrap_or_default();
         assert_eq!(rect.style.fill, Some([0, 255, 0]), "fill from the style sheet");
         assert!((rect.style.line_w - 0.508).abs() < 1e-9);
+        assert!((rect.style.radius - 2.54).abs() < 1e-9, "Visio rounding becomes the corner radius");
         assert!(leaves.iter().any(|s| s.kind == Kind::Ellipse && (s.w - 10.16).abs() < 1e-6), "{:?}", leaves.iter().map(|s| (s.kind, s.w)).collect::<Vec<_>>());
         assert!(leaves.iter().any(|s| s.text == "Bild (PNG)" && s.style.dash == Dash::Dashed));
         // It round-trips through the ShapePilot stencil file.
