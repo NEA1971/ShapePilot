@@ -165,6 +165,7 @@ fn tidy(v: &mut Vec<P>) {
 /// glued ends (see [`exit_dir`]).
 pub fn route_points(a: P, b: P, route: Route, da: Option<P>, db: Option<P>) -> Vec<P> {
     let mut v = match route {
+        Route::Curve => return curve_points(a, b, BULGE),
         Route::Straight => vec![a, b],
         Route::Ortho => {
             let horiz = |d: Option<P>| d.map(|d| d.0 != 0.0);
