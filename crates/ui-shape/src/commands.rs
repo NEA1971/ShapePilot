@@ -496,14 +496,13 @@ pub const TABS: &[Tab] = &[
     Tab {
         title: "tab.start",
         groups: &[
-            Group { title: "grp.clipboard", items: &[Large("edit.paste"), Small(&["edit.cut", "edit.copy", "edit.duplicate"]), Small(&["edit.format_painter"])] },
+            Group { title: "grp.clipboard", items: &[Large("edit.paste"), IconRows(&[&["edit.cut", "edit.copy"], &["edit.duplicate", "edit.format_painter"]])] },
             Group {
                 title: "grp.tools",
                 items: &[
                     Large("tool.pointer"),
                     Large("tool.connector"),
-                    Small(&["tool.text", "tool.text_block", "tool.connection_point"]),
-                    Small(&["tool.stamp"]),
+                    IconRows(&[&["tool.text", "tool.text_block"], &["tool.connection_point", "tool.stamp"]]),
                 ],
             },
             Group {
