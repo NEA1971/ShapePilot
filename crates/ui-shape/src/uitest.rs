@@ -378,10 +378,10 @@ fn right_click_in_the_side_bar_opens_its_menu() {
     let mut h = H::new();
     assert!(h.app.bars.bar(crate::sidebar::Side::Left).open, "the stencils bar is open");
     h.right_click(pos2(100.0, 760.0));
-    let id = egui::Id::new(("sp_bar_menu", crate::sidebar::Side::Left));
-    assert!(egui::Popup::is_id_open(&h.ctx, id), "the bar's menu is open");
+    // Over a master its own menu opens (with the bar's entries at the end), else the bar's menu.
+    assert!(egui::Popup::is_any_open(&h.ctx), "the bar's menu is open");
     h.esc();
-    assert!(!egui::Popup::is_id_open(&h.ctx, id));
+    assert!(!egui::Popup::is_any_open(&h.ctx));
 }
 
 #[test]

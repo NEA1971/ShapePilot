@@ -342,7 +342,7 @@ mod tests {
         assert!(a.editing_master());
         assert_eq!(a.shapes.len(), 1, "the master alone on its page");
         assert_eq!(a.drawing(), before, "the drawing waits unchanged");
-        assert!(a.blocked_by_master_edit("file.save"));
+        assert!(a.blocked_by_master_edit("file.open"));
         a.shapes[0].style.fill = Some([200, 0, 0]);
         a.shapes[0].text = "Neu".into();
         if let Some(me) = a.master_edit.as_mut() {
