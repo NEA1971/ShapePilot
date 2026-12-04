@@ -8,3 +8,4 @@ list
 plus
 grip-vertical
 app-window
+text-wrap

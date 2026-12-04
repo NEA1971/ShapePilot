@@ -91,6 +91,8 @@ pub struct Stencils {
     pub ask: Option<Ask>,
     /// Screen areas of own stencils (for drops from the page), from the last frame.
     pub zones: Vec<(usize, Rect)>,
+    /// Open (true) or close all stencils at the next drawing ("Alle aus-/einklappen").
+    pub set_all: Option<bool>,
 }
 
 impl Default for Stencils {
@@ -107,6 +109,7 @@ impl Default for Stencils {
             rename_master: None,
             ask: None,
             zones: Vec::new(),
+            set_all: None,
         }
     }
 }
@@ -510,6 +513,7 @@ impl ShapeApp {
         });
         ui.add_space(4.0);
         let search = self.stencils.search.trim().to_lowercase();
+        let set_all = self.stencils.set_all.take();
         let view = self.stencils.view;
         let fonts = self.fonts.clone();
         // Shapes from the page dragged over the window.
@@ -528,7 +532,7 @@ impl ShapeApp {
             }
             if self.stencils.show_doc {
                 let docm = self.doc_masters.clone();
-                let r = egui::CollapsingHeader::new(RichText::new(tr(lang, "st.doc_name")).strong()).id_salt("sp_st_doc").default_open(true).show(ui, |ui| {
+                let r = egui::CollapsingHeader::new(RichText::new(tr(lang, "st.doc_name")).strong()).id_salt("sp_st_doc").default_open(true).open(set_all).show(ui, |ui| {
                     if docm.is_empty() {
                         ui.label(RichText::new(tr(lang, "st.doc_empty")).small().weak());
                     }
@@ -548,7 +552,10 @@ impl ShapeApp {
                     Source::New(n) => format!("n{n}"),
                 };
                 let id = ui.make_persistent_id(("sp_st", key));
-                let state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
+                let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
+                if let Some(open) = set_all {
+                    state.set_open(open);
+                }
                 let (_, header, body) = state
                     .show_header(ui, |ui| {
                         if let (Some((ri, _)), Some(text)) = (&renaming, rename_text.as_mut())

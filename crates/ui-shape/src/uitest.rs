@@ -399,3 +399,61 @@ fn left_click_opens_the_align_and_distribute_menus() {
         assert!(!h.menu_open());
     }
 }
+
+#[test]
+fn start_tab_fits_without_scrolling() {
+    let mut h = H::new();
+    let mut widths = Vec::new();
+    for t in 0..crate::commands::TABS.len() {
+        h.app.tab = t;
+        h.frame(vec![]);
+        h.frame(vec![]);
+        widths.push(h.app.ribbon_w);
+    }
+    println!("ribbon widths: {widths:?}");
+    assert!(widths[0] > 300.0 && widths[0] <= 1380.0, "Start fits a 1400 px window: {}", widths[0]);
+}
+
+#[test]
+fn colour_buttons_and_select_open_their_menus() {
+    let mut h = H::new();
+    h.app.tab = 0;
+    let id = h.add(Shape::from_drag(0, Kind::Rect, (20.0, 20.0), (40.0, 40.0)));
+    h.app.sel = vec![id];
+    h.frame(vec![]);
+    h.frame(vec![]);
+    for b in ["font.color", "format.fill_color", "format.line_color", "edit.select"] {
+        let r = h.app.dropdowns.iter().find(|(d, _)| *d == b).map(|(_, r)| *r);
+        let Some(r) = r else { panic!("{b} is on the Start tab") };
+        h.app.sel = vec![id];
+        h.click(r.center());
+        assert!(h.menu_open(), "{b}: a left click opens the menu");
+        h.esc();
+    }
+}
+
+#[test]
+fn ctrl_and_shift_click_pick_page_tabs() {
+    let mut h = H::new();
+    for _ in 0..4 {
+        h.app.add_page();
+    }
+    h.app.switch_page(0);
+    for _ in 0..5 {
+        h.frame(vec![]);
+    }
+    // What a click on a tab does with Ctrl or Shift held.
+    h.app.tab_sel.clear();
+    h.app.run_tab_click(2, Modifiers::COMMAND);
+    h.app.run_tab_click(4, Modifiers::COMMAND);
+    assert_eq!(h.app.selected_pages(), vec![0, 2, 4]);
+    h.app.run_tab_click(2, Modifiers::COMMAND);
+    assert_eq!(h.app.selected_pages(), vec![0, 4]);
+    h.app.run_tab_click(3, Modifiers::SHIFT);
+    assert_eq!(h.app.selected_pages(), vec![0, 1, 2, 3]);
+    h.app.delete_pages(h.app.selected_pages());
+    assert_eq!(h.app.pages.len(), 1);
+    assert_eq!(h.app.pages[0].name, "Seite-5");
+    h.app.delete_pages(vec![0]);
+    assert_eq!(h.app.pages.len(), 1, "the last page stays");
+}

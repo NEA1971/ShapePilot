@@ -72,6 +72,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("font.grow", "chevrons-up"),
     c("font.shrink", "chevrons-down"),
     c("font.color", "baseline"),
+    c("font.wrap", "text-wrap"),
     c("para.left", "text-align-start"),
     c("para.center", "text-align-center"),
     c("para.right", "text-align-end"),
@@ -81,6 +82,8 @@ pub const COMMANDS: &[Cmd] = &[
     // Shape format
     c("format.fill", "paint-bucket"),
     c("format.line", "pen-line"),
+    c("format.fill_color", "paint-bucket"),
+    c("format.line_color", "pen-line"),
     c("format.shadow", "square-stack"),
     c("format.style", "palette"),
     c("format.text", "type"),
@@ -294,6 +297,19 @@ pub fn is_active(id: &str) -> bool {
                 | "shape.close"
                 | "shape.add_to_group"
                 | "page.duplicate"
+                | "font.wrap"
+                | "font.color"
+                | "format.fill_color"
+                | "format.line_color"
+                | "font.name"
+                | "font.size"
+                | "edit.select"
+                | "para.left"
+                | "para.center"
+                | "para.right"
+                | "para.top"
+                | "para.middle"
+                | "para.bottom"
                 | "shape.flip_h"
                 | "shape.flip_v"
                 | "shape.rotate_left"
@@ -436,6 +452,26 @@ pub enum Item {
     Combo(&'static str, &'static str, f32),
     /// The language choice (a large button with a menu).
     Language,
+    /// Rows of items (Schriftart: name, size, larger/smaller over the formatting buttons).
+    Stack(&'static [&'static [Item]]),
+}
+
+impl Item {
+    /// The command ids on this item (with the combos' label ids when `combos`).
+    pub fn ids(&self, combos: bool, out: &mut Vec<&'static str>) {
+        match self {
+            Item::Large(id) => out.push(id),
+            Item::Small(list) | Item::Icons(list) => out.extend_from_slice(list),
+            Item::IconRows(rows) => rows.iter().for_each(|r| out.extend_from_slice(r)),
+            Item::Combo(id, ..) => {
+                if combos {
+                    out.push(id);
+                }
+            }
+            Item::Language => out.push("tools.language"),
+            Item::Stack(rows) => rows.iter().flat_map(|r| r.iter()).for_each(|i| i.ids(combos, out)),
+        }
+    }
 }
 
 /// A group of a ribbon tab, with its title id.
@@ -452,7 +488,7 @@ pub struct Tab {
     pub groups: &'static [Group],
 }
 
-use Item::{Combo, IconRows, Icons, Language, Large, Small};
+use Item::{Combo, IconRows, Icons, Language, Large, Small, Stack};
 
 /// The ribbon tabs after Datei (File), which opens its own page. Format, Shape and Extras follow
 /// the menus of Visio 2000; Start collects the most used commands.
@@ -467,7 +503,7 @@ pub const TABS: &[Tab] = &[
                     Large("tool.pointer"),
                     Large("tool.connector"),
                     Small(&["tool.text", "tool.text_block", "tool.connection_point"]),
-                    Small(&["tool.stamp", "tool.rotate"]),
+                    Small(&["tool.stamp"]),
                 ],
             },
             Group {
@@ -484,22 +520,17 @@ pub const TABS: &[Tab] = &[
             },
             Group {
                 title: "grp.font",
-                items: &[
-                    Combo("font.name", "Arial", 110.0),
-                    Combo("font.size", "10 pt", 56.0),
-                    Icons(&["font.bold", "font.italic", "font.underline", "font.color", "font.grow", "font.shrink"]),
-                ],
+                items: &[Stack(&[
+                    &[Combo("font.name", "Arial", 120.0), Combo("font.size", "10 pt", 56.0), Icons(&["font.grow", "font.shrink"])],
+                    &[Icons(&["font.bold", "font.italic", "font.underline", "font.color", "font.wrap"])],
+                ])],
             },
             Group {
                 title: "grp.paragraph",
                 items: &[IconRows(&[&["para.left", "para.center", "para.right"], &["para.top", "para.middle", "para.bottom"]])],
             },
-            Group { title: "grp.shape_format", items: &[Small(&["format.fill", "format.line", "format.shadow"]), Large("format.style")] },
-            Group {
-                title: "grp.quick_arrange",
-                items: &[Small(&["shape.front", "shape.back", "shape.group"]), Small(&["shape.rotate_right", "shape.rotate_left", "shape.flip_h"])],
-            },
-            Group { title: "grp.editing", items: &[Small(&["edit.find", "edit.select", "edit.layers"])] },
+            Group { title: "grp.colors", items: &[Small(&["format.fill_color", "format.line_color"])] },
+            Group { title: "grp.editing", items: &[Small(&["edit.find", "edit.select"])] },
         ],
     },
     Tab {
@@ -508,7 +539,7 @@ pub const TABS: &[Tab] = &[
             Group { title: "grp.pages", items: &[Large("insert.page"), Small(&["page.duplicate"])] },
             Group { title: "grp.graphics", items: &[Large("insert.picture"), Large("insert.cad"), Small(&["insert.crop"])] },
             Group { title: "grp.text", items: &[Large("insert.textbox"), Small(&["insert.field"])] },
-            Group { title: "grp.links", items: &[Large("insert.hyperlink"), Small(&["shape.connect"])] },
+            Group { title: "grp.links", items: &[Large("insert.hyperlink")] },
         ],
     },
     Tab {
@@ -545,7 +576,7 @@ pub const TABS: &[Tab] = &[
                     Small(&["ops.trim", "ops.offset", "shape.close"]),
                 ],
             },
-            Group { title: "grp.connect_layout", items: &[Large("shape.connect"), Large("page.layout")] },
+            Group { title: "grp.connect", items: &[Large("shape.connect")] },
         ],
     },
     Tab {
@@ -607,7 +638,7 @@ pub const TABS: &[Tab] = &[
                     Small(&["draw.ortho", "draw.polar"]),
                 ],
             },
-            Group { title: "grp.ruler_grid", items: &[Large("tools.ruler_grid"), Small(&["view.grid", "view.rulers"])] },
+            Group { title: "grp.ruler_grid", items: &[Large("tools.ruler_grid")] },
             Group { title: "grp.layers", items: &[Large("tools.layer_props")] },
             Group { title: "grp.language", items: &[Language] },
             Group { title: "grp.interface", items: &[Large("tools.open_cad")] },
@@ -688,7 +719,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("edit.delete"),
             S,
             M("edit.select_all"),
-            M("edit.select"),
+            Sub("edit.select", SELECT_MENU),
             M("edit.find"),
             S,
             M("edit.layers"),
@@ -887,6 +918,9 @@ pub fn menu_ids(entries: &[MenuEntry], out: &mut Vec<&'static str>) {
 /// The entries of the "Ausrichten" menu (ribbon button, classic menu, context menu).
 pub const ALIGN_MENU: &[MenuEntry] = &[M("align.left"), M("align.center"), M("align.right"), S, M("align.top"), M("align.middle"), M("align.bottom")];
 
+/// The entries of the "Markieren" menu.
+pub const SELECT_MENU: &[MenuEntry] = &[M("edit.select_all")];
+
 /// The entries of the "Verteilen" menu.
 pub const DISTRIBUTE_MENU: &[MenuEntry] = &[M("dist.across"), M("dist.up")];
 
@@ -895,6 +929,7 @@ pub fn submenu(id: &str) -> Option<&'static [MenuEntry]> {
     match id {
         "shape.align" => Some(ALIGN_MENU),
         "shape.distribute" => Some(DISTRIBUTE_MENU),
+        "edit.select" => Some(SELECT_MENU),
         _ => None,
     }
 }
@@ -933,13 +968,7 @@ pub fn used_ids() -> Vec<&'static str> {
     for tab in TABS {
         for g in tab.groups {
             for item in g.items {
-                match item {
-                    Item::Large(id) => ids.push(*id),
-                    Item::Small(list) | Item::Icons(list) => ids.extend_from_slice(list),
-                    Item::IconRows(rows) => rows.iter().for_each(|r| ids.extend_from_slice(r)),
-                    Item::Combo(..) => {}
-                    Item::Language => ids.push("tools.language"),
-                }
+                item.ids(false, &mut ids);
             }
         }
     }
@@ -984,13 +1013,7 @@ mod tests {
         for tab in TABS {
             for g in tab.groups {
                 for item in g.items {
-                    match item {
-                        Item::Large(id) => ribbon.push(*id),
-                        Item::Small(l) | Item::Icons(l) => ribbon.extend_from_slice(l),
-                        Item::IconRows(rows) => rows.iter().for_each(|r| ribbon.extend_from_slice(r)),
-                        Item::Language => ribbon.push("tools.language"),
-                        Item::Combo(..) => {}
-                    }
+                    item.ids(false, &mut ribbon);
                 }
             }
         }
@@ -998,9 +1021,9 @@ mod tests {
         // Reached by the Quick Access Toolbar and the help button instead.
         // The ribbon collapses with the small arrow in the header.
         let mut elsewhere =
-            vec!["edit.undo", "edit.redo", "edit.delete", "edit.select_all", "help.commands", "view.ribbon_collapse", "edit.text", "edit.paste_here"];
+            vec!["edit.undo", "edit.redo", "edit.delete", "edit.select_all", "help.commands", "view.ribbon_collapse", "edit.text", "edit.paste_here", "edit.layers"];
         // Reached through the menus of the "Ausrichten" and "Verteilen" buttons.
-        for id in ["shape.align", "shape.distribute"] {
+        for id in ["shape.align", "shape.distribute", "edit.select"] {
             menu_ids(submenu(id).unwrap_or(&[]), &mut elsewhere);
         }
         // Reached through the status bar switches' menus.
@@ -1025,7 +1048,7 @@ mod menu_tests {
         }
         // Reached through the status bar switches' menus and the Datei page in the classic menu too.
         // "Ausrichten" and "Verteilen" are submenus there.
-        let mut elsewhere: Vec<&str> = vec!["tools.language", "view.ribbon_collapse", "edit.paste_here", "shape.align", "shape.distribute"];
+        let mut elsewhere: Vec<&str> = vec!["tools.language", "view.ribbon_collapse", "edit.paste_here", "shape.align", "shape.distribute", "edit.select", "format.fill_color", "format.line_color"];
         for t in STATUS_TOGGLES {
             elsewhere.extend_from_slice(toggle_options(t));
         }

@@ -12,7 +12,7 @@ use crate::{ShapeApp, tr};
 /// Most recent colours kept.
 const RECENT: usize = 8;
 /// Text sizes offered in the list, pt.
-const SIZES: [f64; 16] = [6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 36.0, 48.0, 72.0];
+pub(crate) const SIZES: [f64; 16] = [6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 36.0, 48.0, 72.0];
 
 /// Which colour of a shape is chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -434,7 +434,7 @@ fn paint_text(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos
     let flat = f.h <= 1e-9;
     let own = s.tb.is_some();
     let m = t.margin.min(f.w / 2.0).min(if flat { f64::INFINITY } else { f.h / 2.0 });
-    let wrap = if flat && !own { f32::INFINITY } else { (((f.w - 2.0 * m) as f32) * zoom).max(px) };
+    let wrap = if (flat && !own) || !t.wrap { f32::INFINITY } else { (((f.w - 2.0 * m) as f32) * zoom).max(px) };
     let mut fmt = egui::TextFormat { font_id: font, color: col, italics: italic, ..Default::default() };
     let deco = Stroke::new((px * 0.06).max(1.0), col);
     if t.underline {
@@ -581,9 +581,7 @@ impl ShapeApp {
 
     /// Show the Format window at section `i` (0 fill, 1 line, 2 text).
     pub(crate) fn open_format(&mut self, i: usize) {
-        if !self.bars.shown(crate::sidebar::Content::Format) {
-            self.bars.toggle(crate::sidebar::Content::Format);
-        }
+        self.bars.reveal(crate::sidebar::Content::Format);
         self.fmt.focus = Some(i);
     }
 
@@ -1015,6 +1013,10 @@ impl ShapeApp {
         }
 
         if any_box {
+            // "Füllbereich…", "Linie…", "Text…": the section comes into view.
+            if focus == Some(0) {
+                ui.scroll_to_cursor(Some(egui::Align::Min));
+            }
             egui::CollapsingHeader::new(tr(lang, "fmt.fill")).id_salt("fmt_fill").default_open(true).open(force(0)).show(ui, |ui| {
                 egui::Grid::new("fmt_fill_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
                     ui.label(tr(lang, "fmt.color"));
@@ -1032,6 +1034,10 @@ impl ShapeApp {
             });
         }
 
+        // "Füllbereich…", "Linie…", "Text…": the section comes into view.
+        if focus == Some(1) {
+            ui.scroll_to_cursor(Some(egui::Align::Min));
+        }
         egui::CollapsingHeader::new(tr(lang, "fmt.line")).id_salt("fmt_line").default_open(true).open(force(1)).show(ui, |ui| {
             egui::Grid::new("fmt_line_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
                 ui.label(tr(lang, "fmt.color"));
@@ -1103,6 +1109,10 @@ impl ShapeApp {
             });
         });
 
+        // "Füllbereich…", "Linie…", "Text…": the section comes into view.
+        if focus == Some(2) {
+            ui.scroll_to_cursor(Some(egui::Align::Min));
+        }
         egui::CollapsingHeader::new(tr(lang, "fmt.text")).id_salt("fmt_text").default_open(true).open(force(2)).show(ui, |ui| {
             egui::Grid::new("fmt_text_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
                 ui.label(tr(lang, "fmt.font"));

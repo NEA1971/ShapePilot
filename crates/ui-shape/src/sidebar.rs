@@ -284,13 +284,25 @@ fn bar_menu_items(ui: &mut Ui, lang: crate::Lang, m: &BarMenu) -> Option<Act> {
         });
     });
     ui.separator();
-    if ui.add_enabled(m.collapsed.1, egui::Button::new(tr(lang, "bar.collapse_all"))).clicked() {
-        act = Some(Act::CollapseAll(m.side, true));
-        ui.close();
-    }
-    if ui.add_enabled(m.collapsed.0, egui::Button::new(tr(lang, "bar.expand_all"))).clicked() {
-        act = Some(Act::CollapseAll(m.side, false));
-        ui.close();
+    // In the Schablonen content these act on the stencils in it.
+    if m.content == Some(Content::Stencils) {
+        if ui.button(tr(lang, "bar.collapse_all")).clicked() {
+            act = Some(Act::StencilsAll(false));
+            ui.close();
+        }
+        if ui.button(tr(lang, "bar.expand_all")).clicked() {
+            act = Some(Act::StencilsAll(true));
+            ui.close();
+        }
+    } else {
+        if ui.add_enabled(m.collapsed.1, egui::Button::new(tr(lang, "bar.collapse_all"))).clicked() {
+            act = Some(Act::CollapseAll(m.side, true));
+            ui.close();
+        }
+        if ui.add_enabled(m.collapsed.0, egui::Button::new(tr(lang, "bar.expand_all"))).clicked() {
+            act = Some(Act::CollapseAll(m.side, false));
+            ui.close();
+        }
     }
     ui.separator();
     if ui.button(tr(lang, if m.pinned { "bar.unpin" } else { "bar.pin" })).clicked() {
@@ -326,6 +338,8 @@ enum Act {
     Collapse(Side, usize),
     /// Collapse (true) or expand all contents of a bar.
     CollapseAll(Side, bool),
+    /// Open (true) or close all stencils in the Schablonen content.
+    StencilsAll(bool),
     StartDrag(Content),
     Float(Content),
     DockBack(Content),
@@ -463,6 +477,19 @@ impl Sidebars {
         }
     }
 
+    /// Show a content: add it where it was last, open its bar and expand it.
+    pub fn reveal(&mut self, c: Content) {
+        if !self.shown(c) {
+            self.toggle(c);
+        }
+        if let Some((s, j)) = self.locate(c) {
+            self.bars[s.i()].open = true;
+            if let Some(it) = self.bars[s.i()].items.get_mut(j) {
+                it.collapsed = false;
+            }
+        }
+    }
+
     /// Open or close a bar.
     pub fn toggle_bar(&mut self, side: Side) {
         let bar = &mut self.bars[side.i()];
@@ -550,6 +577,7 @@ impl Sidebars {
                     it.collapsed = !it.collapsed;
                 }
             }
+            Act::StencilsAll(_) => {}
             Act::CollapseAll(s, on) => {
                 for it in &mut self.bars[s.i()].items {
                     it.collapsed = on;
@@ -605,7 +633,10 @@ impl ShapeApp {
             acts.push(a);
         }
         for a in acts {
-            self.bars.apply(a);
+            match a {
+                Act::StencilsAll(open) => self.stencils.set_all = Some(open),
+                a => self.bars.apply(a),
+            }
         }
     }
 
@@ -902,7 +933,10 @@ impl ShapeApp {
             });
         }
         for a in acts {
-            self.bars.apply(a);
+            match a {
+                Act::StencilsAll(open) => self.stencils.set_all = Some(open),
+                a => self.bars.apply(a),
+            }
         }
     }
 

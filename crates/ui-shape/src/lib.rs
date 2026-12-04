@@ -206,9 +206,16 @@ pub struct ShapeApp {
     tab_scroll: f32,
     tab_overflow: bool,
     tab_shown: Option<usize>,
+    /// Page tabs picked with Ctrl or Shift besides the active page, and pages waiting for the
+    /// question before they are deleted.
+    tab_sel: Vec<usize>,
+    tab_delete: Option<Vec<usize>>,
     /// Buttons with a menu drawn in the last frame (tests).
     #[cfg(test)]
     dropdowns: Vec<(&'static str, egui::Rect)>,
+    /// Width of the ribbon's content in the last frame (tests).
+    #[cfg(test)]
+    ribbon_w: f32,
     /// Points clicked so far with the polyline or arc tool.
     click_pts: Vec<shapes::P>,
     /// The document stencil: masters used in the drawing.
@@ -217,6 +224,16 @@ pub struct ShapeApp {
     stencils: stencils::Stencils,
     /// A master dragged over the canvas.
     drop_hover: Option<stencil::Master>,
+}
+
+/// The colour a colour button sets (its menu shows the palette).
+fn color_target(id: &str) -> Option<format::Target> {
+    match id {
+        "font.color" => Some(format::Target::Text),
+        "format.fill_color" => Some(format::Target::Fill),
+        "format.line_color" => Some(format::Target::Line),
+        _ => None,
+    }
 }
 
 impl ShapeApp {
@@ -279,8 +296,12 @@ impl ShapeApp {
             tab_scroll: 0.0,
             tab_overflow: false,
             tab_shown: None,
+            tab_sel: Vec::new(),
+            tab_delete: None,
             #[cfg(test)]
             dropdowns: Vec::new(),
+            #[cfg(test)]
+            ribbon_w: 0.0,
             click_pts: Vec::new(),
             doc_masters: Vec::new(),
             stencils: stencils::Stencils::default(),
@@ -565,6 +586,11 @@ impl ShapeApp {
     }
 
     /// Change the text of the selected shapes as one undo step.
+    /// The text style of the first selected shape (its first part for a group).
+    fn first_text(&self) -> Option<style::TextStyle> {
+        self.shapes.iter().find(|s| self.sel.contains(&s.id)).map(|s| s.leaves().first().map_or_else(|| s.style.text.clone(), |l| l.style.text.clone()))
+    }
+
     fn restyle_selected(&mut self, f: &dyn Fn(&mut style::Style)) {
         if self.sel.is_empty() {
             return;
@@ -721,9 +747,19 @@ impl ShapeApp {
             "shape.rotate_left" => self.turn_selection(90.0),
             "shape.rotate_right" => self.turn_selection(-90.0),
             "shape.rotate_180" => self.turn_selection(180.0),
-            "format.fill" => self.open_format(0),
-            "format.line" | "format.corners" => self.open_format(1),
-            "format.text" => self.open_format(2),
+            "format.fill" | "format.fill_color" => self.open_format(0),
+            "format.line" | "format.corners" | "format.line_color" => self.open_format(1),
+            "format.text" | "font.color" => self.open_format(2),
+            "font.wrap" => {
+                let on = self.first_text().is_none_or(|t| t.wrap);
+                self.restyle_selected(&|s: &mut style::Style| s.text.wrap = !on);
+            }
+            "para.left" => self.restyle_selected(&|s: &mut style::Style| s.text.halign = style::HAlign::Left),
+            "para.center" => self.restyle_selected(&|s: &mut style::Style| s.text.halign = style::HAlign::Center),
+            "para.right" => self.restyle_selected(&|s: &mut style::Style| s.text.halign = style::HAlign::Right),
+            "para.top" => self.restyle_selected(&|s: &mut style::Style| s.text.valign = style::VAlign::Top),
+            "para.middle" => self.restyle_selected(&|s: &mut style::Style| s.text.valign = style::VAlign::Middle),
+            "para.bottom" => self.restyle_selected(&|s: &mut style::Style| s.text.valign = style::VAlign::Bottom),
             "edit.format_painter" => self.start_painter(false),
             "edit.format_painter_keep" => self.start_painter(true),
             "edit.undo" => self.undo(),
@@ -791,6 +827,26 @@ impl ShapeApp {
             "window.doc_stencil" => self.stencils.show_doc,
             "draw.arc" => self.draw_tool == Some(shapes::Kind::Arc),
             "edit.format_painter" => self.fmt.painter.is_some(),
+            "font.wrap" => self.first_text().is_none_or(|t| t.wrap),
+            "font.bold" => self.first_text().is_some_and(|t| t.bold),
+            "font.italic" => self.first_text().is_some_and(|t| t.italic),
+            "font.underline" => self.first_text().is_some_and(|t| t.underline),
+            "para.left" | "para.center" | "para.right" => {
+                let want = match id {
+                    "para.left" => style::HAlign::Left,
+                    "para.center" => style::HAlign::Center,
+                    _ => style::HAlign::Right,
+                };
+                self.first_text().is_some_and(|t| t.halign == want)
+            }
+            "para.top" | "para.middle" | "para.bottom" => {
+                let want = match id {
+                    "para.top" => style::VAlign::Top,
+                    "para.middle" => style::VAlign::Middle,
+                    _ => style::VAlign::Bottom,
+                };
+                self.first_text().is_some_and(|t| t.valign == want)
+            }
             _ if commands::is_toggle(id) => self.toggles.contains(id),
             _ => {
                 if let Some(step) = id.strip_prefix("polar.").and_then(|v| v.parse::<u16>().ok()) {
@@ -809,7 +865,12 @@ impl ShapeApp {
     /// A command button with its tooltip and context menu (Quick Access Toolbar).
     fn button(&mut self, ui: &mut egui::Ui, id: &'static str, look: Look, clicked: &mut Option<String>) -> egui::Response {
         let resp = cmd_button(ui, self.lang, id, look, commands::is_active(id), self.checked(id));
-        if let Some(entries) = commands::submenu(id) {
+        if let Some(target) = color_target(id) {
+            // A colour button: its menu holds the palette for the selected shapes.
+            #[cfg(test)]
+            self.dropdowns.push((id, resp.rect));
+            egui::Popup::menu(&resp).id(resp.id.with("sp_dropdown")).show(|ui| self.color_menu(ui, target));
+        } else if let Some(entries) = commands::submenu(id) {
             // A button with a menu (Ausrichten, Verteilen).
             // Its own id: the quick-access context menu of the button uses the button's id.
             #[cfg(test)]
@@ -965,7 +1026,7 @@ impl ShapeApp {
         let Some(tab) = commands::TABS.get(self.tab).or_else(|| commands::TABS.first()) else { return };
         let simple = self.mode == Mode::RibbonSimple;
         egui::Panel::top("sp_ribbon").frame(egui::Frame::NONE.fill(Color32::from_rgb(250, 250, 250)).inner_margin(egui::Margin::symmetric(6, 4))).show(ui, |ui| {
-            egui::ScrollArea::horizontal().id_salt(("sp_ribbon_scroll", self.tab, simple)).show(ui, |ui| {
+            let _out = egui::ScrollArea::horizontal().id_salt(("sp_ribbon_scroll", self.tab, simple)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     for (gi, group) in tab.groups.iter().enumerate() {
                         if gi > 0 {
@@ -979,6 +1040,10 @@ impl ShapeApp {
                     }
                 });
             });
+            #[cfg(test)]
+            {
+                self.ribbon_w = _out.content_size.x;
+            }
         });
     }
 
@@ -987,45 +1052,7 @@ impl ShapeApp {
             let top = ui.horizontal_top(|ui| {
                 ui.set_min_height(70.0);
                 for item in group.items {
-                    match item {
-                        Item::Large(id) => {
-                            self.button(ui, *id, Look::Large, clicked);
-                        }
-                        Item::Small(list) => {
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 1.0;
-                                for id in *list {
-                                    self.button(ui, *id, Look::Small, clicked);
-                                }
-                            });
-                        }
-                        Item::Icons(list) => {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 1.0;
-                                for id in *list {
-                                    self.button(ui, *id, Look::Icon, clicked);
-                                }
-                            });
-                        }
-                        Item::IconRows(rows) => {
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 1.0;
-                                for row in *rows {
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 1.0;
-                                        for id in *row {
-                                            self.button(ui, *id, Look::Icon, clicked);
-                                        }
-                                    });
-                                }
-                            });
-                        }
-                        Item::Combo(id, value, width) => self.combo(ui, id, value, *width),
-                        Item::Language => {
-                            let r = self.button(ui, "tools.language", Look::Large, clicked);
-                            self.language_menu(&r);
-                        }
-                    }
+                    self.item_full(ui, item, clicked);
                 }
             });
             let w = top.response.rect.width().max(40.0);
@@ -1034,44 +1061,140 @@ impl ShapeApp {
         });
     }
 
+    fn item_full(&mut self, ui: &mut egui::Ui, item: &Item, clicked: &mut Option<String>) {
+        match item {
+            Item::Large(id) => {
+                self.button(ui, *id, Look::Large, clicked);
+            }
+            Item::Small(list) => {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    for id in *list {
+                        self.button(ui, *id, Look::Small, clicked);
+                    }
+                });
+            }
+            Item::Icons(list) => {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 1.0;
+                    for id in *list {
+                        self.button(ui, *id, Look::Icon, clicked);
+                    }
+                });
+            }
+            Item::IconRows(rows) => {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    for row in *rows {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 1.0;
+                            for id in *row {
+                                self.button(ui, *id, Look::Icon, clicked);
+                            }
+                        });
+                    }
+                });
+            }
+            Item::Combo(id, value, width) => self.combo(ui, id, value, *width),
+            Item::Language => {
+                let r = self.button(ui, "tools.language", Look::Large, clicked);
+                self.language_menu(&r);
+            }
+            Item::Stack(rows) => {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for row in *rows {
+                        ui.horizontal(|ui| {
+                            for it in *row {
+                                self.item_full(ui, it, clicked);
+                            }
+                        });
+                    }
+                });
+            }
+        }
+    }
+
     fn group_simple(&mut self, ui: &mut egui::Ui, group: &commands::Group, clicked: &mut Option<String>) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             for item in group.items {
-                match item {
-                    Item::Large(id) => {
-                        self.button(ui, *id, Look::Small, clicked);
-                    }
-                    Item::Small(list) | Item::Icons(list) => {
-                        for id in *list {
-                            self.button(ui, *id, if matches!(item, Item::Icons(_)) { Look::Icon } else { Look::Small }, clicked);
-                        }
-                    }
-                    Item::IconRows(rows) => {
-                        for row in *rows {
-                            for id in *row {
-                                self.button(ui, *id, Look::Icon, clicked);
-                            }
-                        }
-                    }
-                    Item::Combo(id, value, width) => self.combo(ui, id, value, width * 0.8),
-                    Item::Language => {
-                        let r = self.button(ui, "tools.language", Look::Small, clicked);
-                        self.language_menu(&r);
-                    }
-                }
+                self.item_simple(ui, item, clicked);
             }
         });
     }
 
-    /// A drop-down that is not available yet (font name, font size).
-    fn combo(&self, ui: &mut egui::Ui, id: &str, value: &str, width: f32) {
-        let hint = format!("{}: {}", self.t(id), self.t("status.soon"));
-        ui.add_enabled_ui(false, |ui| {
-            egui::ComboBox::from_id_salt(("sp_combo", id)).width(width).selected_text(value).show_ui(ui, |_| {});
+    fn item_simple(&mut self, ui: &mut egui::Ui, item: &Item, clicked: &mut Option<String>) {
+        match item {
+            Item::Large(id) => {
+                self.button(ui, *id, Look::Small, clicked);
+            }
+            Item::Small(list) | Item::Icons(list) => {
+                for id in *list {
+                    self.button(ui, *id, if matches!(item, Item::Icons(_)) { Look::Icon } else { Look::Small }, clicked);
+                }
+            }
+            Item::IconRows(rows) => {
+                for row in *rows {
+                    for id in *row {
+                        self.button(ui, *id, Look::Icon, clicked);
+                    }
+                }
+            }
+            Item::Combo(id, value, width) => self.combo(ui, id, value, width * 0.8),
+            Item::Language => {
+                let r = self.button(ui, "tools.language", Look::Small, clicked);
+                self.language_menu(&r);
+            }
+            Item::Stack(rows) => {
+                for it in rows.iter().flat_map(|r| r.iter()) {
+                    self.item_simple(ui, it, clicked);
+                }
+            }
+        }
+    }
+
+    /// Font name or font size of the selected shapes; `value` is shown without a selection.
+    fn combo(&mut self, ui: &mut egui::Ui, id: &str, value: &str, width: f32) {
+        let t = self.first_text();
+        let mut pick: Option<Box<dyn Fn(&mut style::Style)>> = None;
+        let lang = self.lang;
+        ui.add_enabled_ui(t.is_some(), |ui| {
+            let combo = egui::ComboBox::from_id_salt(("sp_combo", id)).width(width);
+            if id == "font.name" {
+                let shown = match &t {
+                    Some(t) if t.font.is_empty() => self.t("fmt.font_builtin").to_string(),
+                    Some(t) => t.font.clone(),
+                    None => value.to_string(),
+                };
+                let names = self.fonts.names();
+                combo.height(320.0).selected_text(shown).show_ui(ui, |ui| {
+                    if ui.selectable_label(t.as_ref().is_some_and(|t| t.font.is_empty()), tr(lang, "fmt.font_builtin")).clicked() {
+                        pick = Some(Box::new(|s: &mut style::Style| s.text.font.clear()));
+                    }
+                    for n in names {
+                        if ui.selectable_label(t.as_ref().is_some_and(|t| t.font == n), &n).clicked() {
+                            pick = Some(Box::new(move |s: &mut style::Style| s.text.font = n.clone()));
+                        }
+                    }
+                });
+            } else {
+                let cur = t.as_ref().map(|t| t.size_pt);
+                let shown = cur.map_or_else(|| value.to_string(), |v| format!("{} pt", (v * 10.0).round() / 10.0));
+                combo.selected_text(shown).show_ui(ui, |ui| {
+                    for z in format::SIZES {
+                        if ui.selectable_label(cur.is_some_and(|c| (c - z).abs() < 0.01), format!("{z} pt")).clicked() {
+                            pick = Some(Box::new(move |s: &mut style::Style| s.text.size_pt = z));
+                        }
+                    }
+                });
+            }
         })
         .response
-        .on_disabled_hover_text(hint);
+        .on_hover_text(self.t(id));
+        if let Some(f) = pick {
+            self.restyle_selected(&*f);
+        }
     }
 
     /// The language menu under the language button.

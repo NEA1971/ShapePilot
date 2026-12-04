@@ -39,6 +39,12 @@ enum TabAct {
     Add,
     Duplicate(usize),
     Delete(usize),
+    /// Ctrl+click: add or take out a page of the selection; Shift+click: the range from the
+    /// active page.
+    Toggle(usize),
+    Range(usize),
+    /// Ask before deleting these pages.
+    AskDelete(Vec<usize>),
     StartRename(usize),
     Rename(usize, String),
     Move(usize, isize),
@@ -61,6 +67,7 @@ impl ShapeApp {
 
     /// Make page `i` the active one.
     pub(crate) fn switch_page(&mut self, i: usize) {
+        self.tab_sel.clear();
         if i >= self.pages.len() || i == self.current {
             return;
         }
@@ -96,6 +103,7 @@ impl ShapeApp {
 
     /// Add a page after the active one: default page settings, the same frame.
     pub(crate) fn add_page(&mut self) {
+        self.tab_sel.clear();
         if self.pages.len() >= 999 {
             return;
         }
@@ -118,6 +126,7 @@ impl ShapeApp {
 
     /// A copy of page `i` with everything on it, right after it, made the active page.
     pub(crate) fn duplicate_page(&mut self, i: usize) {
+        self.tab_sel.clear();
         if self.pages.len() >= 999 || i >= self.pages.len() {
             return;
         }
@@ -141,6 +150,7 @@ impl ShapeApp {
 
     /// Delete page `i` (the last page stays).
     pub(crate) fn delete_page(&mut self, i: usize) {
+        self.tab_sel.clear();
         if self.pages.len() <= 1 || i >= self.pages.len() {
             return;
         }
@@ -157,8 +167,31 @@ impl ShapeApp {
         self.canvas.selected = None;
     }
 
+    /// Delete several pages (at least one page stays).
+    pub(crate) fn delete_pages(&mut self, mut list: Vec<usize>) {
+        list.sort_unstable();
+        list.dedup();
+        if list.is_empty() || list.len() >= self.pages.len() {
+            return;
+        }
+        for i in list.into_iter().rev() {
+            self.delete_page(i);
+        }
+        self.tab_sel.clear();
+    }
+
+    /// The selected pages: the active page and the ones added with Ctrl or Shift.
+    pub(crate) fn selected_pages(&self) -> Vec<usize> {
+        let mut v = self.tab_sel.clone();
+        v.push(self.current);
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
     /// Move page `i` by `by` places.
     pub(crate) fn move_page(&mut self, i: usize, by: isize) {
+        self.tab_sel.clear();
         let j = i as isize + by;
         if i >= self.pages.len() || j < 0 || j as usize >= self.pages.len() {
             return;
@@ -238,6 +271,8 @@ impl ShapeApp {
         let overflow = self.tab_overflow;
         let offset = self.tab_scroll;
         let mut seen: Option<(f32, bool)> = None;
+        let picked = self.selected_pages();
+        let mods = ui.input(|i| i.modifiers);
         egui::Panel::bottom("sp_pages").exact_size(24.0).show(ui, |ui| {
             ui.horizontal_centered(|ui| {
                 if overflow {
@@ -278,14 +313,20 @@ impl ShapeApp {
                                 }
                                 continue;
                             }
-                            let r = ui.selectable_label(i == current, name.as_str()).on_hover_text(tr(lang, "pages.tab_hint"));
+                            let r = ui.selectable_label(picked.contains(&i), name.as_str()).on_hover_text(tr(lang, "pages.tab_hint"));
                             if i == current && reveal && scroll_by == 0.0 {
                                 r.scroll_to_me(None);
                             }
                             if r.double_clicked() {
                                 acts.push(TabAct::StartRename(i));
                             } else if r.clicked() {
-                                acts.push(TabAct::Switch(i));
+                                acts.push(if mods.command {
+                                    TabAct::Toggle(i)
+                                } else if mods.shift {
+                                    TabAct::Range(i)
+                                } else {
+                                    TabAct::Switch(i)
+                                });
                             }
                             r.context_menu(|ui| {
                                 if ui.button(tr(lang, "insert.page")).clicked() {
@@ -301,7 +342,13 @@ impl ShapeApp {
                                     acts.push(TabAct::StartRename(i));
                                     ui.close();
                                 }
-                                if ui.add_enabled(count > 1, egui::Button::new(tr(lang, "pages.delete"))).clicked() {
+                                if picked.len() > 1 && picked.contains(&i) {
+                                    let text = format!("{} ({})", tr(lang, "pages.delete_some"), picked.len());
+                                    if ui.add_enabled(picked.len() < count, egui::Button::new(text)).clicked() {
+                                        acts.push(TabAct::AskDelete(picked.clone()));
+                                        ui.close();
+                                    }
+                                } else if ui.add_enabled(count > 1, egui::Button::new(tr(lang, "pages.delete"))).clicked() {
                                     acts.push(TabAct::Delete(i));
                                     ui.close();
                                 }
@@ -355,31 +402,94 @@ impl ShapeApp {
             self.tab_overflow = over;
         }
         self.tab_shown = Some(current);
-        for a in acts {
-            match a {
-                TabAct::Switch(i) => self.switch_page(i),
-                TabAct::Add => self.add_page(),
-                TabAct::Duplicate(i) => self.duplicate_page(i),
-                TabAct::Delete(i) => self.delete_page(i),
-                TabAct::StartRename(i) => {
-                    self.renaming = self.pages.get(i).map(|p| (i, p.name.clone()));
+        // Asked before deleting several pages.
+        if let Some(list) = self.tab_delete.clone() {
+            let mut answer = None;
+            let modal = egui::Modal::new(egui::Id::new("sp_pages_delete")).show(ui.ctx(), |ui| {
+                ui.set_max_width(340.0);
+                ui.label(tr(lang, "pages.delete_ask").replace("{n}", &list.len().to_string()));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(tr(lang, "pages.delete_some")).clicked() {
+                        answer = Some(true);
+                    }
+                    if ui.button(tr(lang, "dlg.cancel")).clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+            if modal.should_close() && answer.is_none() {
+                answer = Some(false);
+            }
+            match answer {
+                Some(true) => {
+                    self.tab_delete = None;
+                    self.delete_pages(list);
                 }
-                TabAct::Rename(i, t) => {
-                    if i == usize::MAX - 1 {
-                        // Still typing.
-                        if let Some(r) = self.renaming.as_mut() {
-                            r.1 = t;
+                Some(false) => self.tab_delete = None,
+                None => {}
+            }
+        }
+        for a in acts {
+            self.tab_act(a);
+        }
+    }
+
+    /// What a click on page tab `i` does with the held keys: Ctrl adds or takes out, Shift
+    /// picks the range from the active page, otherwise the page is opened.
+    pub(crate) fn run_tab_click(&mut self, i: usize, mods: egui::Modifiers) {
+        self.tab_act(if mods.command {
+            TabAct::Toggle(i)
+        } else if mods.shift {
+            TabAct::Range(i)
+        } else {
+            TabAct::Switch(i)
+        });
+    }
+
+    fn tab_act(&mut self, a: TabAct) {
+        let lang = self.lang;
+        if !matches!(a, TabAct::Toggle(_) | TabAct::Range(_) | TabAct::AskDelete(_) | TabAct::StartRename(_) | TabAct::Rename(..) | TabAct::Setup(_)) {
+            self.tab_sel.clear();
+        }
+        match a {
+            TabAct::Switch(i) => self.switch_page(i),
+            TabAct::Add => self.add_page(),
+            TabAct::Duplicate(i) => self.duplicate_page(i),
+            TabAct::Delete(i) => self.delete_page(i),
+            TabAct::Toggle(i) => {
+                if i != self.current {
+                    match self.tab_sel.iter().position(|x| *x == i) {
+                        Some(k) => {
+                            self.tab_sel.remove(k);
                         }
-                    } else {
-                        if !self.rename_page(i, &t) {
-                            self.set_status(tr(lang, "pages.bad_name"));
-                        }
-                        self.renaming = None;
+                        None => self.tab_sel.push(i),
                     }
                 }
-                TabAct::Move(i, by) => self.move_page(i, by),
-                TabAct::Setup(page) => self.open_setup(page),
             }
+            TabAct::Range(i) => {
+                let (a, b) = (i.min(self.current), i.max(self.current));
+                self.tab_sel = (a..=b).collect();
+            }
+            TabAct::AskDelete(list) => self.tab_delete = Some(list),
+            TabAct::StartRename(i) => {
+                self.renaming = self.pages.get(i).map(|p| (i, p.name.clone()));
+            }
+            TabAct::Rename(i, t) => {
+                if i == usize::MAX - 1 {
+                    // Still typing.
+                    if let Some(r) = self.renaming.as_mut() {
+                        r.1 = t;
+                    }
+                } else {
+                    if !self.rename_page(i, &t) {
+                        self.set_status(tr(lang, "pages.bad_name"));
+                    }
+                    self.renaming = None;
+                }
+            }
+            TabAct::Move(i, by) => self.move_page(i, by),
+            TabAct::Setup(page) => self.open_setup(page),
         }
     }
 

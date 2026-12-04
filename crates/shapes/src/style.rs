@@ -192,11 +192,13 @@ pub struct TextStyle {
     /// Background of the text block, `None` for none (the default, unlike Visio).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bg: Option<Rgb>,
+    /// Wrap the text at the width of the text block (on by default); off keeps each line as typed.
+    pub wrap: bool,
 }
 
 impl Default for TextStyle {
     fn default() -> Self {
-        TextStyle { font: String::new(), size_pt: 10.0, color: BLACK, bold: false, italic: false, underline: false, strike: false, halign: HAlign::Center, valign: VAlign::Middle, margin: 1.0, bg: None }
+        TextStyle { font: String::new(), size_pt: 10.0, color: BLACK, bold: false, italic: false, underline: false, strike: false, halign: HAlign::Center, valign: VAlign::Middle, margin: 1.0, bg: None, wrap: true }
     }
 }
 

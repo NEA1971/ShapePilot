@@ -219,6 +219,13 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("shape.add_to_group", "Zu Gruppe hinzufügen", "Add to Group"),
     ("page.duplicate", "Seite duplizieren", "Duplicate Page"),
     ("ctx.text_block", "Textblock bearbeiten", "Edit Text Block"),
+    ("font.wrap", "Umbrechen", "Wrap Text"),
+    ("format.fill_color", "Füllung", "Fill"),
+    ("format.line_color", "Linienfarbe", "Line Colour"),
+    ("grp.colors", "Farben", "Colours"),
+    ("grp.connect", "Verbinden", "Connect"),
+    ("pages.delete_some", "Seiten löschen", "Delete pages"),
+    ("pages.delete_ask", "{n} Seiten mit allem, was darauf liegt, löschen?", "Delete {n} pages with everything on them?"),
     ("ctx.fill", "Füllung", "Fill"),
     ("ctx.line", "Linienfarbe", "Line Colour"),
     ("ctx.text", "Textfarbe", "Text Colour"),
@@ -868,10 +875,12 @@ mod tests {
             assert!(known(tab.title), "{}", tab.title);
             for g in tab.groups {
                 assert!(known(g.title), "{}", g.title);
+                let mut ids = Vec::new();
                 for item in g.items {
-                    if let crate::commands::Item::Combo(id, ..) = item {
-                        assert!(known(*id), "{id}");
-                    }
+                    item.ids(true, &mut ids);
+                }
+                for id in ids {
+                    assert!(known(id), "{id}");
                 }
             }
         }

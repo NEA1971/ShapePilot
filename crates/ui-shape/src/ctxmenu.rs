@@ -180,6 +180,26 @@ mod tests {
     }
 
     #[test]
+    fn wrap_and_paragraph_buttons_restyle_the_selection() {
+        let mut a = app();
+        let id = a.shapes[0].id;
+        a.sel = vec![id];
+        assert!(a.shapes[0].style.text.wrap, "wrapping is on by default");
+        a.run("font.wrap");
+        assert!(!a.shapes[0].style.text.wrap);
+        a.run("font.wrap");
+        assert!(a.shapes[0].style.text.wrap);
+        a.run("para.right");
+        a.run("para.bottom");
+        assert_eq!(a.shapes[0].style.text.halign, crate::style::HAlign::Right);
+        assert_eq!(a.shapes[0].style.text.valign, crate::style::VAlign::Bottom);
+        assert_eq!(a.shapes[1].style.text.halign, crate::style::HAlign::Center, "only the selection");
+        // Old files without the field keep wrapping.
+        let t: crate::style::TextStyle = serde_json::from_str("{\"size_pt\": 12.0}").unwrap();
+        assert!(t.wrap);
+    }
+
+    #[test]
     fn duplicate_page_copies_shapes() {
         let mut a = app();
         a.run("page.duplicate");
