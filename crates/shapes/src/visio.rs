@@ -987,6 +987,414 @@ pub fn import_vssx(bytes: &[u8], name: &str, picture: &str) -> Result<(Stencil, 
     Ok((st, rep))
 }
 
+// ---------------------------------------------------------------------------------------------
+// Visio drawings (.vsdx).
+
+/// What opening a Visio drawing found.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DrawingReport {
+    pub pages: usize,
+    pub shapes: usize,
+    /// Connectors and how many of their ends are glued.
+    pub connectors: usize,
+    pub glued: usize,
+    /// Pictures and embedded objects shown as placeholders.
+    pub pictures: usize,
+    /// Background pages whose shapes went onto the pages using them.
+    pub backgrounds: usize,
+}
+
+/// The parts a shape and a master shape are merged by.
+fn item_key(n: &Node) -> Option<(String, String, String)> {
+    match n.name.as_str() {
+        "Cell" => Some(("Cell".into(), n.attr("N").unwrap_or("").into(), String::new())),
+        "Section" => Some(("Section".into(), n.attr("N").unwrap_or("").into(), n.attr("IX").unwrap_or("").into())),
+        "Row" => Some(("Row".into(), n.attr("N").unwrap_or("").into(), n.attr("IX").unwrap_or("").into())),
+        "Text" | "ForeignData" | "Data1" | "Data2" | "Data3" => Some((n.name.clone(), String::new(), String::new())),
+        _ => None,
+    }
+}
+
+/// `own` (a section or row of an instance) over `base` (the same of its master): own cells and
+/// rows win, the rest comes from the master; rows deleted in the instance go.
+fn merge_items(own: &Node, base: &Node, depth: usize) -> Node {
+    let mut out = Node { name: own.name.clone(), attrs: own.attrs.clone(), items: Vec::new() };
+    for (k, v) in &base.attrs {
+        if !out.attrs.iter().any(|(a, _)| a == k) {
+            out.attrs.push((k.clone(), v.clone()));
+        }
+    }
+    for b in base.kids() {
+        let Some(key) = item_key(b) else { continue };
+        if b.name == "Shapes" {
+            continue;
+        }
+        match own.kids().find(|o| item_key(o).as_ref() == Some(&key)) {
+            Some(o) if o.attr("Del") == Some("1") => {}
+            Some(o) if depth < 4 && matches!(o.name.as_str(), "Section" | "Row") => out.items.push(Item::Elem(merge_items(o, b, depth + 1))),
+            Some(o) => out.items.push(Item::Elem(o.clone())),
+            None => out.items.push(Item::Elem(b.clone())),
+        }
+    }
+    for o in own.kids() {
+        let key = item_key(o);
+        // Own parts the master does not have (and anything that is not a cell, section or row).
+        if o.name != "Shapes" && (key.is_none() || !base.kids().any(|b| item_key(b) == key)) {
+            out.items.push(Item::Elem(o.clone()));
+        }
+    }
+    out
+}
+
+/// The master shapes by master id, and their sub-shapes by id.
+struct Masters {
+    tops: HashMap<String, Node>,
+}
+
+/// The sub-shape `id` among the members of `n` (at any depth).
+fn sub_shape<'a>(n: &'a Node, id: &str, depth: usize) -> Option<&'a Node> {
+    if depth > MAX_DEPTH {
+        return None;
+    }
+    let list = n.first("Shapes")?;
+    for k in list.all("Shape") {
+        if k.attr("ID") == Some(id) {
+            return Some(k);
+        }
+        if let Some(x) = sub_shape(k, id, depth + 1) {
+            return Some(x);
+        }
+    }
+    None
+}
+
+/// A shape of a page with everything it takes from its master filled in (members too).
+fn resolve_shape(el: &Node, masters: &Masters, base: Option<&Node>, depth: usize) -> Node {
+    if depth > MAX_DEPTH {
+        return el.clone();
+    }
+    let master_top = el.attr("Master").and_then(|m| masters.tops.get(m));
+    let base = master_top.or(base.filter(|_| el.attr("MasterShape").is_some()));
+    // The node this shape's members are looked up in.
+    let lookup = master_top.or(base);
+    let mut out = match base {
+        Some(b) => merge_items(el, b, 0),
+        None => {
+            let mut n = el.clone();
+            n.items.retain(|i| !matches!(i, Item::Elem(k) if k.name == "Shapes"));
+            n
+        }
+    };
+    // Members: the instance's own (matched to the master's by MasterShape), then the master's
+    // members the instance does not list.
+    let mut members: Vec<Node> = Vec::new();
+    let mut used: Vec<String> = Vec::new();
+    if let Some(list) = el.first("Shapes") {
+        for k in list.all("Shape") {
+            let b = k.attr("MasterShape").and_then(|id| lookup.and_then(|l| sub_shape(l, id, 0)));
+            if let Some(id) = k.attr("MasterShape") {
+                used.push(id.to_string());
+            }
+            members.push(resolve_shape(k, masters, b, depth + 1));
+        }
+    }
+    if let Some(b) = base.and_then(|b| b.first("Shapes")) {
+        for k in b.all("Shape") {
+            if k.attr("ID").is_some_and(|id| !used.iter().any(|u| u == id)) {
+                members.push(resolve_shape(k, masters, None, depth + 1));
+            }
+        }
+    }
+    if !members.is_empty() {
+        out.items.push(Item::Elem(Node { name: "Shapes".into(), attrs: Vec::new(), items: members.into_iter().map(Item::Elem).collect() }));
+    }
+    out
+}
+
+/// All shape ids in `el` and its members.
+fn ids_in(el: &Node, out: &mut Vec<String>, depth: usize) {
+    if depth > MAX_DEPTH {
+        return;
+    }
+    if let Some(id) = el.attr("ID") {
+        out.push(id.to_string());
+    }
+    if let Some(list) = el.first("Shapes") {
+        for k in list.all("Shape") {
+            ids_in(k, out, depth + 1);
+        }
+    }
+}
+
+/// The shape data of a Visio shape.
+fn data_of(el: &Node) -> Vec<crate::shapes::DataField> {
+    let Some(sec) = section(el, "Property") else { return Vec::new() };
+    sec.all("Row")
+        .filter(|r| r.attr("Del") != Some("1"))
+        .take(500)
+        .map(|r| {
+            let txt = |k: &str| own_cell(r, k).unwrap_or("").chars().take(2000).collect::<String>();
+            crate::shapes::DataField {
+                name: r.attr("N").unwrap_or("").chars().take(200).collect(),
+                label: txt("Label"),
+                value: txt("Value"),
+                prompt: txt("Prompt"),
+                kind: cell_num(r, "Type", 0.0) as i32,
+                format: txt("Format"),
+                invisible: cell_num(r, "Invisible", 0.0) > 0.5,
+            }
+        })
+        .collect()
+}
+
+/// A page's settings from its page sheet: size, orientation and scale.
+fn page_settings(sheet: Option<&Node>, base: &crate::page::PageSettings) -> crate::page::PageSettings {
+    use crate::page::PaperFormat;
+    let mut p = base.clone();
+    let Some(sh) = sheet else { return p };
+    let (w, h) = ((cell_num(sh, "PageWidth", 0.0) * IN) as f32, (cell_num(sh, "PageHeight", 0.0) * IN) as f32);
+    if w > 1.0 && h > 1.0 {
+        let found = PaperFormat::ALL.iter().copied().find(|f| f.portrait_mm().is_some_and(|(a, b)| ((a - w.min(h)).abs() < 1.5) && ((b - w.max(h)).abs() < 1.5)));
+        match found {
+            Some(f) => {
+                p.format = f;
+                p.landscape = w > h;
+            }
+            None => {
+                p.format = PaperFormat::Custom;
+                p.custom_mm = (w, h);
+                p.landscape = false;
+            }
+        }
+    }
+    let (ps, ds) = (cell_num(sh, "PageScale", 1.0), cell_num(sh, "DrawingScale", 1.0));
+    if ps > 0.0 && ds > 0.0 {
+        let r = ds / ps;
+        p.scale = if r >= 1.0 { (1.0, r as f32) } else { ((1.0 / r) as f32, 1.0) };
+    }
+    p
+}
+
+/// The shapes of one page (with what they take from their masters), in page mm; the Visio ids
+/// of each shape and its members, by its index.
+fn page_shapes(cx: &mut Ctx, content: &Node, masters: &Masters, rep: &mut DrawingReport) -> (Vec<Shape>, Vec<Vec<String>>) {
+    let mut shapes = Vec::new();
+    let mut ids = Vec::new();
+    let Some(list) = content.first("Shapes") else { return (shapes, ids) };
+    for el in list.all("Shape") {
+        let eff = resolve_shape(el, masters, None, 0);
+        let mut found = Vec::new();
+        eff.find_all("ForeignData", &mut found);
+        let Some(mut s) = convert(cx, &eff, &Xf::ID, 0) else { continue };
+        rep.pictures += found.len();
+        if let Some(m) = el.attr("Master") {
+            s.master = Some(format!("vsdx:{m}"));
+        }
+        s.name = eff.attr("Name").or_else(|| eff.attr("NameU")).filter(|n| !n.trim().is_empty()).map(|n| n.chars().take(200).collect());
+        s.data = data_of(&eff);
+        let mut v = Vec::new();
+        ids_in(el, &mut v, 0);
+        // A 1-D shape (a connector): keep its begin and end for the gluing below.
+        if own_cell(&eff, "BeginX").is_some() && own_cell(&eff, "EndX").is_some() {
+            v.insert(0, format!("1d:{}", cell_num(&eff, "ConLineRouteExt", 0.0) as i64));
+        }
+        shapes.push(s);
+        ids.push(v);
+    }
+    (shapes, ids)
+}
+
+/// Make the Visio connectors of a page ShapePilot connectors glued where Visio glued them: an end
+/// lying on a connection point (within half a millimetre) is glued to it.
+fn link_connectors(shapes: &mut [Shape], ids: &[Vec<String>], connects: Option<&Node>, rep: &mut DrawingReport) {
+    use crate::glue::{Glue, Link, Route};
+    let top_of = |vid: &str| ids.iter().position(|v| v.iter().any(|x| x == vid));
+    let mut ends: HashMap<usize, [bool; 2]> = HashMap::new();
+    if let Some(c) = connects {
+        for k in c.all("Connect") {
+            let (Some(from), Some(cell)) = (k.attr("FromSheet"), k.attr("FromCell")) else { continue };
+            let which = match cell {
+                "BeginX" => 0,
+                "EndX" => 1,
+                _ => continue,
+            };
+            if let Some(i) = top_of(from) {
+                ends.entry(i).or_default()[which] = true;
+            }
+        }
+    }
+    for i in 0..shapes.len() {
+        let Some(kind) = ids[i].first().and_then(|t| t.strip_prefix("1d:")) else { continue };
+        // A connector is an open line through its points.
+        let pts = match shapes[i].kind {
+            Kind::Line => {
+                let (a, b) = shapes[i].ends();
+                vec![a, b]
+            }
+            Kind::Poly if !shapes[i].closed => shapes[i].path(),
+            _ => continue,
+        };
+        if pts.len() < 2 {
+            continue;
+        }
+        let axis = pts.windows(2).all(|w| (w[0].0 - w[1].0).abs() < 1e-6 || (w[0].1 - w[1].1).abs() < 1e-6);
+        let route = if kind == "2" {
+            Route::Curve
+        } else if axis && pts.len() > 2 {
+            Route::Ortho
+        } else {
+            Route::Straight
+        };
+        let mut pts = pts;
+        let mut link = Link { route, ..Link::default() };
+        let glued = ends.get(&i).copied().unwrap_or([false, false]);
+        for (k, on) in glued.iter().enumerate() {
+            if !on {
+                continue;
+            }
+            let at = if k == 0 { 0 } else { pts.len() - 1 };
+            let end = pts[at];
+            let mut best: Option<(usize, usize, P, f64)> = None;
+            for (j, t) in shapes.iter().enumerate() {
+                if j == i || t.link.is_some() {
+                    continue;
+                }
+                for (n, q) in t.conn_points().into_iter().enumerate() {
+                    let d = (q.0 - end.0).hypot(q.1 - end.1);
+                    if d <= 0.5 && best.is_none_or(|b| d < b.3) {
+                        best = Some((j, n, q, d));
+                    }
+                }
+            }
+            if let Some((j, n, q, _)) = best {
+                pts[at] = q;
+                let g = Glue::point(shapes[j].id, n);
+                if k == 0 {
+                    link.begin = Some(g);
+                } else {
+                    link.end = Some(g);
+                }
+                rep.glued += 1;
+            }
+        }
+        let s = &mut shapes[i];
+        let n = Shape::poly(s.id, &pts, false);
+        s.kind = Kind::Poly;
+        s.pin = n.pin;
+        s.w = n.w;
+        s.h = n.h;
+        s.angle = 0.0;
+        s.pts = n.pts;
+        s.base = n.base;
+        s.closed = false;
+        s.children.clear();
+        s.conn = Some(Vec::new());
+        s.link = Some(link);
+        rep.connectors += 1;
+    }
+}
+
+/// Read a Visio drawing (.vsdx): its foreground pages with the shapes of their background pages
+/// at the bottom, the masters as the document stencil. `page` gives the settings Visio does not
+/// have (grid, rulers …); `picture` labels picture placeholders.
+pub fn import_vsdx(bytes: &[u8], page: &crate::page::PageSettings, picture: &str) -> Result<(crate::doc::Drawing, DrawingReport), String> {
+    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("keine Visio-Zeichnung ({e})"))?;
+    let pages_xml = zip_part(&mut z, "visio/pages/pages.xml").ok_or("keine Visio-Zeichnung (visio/pages/pages.xml fehlt)")?;
+    let pages = parse_xml(&pages_xml)?;
+    let rel_map = |z: &mut zip::ZipArchive<Cursor<&[u8]>>, part: &str| -> HashMap<String, String> {
+        zip_part(z, part)
+            .and_then(|t| parse_xml(&t).ok())
+            .map(|r| r.all("Relationship").filter_map(|x| Some((x.attr("Id")?.to_string(), x.attr("Target")?.trim_start_matches("./").trim_start_matches('/').to_string()))).collect())
+            .unwrap_or_default()
+    };
+    let page_targets = rel_map(&mut z, "visio/pages/_rels/pages.xml.rels");
+    let doc_node = zip_part(&mut z, "visio/document.xml").map(|t| parse_xml(&t)).transpose().ok().flatten();
+    let doc = Doc::new(doc_node.as_ref());
+    // Masters: all of them for the shapes that use them, the visible ones for the document stencil.
+    let mut masters = Masters { tops: HashMap::new() };
+    let mut stencil: Vec<crate::stencil::Master> = Vec::new();
+    let mut cx = Ctx { doc: &doc, next: 0, picture };
+    if let Some(mx) = zip_part(&mut z, "visio/masters/masters.xml").and_then(|t| parse_xml(&t).ok()) {
+        let targets = rel_map(&mut z, "visio/masters/_rels/masters.xml.rels");
+        for m in mx.all("Master") {
+            let (Some(id), Some(target)) = (m.attr("ID"), m.first("Rel").and_then(|r| r.attr("id")).and_then(|r| targets.get(r))) else { continue };
+            let Some(x) = zip_part(&mut z, &format!("visio/masters/{target}")).and_then(|t| parse_xml(&t).ok()) else { continue };
+            let Some(top) = x.first("Shapes").and_then(|l| l.first("Shape")).cloned() else { continue };
+            if m.attr("Hidden") != Some("1")
+                && stencil.len() < 5000
+                && let Some(mut shape) = convert(&mut cx, &top, &Xf::ID, 0)
+            {
+                let pin = shape.pin;
+                shape.shift((-pin.0, -pin.1));
+                let label = m.attr("Name").or_else(|| m.attr("NameU")).unwrap_or("Master");
+                stencil.push(crate::stencil::Master { id: format!("vsdx:{id}"), name: label.chars().take(200).collect(), shape });
+            }
+            masters.tops.insert(id.to_string(), top);
+        }
+    }
+    // The pages: their shapes (and connections) by page id.
+    struct Pg {
+        id: String,
+        name: String,
+        background: bool,
+        back: Option<String>,
+        settings: crate::page::PageSettings,
+        shapes: Vec<Shape>,
+    }
+    let mut rep = DrawingReport::default();
+    let mut list: Vec<Pg> = Vec::new();
+    for p in pages.all("Page").take(500) {
+        let Some(target) = p.first("Rel").and_then(|r| r.attr("id")).and_then(|r| page_targets.get(r)) else { continue };
+        let Some(content) = zip_part(&mut z, &format!("visio/pages/{target}")).and_then(|t| parse_xml(&t).ok()) else { continue };
+        let (mut shapes, ids) = page_shapes(&mut cx, &content, &masters, &mut rep);
+        link_connectors(&mut shapes, &ids, content.first("Connects"), &mut rep);
+        list.push(Pg {
+            id: p.attr("ID").unwrap_or("").to_string(),
+            name: p.attr("Name").or_else(|| p.attr("NameU")).unwrap_or("Seite").chars().take(200).collect(),
+            background: p.attr("Background") == Some("1"),
+            back: p.attr("BackPage").map(str::to_string),
+            settings: page_settings(p.first("PageSheet"), page),
+            shapes,
+        });
+    }
+    // Foreground pages get the shapes of their background pages (and theirs) at the bottom.
+    let mut out = Vec::new();
+    for p in list.iter().filter(|p| !p.background) {
+        let mut chain: Vec<&Pg> = Vec::new();
+        let mut back = p.back.clone();
+        while let Some(b) = back.take() {
+            let Some(bp) = list.iter().find(|x| x.id == b) else { break };
+            if chain.iter().any(|c| c.id == bp.id) || chain.len() > 20 {
+                break;
+            }
+            chain.push(bp);
+            back = bp.back.clone();
+        }
+        let mut shapes: Vec<Shape> = Vec::new();
+        for bp in chain.iter().rev() {
+            for s in &bp.shapes {
+                // Each copy gets its own ids (the background may be under several pages).
+                let mut c = s.clone();
+                let mut next = cx.next + 1;
+                c.renumber(&mut next);
+                cx.next = next - 1;
+                c.link = None;
+                shapes.push(c);
+            }
+        }
+        shapes.extend(p.shapes.iter().cloned());
+        rep.shapes += shapes.len();
+        out.push(crate::doc::PageFile { name: p.name.clone(), settings: p.settings.clone(), frame: None, view: None, shapes });
+    }
+    rep.backgrounds = list.iter().filter(|p| p.background).count();
+    rep.pages = out.len();
+    if out.is_empty() {
+        return Err("die Visio-Zeichnung enthält keine Seiten".into());
+    }
+    let meta = crate::doc::Meta { pages: Vec::new(), ..crate::doc::Meta::default() };
+    Ok((crate::doc::Drawing { meta, pages: out, frames: Vec::new(), masters: stencil }, rep))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1088,5 +1496,85 @@ mod tests {
         assert!(import_vssx(b"no zip", "x", "Bild").is_err());
         assert!(import_vssx(&vssx("<MasterContents><Shapes></Shapes></MasterContents>"), "x", "Bild").is_err());
         assert!(import_vssx(&vssx("<MasterContents><Shapes><Shape"), "x", "Bild").is_err());
+    }
+
+    #[test]
+    fn a_drawing_with_background_masters_and_glued_connector() {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let opt = zip::write::SimpleFileOptions::default();
+        let mut put = |n: &str, t: &str| {
+            let _ = z.start_file(n, opt);
+            let _ = z.write_all(t.as_bytes());
+        };
+        let cell = |n: &str, v: f64| format!("<Cell N='{n}' V='{v}'/>");
+        let rect = |w: f64, h: f64| {
+            format!(
+                "<Section N='Geometry' IX='0'><Row T='MoveTo' IX='1'>{}{}</Row><Row T='LineTo' IX='2'>{}{}</Row><Row T='LineTo' IX='3'>{}{}</Row><Row T='LineTo' IX='4'>{}{}</Row><Row T='LineTo' IX='5'>{}{}</Row></Section>",
+                cell("X", 0.0),
+                cell("Y", 0.0),
+                cell("X", w),
+                cell("Y", 0.0),
+                cell("X", w),
+                cell("Y", h),
+                cell("X", 0.0),
+                cell("Y", h),
+                cell("X", 0.0),
+                cell("Y", 0.0)
+            )
+        };
+        let frame = |px: f64, py: f64, w: f64, h: f64| format!("{}{}{}{}{}{}", cell("PinX", px), cell("PinY", py), cell("Width", w), cell("Height", h), cell("LocPinX", w / 2.0), cell("LocPinY", h / 2.0));
+        put("visio/pages/pages.xml", "<Pages xmlns:r='rel'><Page ID='0' Name='Übersicht' BackPage='1'><PageSheet><Cell N='PageWidth' V='11.69291338582677'/><Cell N='PageHeight' V='8.267716535433071'/></PageSheet><Rel r:id='rId1'/></Page><Page ID='1' Name='BG' Background='1'><Rel r:id='rId2'/></Page></Pages>");
+        put("visio/pages/_rels/pages.xml.rels", "<Relationships><Relationship Id='rId1' Target='page1.xml'/><Relationship Id='rId2' Target='page2.xml'/></Relationships>");
+        put("visio/masters/masters.xml", "<Masters xmlns:r='rel'><Master ID='2' Name='Kasten'><Rel r:id='rId1'/></Master></Masters>");
+        put("visio/masters/_rels/masters.xml.rels", "<Relationships><Relationship Id='rId1' Target='master1.xml'/></Relationships>");
+        let master = format!(
+            "<MasterContents><Shapes><Shape ID='5' Type='Shape'>{}{}<Section N='Connection'><Row IX='0'>{}{}</Row><Row IX='1'>{}{}</Row></Section><Text>Box</Text></Shape></Shapes></MasterContents>",
+            frame(0.5, 0.25, 1.0, 0.5),
+            rect(1.0, 0.5),
+            cell("X", 0.0),
+            cell("Y", 0.25),
+            cell("X", 1.0),
+            cell("Y", 0.25)
+        );
+        put("visio/masters/master1.xml", &master);
+        let conn = format!(
+            "<Shape ID='3' Type='Shape'>{}{}{}<Section N='Geometry' IX='0'><Row T='MoveTo' IX='1'>{}{}</Row><Row T='LineTo' IX='2'>{}{}</Row></Section></Shape>",
+            frame(3.5, 2.0, 2.0, 0.0),
+            cell("BeginX", 2.5),
+            cell("EndX", 4.5),
+            cell("X", 0.0),
+            cell("Y", 0.0),
+            cell("X", 2.0),
+            cell("Y", 0.0)
+        );
+        let page1 = format!(
+            "<PageContents><Shapes><Shape ID='1' Type='Shape' Master='2'>{}</Shape><Shape ID='2' Type='Shape' Master='2'>{}<Section N='Property'><Row N='Host'><Cell N='Label' V='Hostname'/><Cell N='Value' V='srv01'/></Row></Section></Shape>{conn}</Shapes><Connects><Connect FromSheet='3' FromCell='BeginX' ToSheet='1' ToCell='Connections.X2'/><Connect FromSheet='3' FromCell='EndX' ToSheet='2' ToCell='Connections.X1'/></Connects></PageContents>",
+            frame(2.0, 2.0, 1.0, 0.5),
+            frame(5.0, 2.0, 1.0, 0.5)
+        );
+        put("visio/pages/page1.xml", &page1);
+        put("visio/pages/page2.xml", &format!("<PageContents><Shapes><Shape ID='1' Type='Shape'>{}{}<Text>Rahmen</Text></Shape></Shapes></PageContents>", frame(5.0, 4.0, 10.0, 7.0), rect(10.0, 7.0)));
+        let bytes = z.finish().map(|c| c.into_inner()).unwrap_or_default();
+        let (d, rep) = import_vsdx(&bytes, &crate::page::PageSettings::default(), "Bild").unwrap_or_default();
+        assert_eq!((rep.pages, rep.backgrounds, rep.connectors, rep.glued), (1, 1, 1, 2));
+        assert_eq!(d.pages.len(), 1);
+        let p = &d.pages[0];
+        assert_eq!(p.name, "Übersicht");
+        assert_eq!((p.settings.format, p.settings.landscape), (crate::page::PaperFormat::A4, true));
+        assert_eq!(p.shapes.len(), 4, "background frame, two boxes, connector");
+        assert_eq!(p.shapes[0].text, "Rahmen", "the background at the bottom");
+        let b1 = &p.shapes[1];
+        assert_eq!((b1.kind, b1.text.as_str(), b1.master.as_deref()), (Kind::Rect, "Box", Some("vsdx:2")), "geometry and text from the master");
+        assert_eq!(b1.conn_points().len(), 2);
+        assert_eq!(p.shapes[2].data.first().map(|f| (f.label.as_str(), f.value.as_str())), Some(("Hostname", "srv01")));
+        let c = &p.shapes[3];
+        let l = c.link.clone().unwrap_or_default();
+        assert_eq!(l.begin, Some(crate::glue::Glue::point(b1.id, 1)));
+        assert_eq!(l.end, Some(crate::glue::Glue::point(p.shapes[2].id, 0)));
+        let (a, b) = crate::glue::link_ends(c).unwrap_or_default();
+        assert!(near(a, (63.5, 50.8)) && near(b, (114.3, 50.8)), "{a:?} {b:?}");
+        assert_eq!(d.masters.len(), 1);
+        assert!(import_vsdx(b"nope", &crate::page::PageSettings::default(), "Bild").is_err());
     }
 }

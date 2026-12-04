@@ -223,9 +223,17 @@ pub fn load_file(path: &Path) -> Result<(Drawing, Vec<String>), String> {
     read(&bytes)
 }
 
-/// Whether `path` is a drawing or template by its extension.
+/// Extension of Visio drawings (opened by import).
+pub const VISIO_EXT: &str = "vsdx";
+
+/// Whether `path` is a drawing or template by its extension (Visio drawings included).
 pub fn is_drawing(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(EXT) || e.eq_ignore_ascii_case(TEMPLATE_EXT))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(EXT) || e.eq_ignore_ascii_case(TEMPLATE_EXT) || e.eq_ignore_ascii_case(VISIO_EXT))
+}
+
+/// Whether `path` is a Visio drawing by its extension.
+pub fn is_visio(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(VISIO_EXT))
 }
 
 /// Whether `path` is a template by its extension.

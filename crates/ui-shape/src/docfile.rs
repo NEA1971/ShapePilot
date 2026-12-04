@@ -129,6 +129,8 @@ pub struct Files {
     /// The file this window holds the lock of.
     locked: Option<PathBuf>,
     last_lock: f64,
+    /// The Visio drawing this one was opened from (not saved as ShapePilot drawing yet).
+    pub imported: Option<PathBuf>,
 }
 
 /// Who has a drawing open, by its lock file.
@@ -321,9 +323,10 @@ impl ShapeApp {
 
     /// The drawing's name: the file name or "Zeichnung1".
     pub(crate) fn doc_name(&self) -> String {
-        match &self.files.path {
-            Some(p) => file_name(p),
-            None => self.t("file.untitled"),
+        match (&self.files.path, &self.files.imported) {
+            (Some(p), _) => file_name(p),
+            (None, Some(v)) => file_name(v),
+            (None, None) => self.t("file.untitled"),
         }
     }
 
@@ -383,6 +386,7 @@ impl ShapeApp {
     /// Put a drawing into the interface.
     pub(crate) fn load_drawing(&mut self, d: Drawing, path: Option<PathBuf>) {
         self.finish_text_edit();
+        self.files.imported = None;
         let mut max_id = 0;
         self.pages = d
             .pages
@@ -448,7 +452,7 @@ impl ShapeApp {
                     title: self.t("file.open"),
                     dir: self.files.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)),
                     name: String::new(),
-                    filters: vec![(self.t("file.filter_any"), vec![doc::EXT.into(), doc::TEMPLATE_EXT.into()])],
+                    filters: vec![(self.t("file.filter_any"), vec![doc::EXT.into(), doc::TEMPLATE_EXT.into(), doc::VISIO_EXT.into()]), (self.t("file.filter_visio"), vec![doc::VISIO_EXT.into()])],
                 };
                 if let Some(p) = self.ask_file(&ask) {
                     self.open_where(&p, false);
@@ -475,6 +479,10 @@ impl ShapeApp {
 
     /// Open a file; a template (or `as_template`) becomes a new drawing without a name.
     pub(crate) fn open_path(&mut self, p: &Path, as_template: bool) {
+        if doc::is_visio(p) {
+            self.open_visio(p);
+            return;
+        }
         if !as_template && !doc::is_template(p) && lock_state(p) == LockState::Other {
             self.files.error = Some(self.t("file.already_open").replace("{}", &p.display().to_string()));
             return;
@@ -496,6 +504,36 @@ impl ShapeApp {
                 } else if !warnings.is_empty() {
                     msg = format!("{msg} ({})", self.t("file.partly"));
                 }
+                self.set_status(msg);
+            }
+            Err(e) => {
+                self.files.error = Some(format!("{}\n{}\n{e}", self.t("file.open_failed"), p.display()));
+            }
+        }
+    }
+
+    /// Open a Visio drawing: it becomes a new ShapePilot drawing (saved as .spdx, exported back to
+    /// Visio separately); the Visio file stays as it is.
+    pub(crate) fn open_visio(&mut self, p: &Path) {
+        let result = std::fs::read(p).map_err(|e| e.to_string()).and_then(|b| crate::visio::import_vsdx(&b, &self.default_page, &self.t("st.picture")));
+        match result {
+            Ok((mut d, rep)) => {
+                d.meta.props = crate::frames::DocProps { english: self.default_english, date_fmt: self.default_date, ..Default::default() };
+                self.load_drawing(d, None);
+                self.remove_recovery();
+                self.release_lock();
+                self.files.imported = Some(p.to_path_buf());
+                // Not saved yet: it counts as changed.
+                self.files.saved = Some(String::new());
+                self.files.dirty = true;
+                let msg = self
+                    .t("visio.opened")
+                    .replace("{f}", &file_name(p))
+                    .replace("{p}", &rep.pages.to_string())
+                    .replace("{s}", &rep.shapes.to_string())
+                    .replace("{c}", &rep.connectors.to_string())
+                    .replace("{g}", &rep.glued.to_string())
+                    .replace("{b}", &rep.pictures.to_string());
                 self.set_status(msg);
             }
             Err(e) => {
@@ -547,6 +585,7 @@ impl ShapeApp {
                     self.set_status(self.t("file.saved_template").replace("{}", &file_name(path)));
                 } else {
                     self.files.path = Some(path.to_path_buf());
+                    self.files.imported = None;
                     self.take_lock(path);
                     self.mark_saved();
                     self.add_recent_file(path);
@@ -576,10 +615,12 @@ impl ShapeApp {
 
     /// Save under a new name. True if saved.
     pub(crate) fn save_as(&mut self) -> bool {
-        let dir = self.files.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
-        let name = match &self.files.path {
-            Some(p) => file_name(p),
-            None => format!("{}.{}", self.t("file.untitled"), doc::EXT),
+        let dir = self.files.path.as_ref().or(self.files.imported.as_ref()).and_then(|p| p.parent().map(Path::to_path_buf));
+        let name = match (&self.files.path, &self.files.imported) {
+            (Some(p), _) => file_name(p),
+            // A Visio drawing is saved under its name as ShapePilot drawing.
+            (None, Some(v)) => format!("{}.{}", v.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(), doc::EXT),
+            (None, None) => format!("{}.{}", self.t("file.untitled"), doc::EXT),
         };
         let ask = FileAsk { save: true, title: self.t("file.save_as"), dir, name, filters: vec![(self.t("file.filter_drawing"), vec![doc::EXT.into()])] };
         match self.ask_file(&ask) {

@@ -79,6 +79,24 @@ pub struct Shape {
     /// Connection points of this shape snapped onto points of other shapes; it follows them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stuck: Vec<crate::glue::Stick>,
+    /// Shape data (from Visio; kept for the export, shown with the shape data window later).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub data: Vec<DataField>,
+}
+
+/// One shape data field (Visio: a row of the Property section).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DataField {
+    /// Row name (Visio: Row_1 or a name like "Hostname").
+    pub name: String,
+    pub label: String,
+    pub value: String,
+    pub prompt: String,
+    /// Visio's type: 0 text, 1 list, 2 number, 3 bool, 4 variable list, 5 date, 6 duration, 7 currency.
+    pub kind: i32,
+    pub format: String,
+    pub invisible: bool,
 }
 
 /// The text block of a shape: where its text sits, as parts of the shape so it follows the size.
@@ -255,6 +273,7 @@ impl Shape {
                 tb: None,
                 link: None,
                 stuck: Vec::new(),
+                data: Vec::new(),
             },
         }
     }
@@ -282,6 +301,7 @@ impl Shape {
             tb: None,
             link: None,
             stuck: Vec::new(),
+            data: Vec::new(),
         }
     }
 

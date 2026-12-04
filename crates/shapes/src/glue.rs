@@ -428,6 +428,8 @@ pub fn any_glue(shapes: &[Shape]) -> bool {
 /// that was itself moved away while its carrier stayed comes loose. Whether anything changed.
 pub fn resolve(shapes: &mut [Shape], before: &Seen) -> bool {
     let changed = |s: &Shape| before.get(&s.id).is_none_or(|v| *v != placement(s));
+    // Shapes by id (the order does not change here).
+    let index: HashMap<u64, usize> = shapes.iter().enumerate().map(|(i, s)| (s.id, i)).collect();
     let mut any = false;
     for _ in 0..16 {
         let mut again = false;
@@ -446,7 +448,7 @@ pub fn resolve(shapes: &mut [Shape], before: &Seen) -> bool {
                     keep.push(st.clone());
                     continue;
                 }
-                let Some(c) = shapes.iter().find(|c| c.id == st.to) else {
+                let Some(c) = index.get(&st.to).map(|&j| &shapes[j]) else {
                     touched = true;
                     continue;
                 };
@@ -499,15 +501,17 @@ pub fn resolve(shapes: &mut [Shape], before: &Seen) -> bool {
                 if g.dynamic {
                     // The point nearest the other end (or the other shape's centre).
                     let other = match &glues[1 - k] {
-                        Some(o) if o.dynamic && o.line.is_none() => shapes.iter().find(|s| s.id == o.shape).map_or(ends[1 - k], |s| s.pin),
+                        Some(o) if o.dynamic && o.line.is_none() => index.get(&o.shape).map_or(ends[1 - k], |&j| shapes[j].pin),
                         _ => ends[1 - k],
                     };
-                    if let Some(t) = shapes.iter().find(|s| s.id == g.shape) {
+                    if let Some(&j) = index.get(&g.shape) {
+                        let t = &shapes[j];
                         g.point = nearest_point(t, other).1;
                         glues[k] = Some(g.clone());
                     }
                 }
-                match glue_pos(shapes, &g) {
+                let found = index.get(&g.shape).map(|&j| &shapes[j]).and_then(|t| glue_pos(std::slice::from_ref(t), &g));
+                match found {
                     None => glues[k] = None,
                     Some((t, tp)) => {
                         dirs[k] = exit_dir(t, tp);
