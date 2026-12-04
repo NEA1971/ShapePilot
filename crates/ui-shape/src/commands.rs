@@ -329,6 +329,7 @@ pub fn is_active(id: &str) -> bool {
                 | "tool.pointer"
                 | "tool.text"
                 | "tool.connection_point"
+                | "tool.connector"
                 | "tool.text_block"
                 | "font.bold"
                 | "font.italic"

@@ -517,3 +517,78 @@ fn edit_shape_drags_points_and_offers_insert_on_an_edge() {
     assert_eq!(h.app.shapes.iter().find(|s| s.id == id).map(|s| s.edit_points().len()), Some(3));
     assert!(h.app.shapes.iter().any(|s| s.id == id), "the shape stays");
 }
+
+/// Drag with the left button from `from` to `to` in ten steps.
+fn drag(h: &mut H, from: Pos2, to: Pos2) {
+    h.pause();
+    h.frame(vec![Event::PointerMoved(from)]);
+    h.button(from, true, Modifiers::NONE);
+    for i in 1..=10 {
+        h.frame(vec![Event::PointerMoved(from + (to - from) * (i as f32 / 10.0))]);
+    }
+    h.button(to, false, Modifiers::NONE);
+    h.frame(vec![]);
+    h.frame(vec![]);
+}
+
+#[test]
+fn connector_glues_to_points_and_follows_the_shape() {
+    let mut h = H::new();
+    for t in ["snap.enabled", "snap.to_connection_points"] {
+        h.app.toggles.insert(t.to_string());
+    }
+    h.app.toggles.remove("snap.to_grid");
+    let a = h.add(Shape::from_drag(0, crate::shapes::Kind::Rect, (20.0, 20.0), (50.0, 40.0)));
+    let b = h.add(Shape::from_drag(0, crate::shapes::Kind::Rect, (100.0, 60.0), (130.0, 80.0)));
+    h.app.sel.clear();
+    h.app.run("tool.connector");
+    h.frame(vec![]);
+    // From the right middle of a to the left middle of b (a little off: snapping finds the points).
+    drag(&mut h, h.at((50.5, 30.4)), h.at((99.6, 70.3)));
+    let link = h.app.shapes.iter().find(|s| s.link.is_some()).cloned();
+    let Some(link) = link else { panic!("a connector was drawn") };
+    let l = link.link.clone().unwrap_or_default();
+    assert_eq!(l.begin.as_ref().map(|g| g.shape), Some(a), "begin glued to a");
+    assert_eq!(l.end.as_ref().map(|g| g.shape), Some(b), "end glued to b");
+    assert_eq!(crate::glue::link_ends(&link), Some(((50.0, 30.0), (100.0, 70.0))));
+    // Move b with the pointer tool: the connector follows.
+    h.app.run("tool.pointer");
+    h.frame(vec![]);
+    drag(&mut h, h.at((115.0, 75.0)), h.at((115.0, 95.0)));
+    let now = h.app.shapes.iter().find(|s| s.id == link.id).and_then(crate::glue::link_ends);
+    let end = now.map(|e| e.1).unwrap_or_default();
+    assert!((end.0 - 100.0).abs() < 0.01 && (end.1 - 90.0).abs() < 0.01, "the end followed: {end:?}");
+    // Straight instead of right-angled.
+    h.app.sel = vec![link.id];
+    h.app.set_link_route(crate::glue::Route::Straight);
+    assert_eq!(h.app.shapes.iter().find(|s| s.id == link.id).map(|s| s.path().len()), Some(2));
+}
+
+#[test]
+fn a_device_snaps_into_a_cabinet_and_moves_with_it() {
+    let mut h = H::new();
+    for t in ["snap.enabled", "snap.to_connection_points"] {
+        h.app.toggles.insert(t.to_string());
+    }
+    h.app.toggles.remove("snap.to_grid");
+    let mut cab = Shape::from_drag(0, crate::shapes::Kind::Rect, (20.0, 20.0), (70.0, 120.0));
+    cab.set_conn_page(&[(20.0, 110.0), (20.0, 100.0)]);
+    let cab = h.add(cab);
+    let mut dev = Shape::from_drag(0, crate::shapes::Kind::Rect, (100.0, 50.0), (140.0, 60.0));
+    dev.set_conn_page(&[(100.0, 60.0)]);
+    let dev = h.add(dev);
+    h.app.sel.clear();
+    h.frame(vec![]);
+    // Drag the device by its middle so its top left point comes near the cabinet's point at 100 mm.
+    drag(&mut h, h.at((120.0, 55.0)), h.at((40.7, 94.6)));
+    let d = h.app.shapes.iter().find(|s| s.id == dev).cloned().unwrap_or_default();
+    let p = d.conn_points()[0];
+    assert!((p.0 - 20.0).abs() < 1e-6 && (p.1 - 100.0).abs() < 1e-6, "snapped exactly onto the point: {p:?}");
+    assert_eq!(d.stuck.len(), 1, "and sticks there");
+    // Moving the cabinet takes the device along.
+    drag(&mut h, h.at((60.0, 30.0)), h.at((90.0, 30.0)));
+    let d = h.app.shapes.iter().find(|s| s.id == dev).cloned().unwrap_or_default();
+    let c = h.app.shapes.iter().find(|s| s.id == cab).cloned().unwrap_or_default();
+    assert_eq!(d.conn_points()[0], c.conn_points()[1], "the device moved with the cabinet");
+    assert!((c.pin.0 - 75.0).abs() < 0.6, "the cabinet moved: {:?}", c.pin);
+}

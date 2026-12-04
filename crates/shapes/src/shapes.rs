@@ -73,6 +73,12 @@ pub struct Shape {
     /// Where the text sits; `None` is the whole shape, not turned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tb: Option<TextBlock>,
+    /// A connector: how it runs and where its ends are glued (see [`crate::glue`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<crate::glue::Link>,
+    /// Connection points of this shape snapped onto points of other shapes; it follows them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stuck: Vec<crate::glue::Stick>,
 }
 
 /// The text block of a shape: where its text sits, as parts of the shape so it follows the size.
@@ -245,6 +251,8 @@ impl Shape {
                 name: None,
                 conn: None,
                 tb: None,
+                link: None,
+                stuck: Vec::new(),
             },
         }
     }
@@ -270,6 +278,8 @@ impl Shape {
             name: None,
             conn: None,
             tb: None,
+            link: None,
+            stuck: Vec::new(),
         }
     }
 
@@ -452,7 +462,8 @@ impl Shape {
             let (a, b) = self.ends();
             let (text, refp, style, master, name, conn) = (std::mem::take(&mut self.text), self.refp, std::mem::take(&mut self.style), self.master.take(), self.name.take(), self.conn.take());
             let tb = self.tb.take().map(|b| TextBlock { angle: norm_angle(-b.angle), ..b });
-            *self = Shape { text, refp, style, master, name, conn, tb, ..Shape::line(self.id, m(a), m(b)) };
+            let stuck = std::mem::take(&mut self.stuck);
+            *self = Shape { text, refp, style, master, name, conn, tb, stuck, ..Shape::line(self.id, m(a), m(b)) };
             return;
         }
         self.pin = m(self.pin);
@@ -875,6 +886,10 @@ impl Shape {
             let (a, b) = self.ends();
             return vec![(Handle::LineEnd(0), a), (Handle::LineEnd(1), b)];
         }
+        // A connector is changed at its ends.
+        if self.link.is_some() {
+            return crate::glue::link_ends(self).map(|(a, b)| vec![(Handle::LineEnd(0), a), (Handle::LineEnd(1), b)]).unwrap_or_default();
+        }
         let (a, b) = (self.w / 2.0, self.h / 2.0);
         let mut v = Vec::new();
         for (x, y) in [(-1i8, -1i8), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0)] {
@@ -920,7 +935,8 @@ impl Shape {
         let name = self.name.take();
         let conn = self.conn.take();
         let tb = self.tb.take();
-        *self = Shape { text, refp, style, master, name, conn, tb, ..Shape::line(self.id, a, b) };
+        let stuck = std::mem::take(&mut self.stuck);
+        *self = Shape { text, refp, style, master, name, conn, tb, stuck, ..Shape::line(self.id, a, b) };
     }
 
     /// Turn so that the turning handle points at `p`; with `step` (degrees) in steps.

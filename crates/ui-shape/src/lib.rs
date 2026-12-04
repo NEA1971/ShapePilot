@@ -11,6 +11,7 @@
 
 mod canvas;
 mod clines;
+mod connect;
 mod ctxmenu;
 mod editpts;
 mod masteredit;
@@ -26,6 +27,7 @@ mod format;
 mod framedlg;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::frames;
+pub use cadcraft_shapes::glue;
 mod guides;
 mod objects;
 pub mod i18n;
@@ -239,6 +241,10 @@ pub struct ShapeApp {
     /// Master bearbeiten: the master on its own page, and the question about its copies.
     master_edit: Option<masteredit::MasterEdit>,
     master_ask: Option<masteredit::MasterAsk>,
+    /// The connector tool is on.
+    link_tool: bool,
+    /// Where the shapes were after the last frame (to see what moved, for gluing).
+    glue_seen: glue::Seen,
 }
 
 /// The colour a colour button sets (its menu shows the palette).
@@ -331,6 +337,8 @@ impl ShapeApp {
             drop_hover: None,
             master_edit: None,
             master_ask: None,
+            link_tool: false,
+            glue_seen: glue::Seen::new(),
         }
     }
 
@@ -530,6 +538,7 @@ impl ShapeApp {
         if let Some(id) = clicked {
             self.run(&id);
         }
+        self.glue_frame();
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
@@ -576,7 +585,7 @@ impl ShapeApp {
                 self.fmt.painter = None;
             } else if !self.click_pts.is_empty() {
                 self.click_pts.clear();
-            } else if self.draw_tool.is_some() || self.conn_tool || self.tb_tool || self.pts_tool {
+            } else if self.draw_tool.is_some() || self.conn_tool || self.tb_tool || self.pts_tool || self.link_tool {
                 self.set_draw_tool(None);
             } else {
                 self.sel.clear();
@@ -743,6 +752,7 @@ impl ShapeApp {
             "tool.text" => self.set_draw_tool(Some(shapes::Kind::Text)),
             "tool.pointer" => self.set_draw_tool(None),
             "tool.connection_point" => self.set_conn_tool(true),
+            "tool.connector" => self.set_link_tool(true),
             "tool.text_block" => self.set_tb_tool(true),
             "tool.edit_points" => self.set_pts_tool(true),
             "draw.polyline" => self.set_draw_tool(Some(shapes::Kind::Poly)),
@@ -862,8 +872,9 @@ impl ShapeApp {
             "view.ribbon_simple" => self.mode == Mode::RibbonSimple,
             "view.classic_menu" => self.mode == Mode::ClassicMenu,
             "view.ribbon_collapse" => self.collapsed,
-            "tool.pointer" => self.draw_tool.is_none() && self.canvas.tool.is_none() && !self.conn_tool && !self.tb_tool && !self.pts_tool,
+            "tool.pointer" => self.draw_tool.is_none() && self.canvas.tool.is_none() && !self.conn_tool && !self.tb_tool && !self.pts_tool && !self.link_tool,
             "tool.connection_point" => self.conn_tool,
+            "tool.connector" => self.link_tool,
             "tool.text_block" => self.tb_tool,
             "tool.edit_points" => self.pts_tool,
             "draw.rectangle" => self.draw_tool == Some(shapes::Kind::Rect),

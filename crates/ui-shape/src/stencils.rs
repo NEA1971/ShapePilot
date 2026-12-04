@@ -447,6 +447,10 @@ impl ShapeApp {
             && let Some(c) = self.canvas.cursor
         {
             self.place_master(&p.master, (f64::from(c.0), f64::from(c.1)));
+            // Dropped near a connection point of another shape: it snaps on and sticks there.
+            if let Some(id) = self.sel.first().copied() {
+                self.snap_on_dropped(id);
+            }
             self.drop_hover = None;
         }
     }

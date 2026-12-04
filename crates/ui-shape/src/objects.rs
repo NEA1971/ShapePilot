@@ -32,6 +32,8 @@ pub enum ObjDrag {
     TextBlock { id: u64, orig: Vec<Shape>, mode: TbMode, start: shapes::TextFrame, grab: shapes::P },
     /// Moving edit point `idx` (Form bearbeiten); `start` are the points when it was taken.
     EditPt { idx: usize, orig: Vec<Shape>, start: Vec<shapes::P> },
+    /// Drawing a connector from `a` to `b`.
+    Link { a: shapes::P, b: shapes::P },
 }
 
 /// What a drag with the text block tool does.
@@ -137,6 +139,7 @@ impl ShapeApp {
     pub(crate) fn set_draw_tool(&mut self, kind: Option<Kind>) {
         self.end_cline_tool();
         self.draw_tool = kind;
+        self.link_tool = false;
         self.conn_tool = false;
         self.tb_tool = false;
         self.pts_tool = false;
@@ -231,7 +234,12 @@ impl ShapeApp {
     /// Shapes left out of snapping while they are moved or changed.
     pub(crate) fn snap_exclude(&self) -> Vec<u64> {
         match &self.obj_drag {
-            Some(ObjDrag::Move { .. }) => self.sel.clone(),
+            Some(ObjDrag::Move { .. }) => {
+                // What hangs on the moved shapes moves along: no snapping to it either.
+                let mut v = self.sel.clone();
+                v.extend(crate::glue::followers(&self.shapes, &self.sel));
+                v
+            }
             Some(ObjDrag::Handle { id, .. }) => vec![*id],
             Some(ObjDrag::EditPt { .. }) => self.sel.clone(),
             _ => Vec::new(),
@@ -495,12 +503,25 @@ impl ShapeApp {
                     if let Some(r) = raw {
                         // The reference point follows the pointer and snaps; the shapes follow it.
                         let moved = (base.0 + r.0 - grab.0, base.1 + r.1 - grab.1);
-                        let (sp, _, _) = self.snap_full(p32(moved), &self.sel);
-                        let at = p64(sp);
-                        let delta = (at.0 - base.0, at.1 - base.1);
-                        let mut now = orig.clone();
+                        let raw_delta = (r.0 - grab.0, r.1 - grab.1);
+                        // A connection point of the moved shapes landing on one of another shape
+                        // snaps on (and sticks there when dropped); otherwise the reference point snaps.
+                        let delta = match self.snap_on_delta(orig, &self.sel, raw_delta, self.snap_reach()) {
+                            Some(d) => d,
+                            None => {
+                                let (sp, _, _) = self.snap_full(p32(moved), &self.snap_exclude());
+                                let at = p64(sp);
+                                (at.0 - base.0, at.1 - base.1)
+                            }
+                        };
+                        let at = (base.0 + delta.0, base.1 + delta.1);
+                        // Only the moved shapes change here; what is glued to them follows after the frame.
+                        let mut now = self.shapes.clone();
                         for s in &mut now {
-                            if self.sel.contains(&s.id) {
+                            if self.sel.contains(&s.id)
+                                && let Some(o) = orig.iter().find(|o| o.id == s.id)
+                            {
+                                *s = o.clone();
                                 s.shift(delta);
                             }
                         }
@@ -513,6 +534,7 @@ impl ShapeApp {
                         let mut s = o.clone();
                         match handle {
                             Handle::Size(x, y) => s.resize(x, y, c, mods.shift),
+                            Handle::LineEnd(e) if o.link.is_some() => self.drag_link_end(&mut s, e, c),
                             Handle::LineEnd(e) => s.move_end(e, if mods.shift { constrain(Kind::Line, o.ends().0, c) } else { c }),
                             Handle::Rotate => {
                                 // Turn around the reference point by as much as the pointer turned
@@ -536,6 +558,11 @@ impl ShapeApp {
                 ObjDrag::Rubber { a, .. } => {
                     if let Some(r) = raw {
                         self.obj_drag = Some(ObjDrag::Rubber { a, b: r });
+                    }
+                }
+                ObjDrag::Link { a, .. } => {
+                    if let Some(c) = cursor {
+                        self.obj_drag = Some(ObjDrag::Link { a, b: c });
                     }
                 }
                 ObjDrag::Conn { id, idx, orig, .. } => {
@@ -665,6 +692,25 @@ impl ShapeApp {
                         }
                     }
                 }
+            }
+            return resp.hovered();
+        }
+
+        // Connector tool: drag from point to point; a click picks a shape.
+        if self.link_tool {
+            if resp.hovered() {
+                ctx.set_cursor_icon(CursorIcon::Crosshair);
+            }
+            if resp.drag_started_by(PointerButton::Primary)
+                && let Some(pr) = press_raw
+            {
+                let (a, _, _) = self.snap_full(pr, &[]);
+                let a = p64(a);
+                self.obj_drag = Some(ObjDrag::Link { a, b: cursor.unwrap_or(a) });
+            } else if resp.clicked()
+                && let Some(r) = raw
+            {
+                self.sel = self.shape_at(r).into_iter().collect();
             }
             return resp.hovered();
         }
@@ -814,11 +860,22 @@ impl ShapeApp {
                     }
                     self.sel = new_sel;
                 }
+                // Moved shapes stick where their connection points lie on others; connectors glue.
+                let moved = self.sel.clone();
+                self.glue_moved(&moved);
                 self.history.push(orig);
             }
-            ObjDrag::Handle { orig, .. } => {
+            ObjDrag::Handle { id, orig, .. } => {
+                if self.shapes.iter().any(|s| s.id == id && s.link.is_some()) {
+                    self.glue_link_ends(id);
+                }
                 if orig != self.shapes {
                     self.history.push(orig);
+                }
+            }
+            ObjDrag::Link { a, b } => {
+                if (b.0 - a.0).hypot(b.1 - a.1) >= 0.5 {
+                    self.add_connector(a, b);
                 }
             }
             ObjDrag::TextBlock { orig, .. } | ObjDrag::EditPt { orig, .. } => {
@@ -1002,9 +1059,10 @@ impl ShapeApp {
             painter.extend(EShape::dashed_line(&pts, Stroke::new(1.5, accent()), 5.0, 3.0));
         }
         for s in self.shapes.iter().filter(|s| self.sel.contains(&s.id)) {
-            let pts: Vec<Pos2> = if s.kind == Kind::Line { s.outline().into_iter().map(to).collect() } else { s.corners().iter().map(|p| to(*p)).collect() };
+            let along = s.kind == Kind::Line || s.link.is_some();
+            let pts: Vec<Pos2> = if along { s.outline().into_iter().map(to).collect() } else { s.corners().iter().map(|p| to(*p)).collect() };
             let mut closed = pts.clone();
-            if s.kind != Kind::Line && let Some(f) = pts.first() {
+            if !along && let Some(f) = pts.first() {
                 closed.push(*f);
             }
             painter.extend(EShape::dashed_line(&closed, Stroke::new(1.0, blue), 5.0, 3.0));
@@ -1069,6 +1127,7 @@ impl ShapeApp {
             }
             _ => {}
         }
+        self.paint_glue(painter, &crate::connect::screen(v, center));
         // Kind of snap point next to the pointer.
         if let (Some(k), Some(c)) = (self.canvas.snap_kind, self.canvas.cursor) {
             let s = v.to_screen(center, c);

@@ -36,8 +36,19 @@ impl ShapeApp {
                 ui.close();
             }
         }
-        if closable {
+        if closable && !self.only_links_selected() {
             self.menu_cmd(ui, "shape.close", &mut chosen);
+        }
+        // Connectors: how they run.
+        if self.only_links_selected() {
+            let now = self.selected_route();
+            for (r, t) in [(crate::glue::Route::Ortho, "link.ortho"), (crate::glue::Route::Straight, "link.straight")] {
+                if ui.radio(now == Some(r), tr(lang, t)).clicked() {
+                    self.set_link_route(r);
+                    ui.close();
+                }
+            }
+            ui.separator();
         }
         let editable = n == 1 && self.selected_shape().is_some_and(|s| s.point_editable() || s.kind == Kind::Group);
         if editable {

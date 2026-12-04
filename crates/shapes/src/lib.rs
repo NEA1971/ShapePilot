@@ -4,6 +4,7 @@
 
 pub mod doc;
 pub mod frames;
+pub mod glue;
 pub mod page;
 pub mod shapes;
 pub mod stencil;

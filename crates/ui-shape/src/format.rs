@@ -787,6 +787,7 @@ impl ShapeApp {
             Kind::Ellipse => "kind.ellipse",
             Kind::Line => "kind.line",
             Kind::Text => "kind.text",
+            Kind::Poly if s.link.is_some() => "kind.connector",
             Kind::Poly if s.closed => "kind.polygon",
             Kind::Poly => "kind.polyline",
             Kind::Arc => "kind.arc",
@@ -1008,6 +1009,7 @@ impl ShapeApp {
         let force = |i: usize| (focus == Some(i)).then_some(true);
 
         self.shape_info_ui(ui, &sel);
+        self.link_ui(ui);
         if let [one] = sel.as_slice() {
             self.conn_ui(ui, one);
             self.text_block_ui(ui, one);
