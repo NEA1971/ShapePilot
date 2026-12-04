@@ -216,6 +216,8 @@ pub struct ShapeApp {
     /// Width of the ribbon's content in the last frame (tests).
     #[cfg(test)]
     ribbon_w: f32,
+    #[cfg(test)]
+    group_w: Vec<(&'static str, f32)>,
     /// Points clicked so far with the polyline or arc tool.
     click_pts: Vec<shapes::P>,
     /// The document stencil: masters used in the drawing.
@@ -302,6 +304,8 @@ impl ShapeApp {
             dropdowns: Vec::new(),
             #[cfg(test)]
             ribbon_w: 0.0,
+            #[cfg(test)]
+            group_w: Vec::new(),
             click_pts: Vec::new(),
             doc_masters: Vec::new(),
             stencils: stencils::Stencils::default(),
@@ -460,6 +464,8 @@ impl ShapeApp {
         let mut clicked: Option<String> = None;
         #[cfg(test)]
         self.dropdowns.clear();
+        #[cfg(test)]
+        self.group_w.clear();
         self.files_frame(ui.ctx());
         self.keys(ui.ctx());
         if self.mode == Mode::ClassicMenu {
@@ -1032,11 +1038,15 @@ impl ShapeApp {
                         if gi > 0 {
                             ui.separator();
                         }
-                        if simple {
-                            self.group_simple(ui, group, clicked);
-                        } else {
-                            self.group_full(ui, group, clicked);
-                        }
+                        let _r = ui.scope(|ui| {
+                            if simple {
+                                self.group_simple(ui, group, clicked);
+                            } else {
+                                self.group_full(ui, group, clicked);
+                            }
+                        });
+                        #[cfg(test)]
+                        self.group_w.push((group.title, _r.response.rect.width()));
                     }
                 });
             });

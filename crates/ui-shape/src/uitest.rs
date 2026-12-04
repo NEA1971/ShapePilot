@@ -409,6 +409,9 @@ fn start_tab_fits_without_scrolling() {
         h.frame(vec![]);
         h.frame(vec![]);
         widths.push(h.app.ribbon_w);
+        if t == 0 {
+            println!("Start groups: {:?}", h.app.group_w);
+        }
     }
     println!("ribbon widths: {widths:?}");
     assert!(widths[0] > 300.0 && widths[0] <= 1380.0, "Start fits a 1400 px window: {}", widths[0]);

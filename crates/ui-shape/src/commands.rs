@@ -508,14 +508,13 @@ pub const TABS: &[Tab] = &[
             },
             Group {
                 title: "grp.draw",
-                items: &[Small(&["draw.rectangle", "draw.ellipse", "draw.line"]), Small(&["draw.arc", "draw.polyline", "draw.freeform"]), Small(&["draw.pencil"])],
+                items: &[IconRows(&[&["draw.rectangle", "draw.ellipse", "draw.line", "draw.arc"], &["draw.polyline", "draw.freeform", "draw.pencil"]])],
             },
             Group {
                 title: "grp.clines",
                 items: &[
                     Large("cline.two_points"),
-                    Small(&["cline.angle", "cline.horizontal", "cline.vertical"]),
-                    Small(&["cline.parallel", "cline.bisector"]),
+                    IconRows(&[&["cline.angle", "cline.horizontal", "cline.vertical"], &["cline.parallel", "cline.bisector"]]),
                 ],
             },
             Group {
@@ -789,6 +788,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("font.italic"),
             M("font.underline"),
             M("font.color"),
+            M("font.wrap"),
             S,
             M("para.left"),
             M("para.center"),
