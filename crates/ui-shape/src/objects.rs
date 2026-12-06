@@ -533,7 +533,9 @@ impl ShapeApp {
                     if let (Some(c), Some(r), Some(o)) = (cursor, raw, orig.iter().find(|s| s.id == id)) {
                         let mut s = o.clone();
                         match handle {
-                            Handle::Size(x, y) => s.resize(x, y, c, mods.shift),
+                            Handle::Size(x, y) if self.crop.as_ref().is_some_and(|(id, _)| *id == s.id) => s.crop_to(x, y, c),
+                            // Pictures keep their proportions at the corners (Shift: freely).
+                            Handle::Size(x, y) => s.resize(x, y, c, mods.shift != s.image.is_some()),
                             Handle::LineEnd(e) if o.link.is_some() => self.drag_link_end(&mut s, e, c),
                             Handle::Bend => self.bend_link(&mut s, c),
                             Handle::LineEnd(e) => s.move_end(e, if mods.shift { constrain(Kind::Line, o.ends().0, c) } else { c }),

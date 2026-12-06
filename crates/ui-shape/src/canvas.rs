@@ -179,6 +179,10 @@ impl ShapeApp {
                 self.paint_guides(&painter, canvas, center);
             }
             self.paint_clines(&painter, canvas, center);
+            {
+                let v = self.canvas.view;
+                self.paint_crop(&painter, &crate::connect::screen(v, center));
+            }
             self.paint_selection(&painter, center);
             self.paint_text_block(&painter, center);
             self.paint_edit_points(&painter, center);

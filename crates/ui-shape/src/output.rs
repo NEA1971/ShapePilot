@@ -415,9 +415,59 @@ fn emit(s: &mut Surface<'_>, sh: &EShape, cache: &mut FontCache, mode: ColorMode
             poly(s, &pts, true, fill_of(r.fill, mode), stroke_of(r.stroke.width, r.stroke.color, mode));
         }
         EShape::Text(t) => text(s, t, cache, mode),
+        EShape::Mesh(m) if m.texture_id != egui::TextureId::default() => picture(s, m),
         EShape::Mesh(m) => mesh(s, m, mode),
         _ => {}
     }
+}
+
+/// A picture (a mesh of two triangles with a picture key, see [`crate::pictures::pdf_key`]): the
+/// original file, placed so its texture corners land on the mesh corners, clipped to the mesh.
+fn picture(s: &mut Surface<'_>, m: &egui::epaint::Mesh) {
+    let Some(id) = crate::pictures::of_pdf_key(m.texture_id) else { return };
+    let Some(bytes) = crate::media::get(&id) else { return };
+    let [Some(a), Some(b), Some(_), Some(d)] = [0, 1, 2, 3].map(|i| m.vertices.get(i)) else { return };
+    let (du, dv) = (b.uv.x - a.uv.x, d.uv.y - a.uv.y);
+    if du.abs() < 1e-6 || dv.abs() < 1e-6 {
+        return;
+    }
+    // Page position of texture point (u, v): o + u·ex + v·ey.
+    let ex = (b.pos - a.pos) / du;
+    let ey = (d.pos - a.pos) / dv;
+    let o = a.pos - ex * a.uv.x - ey * a.uv.y;
+    if ![ex.x, ex.y, ey.x, ey.y, o.x, o.y].iter().all(|v| v.is_finite()) {
+        return;
+    }
+    let data = || kr::Data::from(bytes.to_vec());
+    let image = match crate::media::format_of(&id) {
+        "png" => kr::image::Image::from_png(data(), true).ok(),
+        "jpg" => kr::image::Image::from_jpeg(data(), true).ok(),
+        "gif" => kr::image::Image::from_gif(data(), true).ok(),
+        "webp" => kr::image::Image::from_webp(data(), true).ok(),
+        _ => None,
+    }
+    .or_else(|| crate::pictures::rgba(&bytes).map(|(px, (w, h))| kr::image::Image::from_rgba8(px, w, h)));
+    let (Some(image), Some(size)) = (image, kr::geom::Size::from_wh(1.0, 1.0)) else { return };
+    let mut pb = PathBuilder::new();
+    let corners: Vec<Pos2> = m.vertices.iter().take(4).map(|v| v.pos).collect();
+    pb.move_to(corners[0].x, corners[0].y);
+    for p in &corners[1..] {
+        pb.line_to(p.x, p.y);
+    }
+    pb.close();
+    let Some(clip) = pb.finish() else { return };
+    let alpha = f32::from(a.color.a()) / 255.0;
+    s.push_clip_path(&clip, &FillRule::NonZero);
+    if alpha < 0.999 {
+        s.push_opacity(opacity(alpha));
+    }
+    s.push_transform(&Transform::from_row(ex.x, ex.y, ey.x, ey.y, o.x, o.y));
+    s.draw_image(image, size);
+    s.pop();
+    if alpha < 0.999 {
+        s.pop();
+    }
+    s.pop();
 }
 
 /// A mesh (a gradient fill) as one PDF mesh shading: each triangle a patch with its corners'

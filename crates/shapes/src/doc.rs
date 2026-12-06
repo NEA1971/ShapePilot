@@ -6,6 +6,7 @@
 //! - `pages/seite-N.json`: one page (name, settings with guides and construction lines, frame name,
 //!   view, shapes with their format)
 //! - `frames.json`: the drawing's frame templates
+//! - `media/<id>`: the pictures the shapes show (see [`crate::media`])
 //!
 //! Reading never panics: broken files give an error text, values are clamped to safe ranges, a
 //! file from a newer version is read as far as it is understood (with a warning).
@@ -93,6 +94,8 @@ pub fn write(d: &Drawing) -> Result<Vec<u8>, String> {
     }
     part("frames.json", json(&d.frames)?)?;
     part("masters.json", json(&d.masters)?)?;
+    let ids = crate::media::used(d.pages.iter().flat_map(|p| p.shapes.iter()).chain(d.masters.iter().map(|m| &m.shape)));
+    crate::media::write_zip(&mut z, &ids)?;
     let cur = z.finish().map_err(|e| e.to_string())?;
     Ok(cur.into_inner())
 }
@@ -157,6 +160,7 @@ pub fn read(bytes: &[u8]) -> Result<(Drawing, Vec<String>), String> {
         m.shape.sanitize();
     }
     meta.current = meta.current.min(pages.len() - 1);
+    crate::media::read_zip(&mut z);
     Ok((Drawing { meta, pages, frames, masters }, warnings))
 }
 

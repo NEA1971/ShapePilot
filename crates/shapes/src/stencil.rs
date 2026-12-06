@@ -69,6 +69,7 @@ pub fn write(s: &Stencil) -> Result<Vec<u8>, String> {
     for (n, m) in names.iter().zip(&s.masters) {
         part(n, serde_json::to_string_pretty(m).map_err(|e| e.to_string())?)?;
     }
+    crate::media::write_zip(&mut z, &crate::media::used(s.masters.iter().map(|m| &m.shape)))?;
     z.finish().map(Cursor::into_inner).map_err(|e| e.to_string())
 }
 
@@ -92,6 +93,7 @@ pub fn read(bytes: &[u8]) -> Result<Stencil, String> {
             masters.push(m);
         }
     }
+    crate::media::read_zip(&mut z);
     Ok(Stencil { name: head.name.chars().take(200).collect(), masters })
 }
 

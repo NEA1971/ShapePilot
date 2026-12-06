@@ -28,6 +28,7 @@ mod framedlg;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::frames;
 pub use cadcraft_shapes::glue;
+pub use cadcraft_shapes::media;
 mod guides;
 mod objects;
 pub mod i18n;
@@ -38,6 +39,7 @@ pub use cadcraft_shapes::stencil;
 pub use cadcraft_shapes::style;
 pub use cadcraft_shapes::visio;
 mod pages;
+mod pictures;
 mod sidebar;
 mod widgets;
 #[cfg(test)]
@@ -243,6 +245,8 @@ pub struct ShapeApp {
     master_ask: Option<masteredit::MasterAsk>,
     /// The connector tool is on.
     link_tool: bool,
+    /// Cropping a picture: its id and how it was before (Esc puts it back).
+    crop: Option<(u64, shapes::Shape)>,
     /// Where the shapes and the page's lines were after the last frame (to see what moved, for
     /// gluing), and on which page (and whether on a master page).
     glue_seen: glue::Seen,
@@ -341,6 +345,7 @@ impl ShapeApp {
             master_edit: None,
             master_ask: None,
             link_tool: false,
+            crop: None,
             glue_seen: glue::Seen::new(),
             lines_seen: glue::Lines::new(),
             glue_page: (usize::MAX, false),
@@ -501,6 +506,8 @@ impl ShapeApp {
         #[cfg(test)]
         self.group_w.clear();
         self.files_frame(ui.ctx());
+        self.dropped_files(ui.ctx());
+        self.crop_frame(ui.ctx());
         self.keys(ui.ctx());
         if self.mode == Mode::ClassicMenu {
             self.classic_menu(ui, &mut clicked);
@@ -758,6 +765,8 @@ impl ShapeApp {
             "tool.pointer" => self.set_draw_tool(None),
             "tool.connection_point" => self.set_conn_tool(true),
             "tool.connector" => self.set_link_tool(true),
+            "insert.picture" => self.insert_picture_dialog(),
+            "insert.crop" => self.start_crop(),
             "shape.connect" => self.connect_selected(),
             "tool.text_block" => self.set_tb_tool(true),
             "tool.edit_points" => self.set_pts_tool(true),

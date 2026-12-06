@@ -343,6 +343,8 @@ pub fn is_active(id: &str) -> bool {
                 | "tools.snap"
                 | "file.properties"
                 | "insert.page"
+                | "insert.picture"
+                | "insert.crop"
                 | "page.frame"
                 | "page.size"
                 | "page.orientation"

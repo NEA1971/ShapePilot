@@ -470,7 +470,7 @@ impl ShapeApp {
         }
     }
 
-    fn ask_file(&self, ask: &FileAsk) -> Option<PathBuf> {
+    pub(crate) fn ask_file(&self, ask: &FileAsk) -> Option<PathBuf> {
         match &self.file_dialog {
             Some(f) => f(ask),
             None => None,

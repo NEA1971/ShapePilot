@@ -82,6 +82,9 @@ pub struct Shape {
     /// Shape data (from Visio; kept for the export, shown with the shape data window later).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data: Vec<DataField>,
+    /// A picture shown in the box (a box shape: [`Kind::Rect`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<crate::media::Picture>,
 }
 
 /// One shape data field (Visio: a row of the Property section).
@@ -274,6 +277,7 @@ impl Shape {
                 link: None,
                 stuck: Vec::new(),
                 data: Vec::new(),
+                image: None,
             },
         }
     }
@@ -302,6 +306,7 @@ impl Shape {
             link: None,
             stuck: Vec::new(),
             data: Vec::new(),
+            image: None,
         }
     }
 
@@ -739,7 +744,7 @@ impl Shape {
                 seg_dist(p, a, b) <= tol
             }
             // Without fill only the outline (and the text) can be picked, like Visio.
-            Kind::Rect | Kind::Ellipse if self.style.fill.is_none() && self.text.trim().is_empty() => self.segments().iter().any(|(a, b)| seg_dist(p, *a, *b) <= tol),
+            Kind::Rect | Kind::Ellipse if self.style.fill.is_none() && self.image.is_none() && self.text.trim().is_empty() => self.segments().iter().any(|(a, b)| seg_dist(p, *a, *b) <= tol),
             Kind::Rect | Kind::Text => {
                 let l = self.to_local(p);
                 l.0.abs() <= self.w / 2.0 + tol && l.1.abs() <= self.h / 2.0 + tol
@@ -948,6 +953,56 @@ impl Shape {
         self.h = nh;
     }
 
+    /// The whole picture of a cropped picture shape in its own coordinates: left, bottom, right,
+    /// top (the box is the visible part).
+    pub fn picture_box(&self) -> Option<(f64, f64, f64, f64)> {
+        let c = self.image.as_ref()?.crop;
+        let (vw, vh) = ((1.0 - c[0] - c[2]).max(0.01), (1.0 - c[1] - c[3]).max(0.01));
+        let (fw, fh) = (self.w / vw, self.h / vh);
+        Some((-self.w / 2.0 - c[0] * fw, -self.h / 2.0 - c[1] * fh, self.w / 2.0 + c[2] * fw, self.h / 2.0 + c[3] * fh))
+    }
+
+    /// Crop a picture: the edges of handle (`hx`, `hy`) go to `p`, within the whole picture; the
+    /// picture keeps its size and place on the page.
+    pub fn crop_to(&mut self, hx: i8, hy: i8, p: P) {
+        let Some((fl, fb, fr, ft)) = self.picture_box() else { return };
+        let (fw, fh) = (fr - fl, ft - fb);
+        if fw < 1e-9 || fh < 1e-9 {
+            return;
+        }
+        let l = self.to_local(p);
+        let (mut x0, mut x1, mut y0, mut y1) = (-self.w / 2.0, self.w / 2.0, -self.h / 2.0, self.h / 2.0);
+        let (mx, my) = (0.02 * fw, 0.02 * fh);
+        if hx < 0 {
+            x0 = l.0.clamp(fl, (x1 - mx).max(fl));
+        } else if hx > 0 {
+            x1 = l.0.clamp((x0 + mx).min(fr), fr);
+        }
+        if hy < 0 {
+            y0 = l.1.clamp(fb, (y1 - my).max(fb));
+        } else if hy > 0 {
+            y1 = l.1.clamp((y0 + my).min(ft), ft);
+        }
+        if let Some(pic) = &mut self.image {
+            pic.crop = [(x0 - fl) / fw, (y0 - fb) / fh, (fr - x1) / fw, (ft - y1) / fh];
+            pic.sanitize();
+        }
+        self.pin = self.to_page(((x0 + x1) / 2.0, (y0 + y1) / 2.0));
+        self.w = x1 - x0;
+        self.h = y1 - y0;
+    }
+
+    /// Show the whole picture again (Zuschnitt zurücksetzen), at the same scale and place.
+    pub fn uncrop(&mut self) {
+        let Some((fl, fb, fr, ft)) = self.picture_box() else { return };
+        self.pin = self.to_page(((fl + fr) / 2.0, (fb + ft) / 2.0));
+        self.w = fr - fl;
+        self.h = ft - fb;
+        if let Some(pic) = &mut self.image {
+            pic.crop = [0.0; 4];
+        }
+    }
+
     /// Move end `which` (0 start, 1 end) of a line to `p`.
     pub fn move_end(&mut self, which: u8, p: P) {
         let (a, b) = self.ends();
@@ -1024,6 +1079,9 @@ impl Shape {
             *n = n.chars().take(200).collect();
         }
         self.refp = (self.refp.0.clamp(-1, 1), self.refp.1.clamp(-1, 1));
+        if let Some(p) = &mut self.image {
+            p.sanitize();
+        }
         if let Some(b) = &mut self.tb {
             let f = |v: f64, lo: f64, hi: f64, d: f64| if v.is_finite() { v.clamp(lo, hi) } else { d };
             b.pin = (f(b.pin.0, -100.0, 100.0, 0.0), f(b.pin.1, -100.0, 100.0, 0.0));
@@ -1204,6 +1262,22 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cropping_keeps_the_picture_in_place() {
+        let mut s = Shape::from_drag(1, Kind::Rect, (0.0, 0.0), (100.0, 50.0));
+        s.image = Some(crate::media::Picture::new("0123456789abcdef.png", (200, 100)));
+        // Cut a quarter away at the left: the box shrinks, the rest of the picture stays put.
+        s.crop_to(-1, 0, (25.0, 25.0));
+        assert!((s.w - 75.0).abs() < 1e-9 && (s.pin.0 - 62.5).abs() < 1e-9);
+        assert!(s.image.as_ref().is_some_and(|p| (p.crop[0] - 0.25).abs() < 1e-9));
+        // Not beyond the picture.
+        s.crop_to(1, 1, (500.0, 500.0));
+        assert!((s.w - 75.0).abs() < 1e-9 && (s.h - 50.0).abs() < 1e-9);
+        s.uncrop();
+        assert!((s.w - 100.0).abs() < 1e-9 && (s.pin.0 - 50.0).abs() < 1e-9);
+        assert!(s.image.as_ref().is_some_and(|p| !p.cropped()));
+    }
 
     fn near(a: P, b: P) -> bool {
         dist(a, b) < 1e-6

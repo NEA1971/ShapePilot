@@ -15,6 +15,13 @@ cadcraft-shapes = { workspace = true }
 # PDF export and printing (krilla, pure Rust), the same writer the CAD interface plots with.
 craft-pdf = { workspace = true, features = ["write"] }
 egui = { workspace = true }
+# Pictures: PNG, JPEG, BMP, TIFF through image; GIF and WebP with their own decoders (both are
+# already used by the PDF writer).
+# Pictures travel between windows on the clipboard as base64.
+base64 = "0.22"
+gif = "0.14"
+image = { workspace = true }
+image-webp = "0.2"
 # Filling outlines that are not convex (curves, crossings), like the CAD renderer.
 lyon_tessellation = { workspace = true }
 serde = { workspace = true }

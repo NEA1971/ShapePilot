@@ -1,6 +1,7 @@
 //! Import of Visio stencils (.vssx): the masters become ShapePilot masters with their geometry,
 //! format, text, text block and connection points. Formulas are taken as their current values;
-//! pictures become placeholders, holes in areas are not kept.
+//! pictures (PNG, JPEG, GIF, BMP) are kept as pictures, others (EMF, OLE …) become placeholders;
+//! holes in areas are not kept.
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
@@ -914,7 +915,25 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
     let text = text_of(el);
     let mut own: Vec<Shape> = Vec::new();
     let mut text_only = false;
-    if el.attr("Type") == Some("Foreign") {
+    if el.attr("Type") == Some("Foreign")
+        && let Some(mid) = foreign_picture(el)
+    {
+        // The picture in a box over the shape, turned like it; Visio's picture cropping (the
+        // picture's own size and offset in the shape) becomes the crop.
+        let corners: Vec<P> = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].into_iter().map(page).collect();
+        let dist = |a: P, b: P| (a.0 - b.0).hypot(a.1 - b.1);
+        let (bw, bh) = (dist(corners[0], corners[1]), dist(corners[0], corners[3]));
+        let c = ((corners[0].0 + corners[2].0) / 2.0, (corners[0].1 + corners[2].1) / 2.0);
+        let mut s = Shape::from_drag(cx.id(), Kind::Rect, (c.0 - bw / 2.0, c.1 - bh / 2.0), (c.0 + bw / 2.0, c.1 + bh / 2.0));
+        s.angle = crate::shapes::norm_angle(xf.angle());
+        let (iw, ih) = (cell_num(el, "ImgWidth", w), cell_num(el, "ImgHeight", h));
+        let (ox, oy) = (cell_num(el, "ImgOffsetX", 0.0), cell_num(el, "ImgOffsetY", 0.0));
+        let crop = if iw > 1e-9 && ih > 1e-9 { [(-ox / iw).max(0.0), (-oy / ih).max(0.0), ((ox + iw - w) / iw).max(0.0), ((oy + ih - h) / ih).max(0.0)] } else { [0.0; 4] };
+        let px = crate::media::get(&mid).and_then(|b| crate::media::dims(&b)).unwrap_or((0, 0));
+        s.image = Some(crate::media::Picture { id: mid, px, crop });
+        s.style = Style { fill: None, line: None, ..style.clone() };
+        own.push(s);
+    } else if el.attr("Type") == Some("Foreign") {
         let fmt = foreign_format(el);
         let corners: Vec<P> = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].into_iter().map(page).collect();
         let ph = Style { fill: Some([230, 230, 230]), line: Some([128, 128, 128]), dash: Dash::Dashed, line_w: 0.25, ..Style::default() };
@@ -1043,6 +1062,84 @@ pub struct Report {
     pub skipped: usize,
 }
 
+fn zip_bytes(z: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<Vec<u8>> {
+    let f = z.by_name(name).ok()?;
+    let mut b = Vec::new();
+    f.take(crate::media::MAX_BYTES as u64).read_to_end(&mut b).ok()?;
+    Some(b)
+}
+
+/// `target` (from a relationship of part `part`) as a path in the package.
+fn resolve_target(part: &str, target: &str) -> String {
+    if let Some(abs) = target.strip_prefix('/') {
+        return abs.to_string();
+    }
+    let mut dir: Vec<&str> = part.split('/').collect();
+    dir.pop();
+    for seg in target.split('/') {
+        match seg {
+            ".." => {
+                dir.pop();
+            }
+            "." | "" => {}
+            x => dir.push(x),
+        }
+    }
+    dir.join("/")
+}
+
+/// The pictures part `part` refers to (relationship id → picture id), kept in the picture store.
+fn part_pictures(z: &mut zip::ZipArchive<Cursor<&[u8]>>, part: &str) -> HashMap<String, String> {
+    let (dir, file) = part.rsplit_once('/').unwrap_or(("", part));
+    let rels = format!("{dir}/_rels/{file}.rels");
+    let Some(r) = zip_part(z, &rels).and_then(|t| parse_xml(&t).ok()) else { return HashMap::new() };
+    let mut out = HashMap::new();
+    for x in r.all("Relationship").take(10_000) {
+        let (Some(id), Some(t)) = (x.attr("Id"), x.attr("Target")) else { continue };
+        if x.attr("TargetMode") == Some("External") {
+            continue;
+        }
+        let path = resolve_target(part, t);
+        if !path.contains("/media/") {
+            continue;
+        }
+        if let Some(mid) = zip_bytes(z, &path).and_then(crate::media::put) {
+            out.insert(id.to_string(), mid);
+        }
+    }
+    out
+}
+
+/// Point the pictures of a part's shapes at the picture store: the relationship id in each
+/// ForeignData becomes "media:<picture id>", so it stays valid when a page shape takes it from
+/// its master.
+fn link_pictures(n: &mut Node, map: &HashMap<String, String>, depth: usize) {
+    if map.is_empty() || depth > MAX_DEPTH {
+        return;
+    }
+    let foreign = n.name == "ForeignData";
+    for it in &mut n.items {
+        let Item::Elem(c) = it else { continue };
+        if foreign && c.name == "Rel" {
+            for (k, v) in &mut c.attrs {
+                if (k == "id" || k.ends_with(":id"))
+                    && let Some(mid) = map.get(v.as_str())
+                {
+                    *v = format!("media:{mid}");
+                }
+            }
+        } else {
+            link_pictures(c, map, depth + 1);
+        }
+    }
+}
+
+/// The picture id a foreign shape shows, if it was found and kept.
+fn foreign_picture(el: &Node) -> Option<String> {
+    let id = el.first("ForeignData")?.first("Rel")?.attr("id")?.strip_prefix("media:")?;
+    crate::media::get(id).map(|_| id.to_string())
+}
+
 fn zip_part(z: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<String> {
     let f = z.by_name(name).ok()?;
     let mut s = String::new();
@@ -1072,14 +1169,16 @@ pub fn import_vssx(bytes: &[u8], name: &str, picture: &str) -> Result<(Stencil, 
             continue;
         };
         let path = format!("visio/masters/{}", target.trim_start_matches("./").trim_start_matches('/'));
-        let Some(x) = zip_part(&mut z, &path).and_then(|t| parse_xml(&t).ok()) else {
+        let Some(mut x) = zip_part(&mut z, &path).and_then(|t| parse_xml(&t).ok()) else {
             rep.skipped += 1;
             continue;
         };
+        let pics = part_pictures(&mut z, &path);
+        link_pictures(&mut x, &pics, 0);
         let mut cx = Ctx { doc: &doc, next: 0, picture };
         let mut found = Vec::new();
         x.find_all("ForeignData", &mut found);
-        let pictures = found.len();
+        let pictures = found.iter().filter(|f| f.first("Rel").and_then(|r| r.attr("id")).is_none_or(|v| !v.starts_with("media:"))).count();
         let mut shapes: Vec<Shape> = Vec::new();
         if let Some(list) = x.first("Shapes") {
             for s in list.all("Shape") {
@@ -1317,7 +1416,7 @@ fn page_shapes(cx: &mut Ctx, content: &Node, masters: &Masters, rep: &mut Drawin
         let mut found = Vec::new();
         eff.find_all("ForeignData", &mut found);
         let Some(mut s) = convert(cx, &eff, &Xf::ID, 0) else { continue };
-        rep.pictures += found.len();
+        rep.pictures += found.iter().filter(|f| f.first("Rel").and_then(|r| r.attr("id")).is_none_or(|v| !v.starts_with("media:"))).count();
         if let Some(m) = el.attr("Master") {
             s.master = Some(format!("vsdx:{m}"));
         }
@@ -1450,7 +1549,10 @@ pub fn import_vsdx(bytes: &[u8], page: &crate::page::PageSettings, picture: &str
         let targets = rel_map(&mut z, "visio/masters/_rels/masters.xml.rels");
         for m in mx.all("Master") {
             let (Some(id), Some(target)) = (m.attr("ID"), m.first("Rel").and_then(|r| r.attr("id")).and_then(|r| targets.get(r))) else { continue };
-            let Some(x) = zip_part(&mut z, &format!("visio/masters/{target}")).and_then(|t| parse_xml(&t).ok()) else { continue };
+            let part = format!("visio/masters/{target}");
+            let Some(mut x) = zip_part(&mut z, &part).and_then(|t| parse_xml(&t).ok()) else { continue };
+            let pics = part_pictures(&mut z, &part);
+            link_pictures(&mut x, &pics, 0);
             let Some(top) = x.first("Shapes").and_then(|l| l.first("Shape")).cloned() else { continue };
             if m.attr("Hidden") != Some("1")
                 && stencil.len() < 5000
@@ -1477,7 +1579,10 @@ pub fn import_vsdx(bytes: &[u8], page: &crate::page::PageSettings, picture: &str
     let mut list: Vec<Pg> = Vec::new();
     for p in pages.all("Page").take(500) {
         let Some(target) = p.first("Rel").and_then(|r| r.attr("id")).and_then(|r| page_targets.get(r)) else { continue };
-        let Some(content) = zip_part(&mut z, &format!("visio/pages/{target}")).and_then(|t| parse_xml(&t).ok()) else { continue };
+        let part = format!("visio/pages/{target}");
+        let Some(mut content) = zip_part(&mut z, &part).and_then(|t| parse_xml(&t).ok()) else { continue };
+        let pics = part_pictures(&mut z, &part);
+        link_pictures(&mut content, &pics, 0);
         let (mut shapes, ids) = page_shapes(&mut cx, &content, &masters, &mut rep);
         link_connectors(&mut shapes, &ids, content.first("Connects"), &mut rep);
         list.push(Pg {
@@ -1708,6 +1813,50 @@ mod tests {
         assert!(near(a, (63.5, 50.8)) && near(b, (114.3, 50.8)), "{a:?} {b:?}");
         assert_eq!(d.masters.len(), 1);
         assert!(import_vsdx(b"nope", &crate::page::PageSettings::default(), "Bild").is_err());
+    }
+
+    #[test]
+    fn pictures_of_a_drawing_are_kept() {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let opt = zip::write::SimpleFileOptions::default();
+        let mut put = |n: &str, t: &[u8]| {
+            let _ = z.start_file(n, opt);
+            let _ = z.write_all(t);
+        };
+        let mut png = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+        png.extend_from_slice(&[0, 0, 0, 40, 0, 0, 0, 20, 99]);
+        put("visio/pages/pages.xml", b"<Pages xmlns:r='rel'><Page ID='0' Name='S'><PageSheet><Cell N='PageWidth' V='11.69'/><Cell N='PageHeight' V='8.27'/></PageSheet><Rel r:id='rId1'/></Page></Pages>");
+        put("visio/pages/_rels/pages.xml.rels", b"<Relationships><Relationship Id='rId1' Target='page1.xml'/></Relationships>");
+        put("visio/pages/_rels/page1.xml.rels", b"<Relationships><Relationship Id='rId7' Target='../media/image1.png'/><Relationship Id='rId8' Target='../media/image2.emf'/></Relationships>");
+        put("visio/media/image1.png", &png);
+        put("visio/media/image2.emf", b"\x01\x00\x00\x00 emf");
+        let frame = "<Cell N='PinX' V='2'/><Cell N='PinY' V='2'/><Cell N='Width' V='2'/><Cell N='Height' V='1'/><Cell N='LocPinX' V='1'/><Cell N='LocPinY' V='0.5'/>";
+        let page = format!(
+            "<PageContents xmlns:r='rel'><Shapes>\
+               <Shape ID='1' Type='Foreign'>{frame}<Cell N='ImgWidth' V='4'/><Cell N='ImgHeight' V='1'/><Cell N='ImgOffsetX' V='-1'/><Cell N='ImgOffsetY' V='0'/><ForeignData ForeignType='Bitmap' CompressionType='PNG'><Rel r:id='rId7'/></ForeignData></Shape>\
+               <Shape ID='2' Type='Foreign'>{frame}<ForeignData ForeignType='EnhMetaFile'><Rel r:id='rId8'/></ForeignData></Shape>\
+             </Shapes></PageContents>"
+        );
+        put("visio/pages/page1.xml", page.as_bytes());
+        let bytes = z.finish().map(|c| c.into_inner()).unwrap_or_default();
+        let (d, rep) = import_vsdx(&bytes, &crate::page::PageSettings::default(), "Bild").unwrap_or_default();
+        assert_eq!(rep.pictures, 1, "only the EMF stays a placeholder");
+        let shapes = d.pages.first().map(|p| p.shapes.clone()).unwrap_or_default();
+        let pic = shapes.first().and_then(|s| s.image.clone()).unwrap_or_default();
+        assert_eq!(pic.px, (40, 20));
+        assert!(crate::media::get(&pic.id).is_some());
+        // 4 inches of picture in a 2-inch box, starting 1 inch to the left: a quarter cut away
+        // at each side.
+        assert!((pic.crop[0] - 0.25).abs() < 1e-9 && (pic.crop[2] - 0.25).abs() < 1e-9, "{:?}", pic.crop);
+        assert!((shapes[0].w - 50.8).abs() < 1e-6);
+        assert!(shapes.get(1).is_some_and(|s| s.image.is_none()));
+        // The drawing file keeps the picture.
+        let file = crate::doc::write(&d).unwrap_or_default();
+        let back = crate::doc::read(&file).map(|r| r.0).unwrap_or_default();
+        assert_eq!(back.pages[0].shapes[0].image.as_ref().map(|p| p.id.clone()), Some(pic.id.clone()));
+        let names: Vec<String> = zip::ZipArchive::new(Cursor::new(file.as_slice())).map(|a| a.file_names().map(str::to_string).collect()).unwrap_or_default();
+        assert!(names.contains(&format!("media/{}", pic.id)));
     }
 
     #[test]

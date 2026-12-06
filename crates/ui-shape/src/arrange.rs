@@ -15,6 +15,9 @@ pub const PASTE_OFFSET: f64 = 5.0;
 #[serde(default)]
 struct Clip {
     shapes: Vec<Shape>,
+    /// The pictures the shapes show (id → file contents as base64), so they reach other windows.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    media: std::collections::BTreeMap<String, String>,
 }
 
 /// Clipboard work that needs the window (done in the next frame).
@@ -38,7 +41,9 @@ pub enum Align {
 
 /// Shapes as clipboard text.
 pub fn clip_text(shapes: &[Shape]) -> String {
-    let json = serde_json::to_string(&Clip { shapes: shapes.to_vec() }).unwrap_or_default();
+    use base64::Engine;
+    let media = crate::media::used(shapes.iter()).into_iter().filter_map(|id| crate::media::get(&id).map(|b| (id, base64::engine::general_purpose::STANDARD.encode(b.as_slice())))).collect();
+    let json = serde_json::to_string(&Clip { shapes: shapes.to_vec(), media }).unwrap_or_default();
     format!("{CLIP_HEAD}\n{json}")
 }
 
@@ -47,6 +52,16 @@ pub fn clip_shapes(text: &str) -> Option<Vec<Shape>> {
     let rest = text.strip_prefix(CLIP_HEAD)?;
     let mut c: Clip = serde_json::from_str(rest.trim_start()).ok()?;
     c.shapes.truncate(100_000);
+    {
+        use base64::Engine;
+        for (id, b64) in c.media.iter().take(10_000) {
+            if crate::media::get(id).is_none()
+                && let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64)
+            {
+                crate::media::put(bytes);
+            }
+        }
+    }
     for s in &mut c.shapes {
         s.sanitize();
     }
@@ -102,6 +117,11 @@ impl ShapeApp {
                     let now = ctx.input(|i| i.time);
                     let at = self.paste_at.take().filter(|(_, until)| now <= *until).map(|(p, _)| p);
                     self.paste_text(&text, at);
+                }
+                egui::Event::PasteImage(img) => {
+                    let now = ctx.input(|i| i.time);
+                    let at = self.paste_at.take().filter(|(_, until)| now <= *until).map(|(p, _)| p);
+                    self.paste_picture(&img, at);
                 }
                 _ => {}
             }

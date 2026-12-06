@@ -300,7 +300,9 @@ pub(crate) fn paint_shape_as(painter: &egui::Painter, s: &Shape, to: &impl Fn(sh
         _ => {
             let outline = s.outline();
             let pts: Vec<Pos2> = outline.iter().map(|p| to(*p)).collect();
-            if let Some(c) = st.fill {
+            if let Some(pic) = &s.image {
+                paint_picture(painter, s, pic, to, exact);
+            } else if let Some(c) = st.fill {
                 if st.gradient.is_none() || !gradient_fill(painter, s, &outline, to, if exact { GRADIENT_STEP_EXACT } else { GRADIENT_STEP }) {
                     fill_polygon(painter, &pts, color(c, st.fill_alpha()), exact);
                 }
@@ -450,6 +452,40 @@ fn gradient_fill(painter: &egui::Painter, s: &Shape, outline: &[shapes::P], to: 
     }
     painter.add(EShape::mesh(mesh));
     true
+}
+
+/// The picture of a shape in its box, less what is cropped away, with the shape's transparency;
+/// while it is being read (or if it cannot be) a grey area. For PDF (`exact`) the mesh carries a
+/// key that leads the PDF writer to the original file.
+fn paint_picture(painter: &egui::Painter, s: &Shape, pic: &crate::media::Picture, to: &impl Fn(shapes::P) -> Pos2, exact: bool) {
+    let c = s.corners();
+    let v = pic.visible();
+    let (u0, u1, t0, t1) = (v[0] as f32, v[2] as f32, (1.0 - v[3]) as f32, (1.0 - v[1]) as f32);
+    // Corners bottom left, bottom right, top right, top left; texture y runs down from the top.
+    let uv = [pos2(u0, t1), pos2(u1, t1), pos2(u1, t0), pos2(u0, t0)];
+    let alpha = s.style.fill_alpha();
+    let tex = if exact { Some(crate::pictures::pdf_key(&pic.id)) } else { crate::pictures::texture(painter.ctx(), &pic.id) };
+    let corners: Vec<Pos2> = c.iter().map(|p| to(*p)).collect();
+    match tex {
+        Some(t) => {
+            let mut m = egui::epaint::Mesh::with_texture(t);
+            for (p, q) in corners.iter().zip(uv) {
+                m.vertices.push(egui::epaint::Vertex { pos: *p, uv: q, color: Color32::from_white_alpha(alpha) });
+            }
+            m.add_triangle(0, 1, 2);
+            m.add_triangle(0, 2, 3);
+            painter.add(EShape::mesh(m));
+        }
+        None => {
+            let grey = Color32::from_rgba_unmultiplied(225, 225, 225, alpha);
+            painter.add(EShape::convex_polygon(corners.clone(), grey, Stroke::NONE));
+            if crate::pictures::failed(&pic.id) {
+                let st = Stroke::new(1.0, Color32::from_gray(150));
+                painter.line_segment([corners[0], corners[2]], st);
+                painter.line_segment([corners[1], corners[3]], st);
+            }
+        }
+    }
 }
 
 /// A small arrow pointing the way a linear gradient runs (`angle` clockwise from left to right
@@ -1281,6 +1317,7 @@ impl ShapeApp {
         self.shape_info_ui(ui, &sel);
         self.link_ui(ui);
         if let [one] = sel.as_slice() {
+            self.picture_ui(ui, one);
             self.conn_ui(ui, one);
             self.text_block_ui(ui, one);
         }
