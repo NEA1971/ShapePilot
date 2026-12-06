@@ -433,36 +433,92 @@ fn gradient_fill(painter: &egui::Painter, s: &Shape, outline: &[shapes::P], to: 
         let (c, o) = s.style.fill_at(s.to_local(p), s.w, s.h).unwrap_or((style::WHITE, 0.0));
         Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (o * 255.0).round().clamp(0.0, 255.0) as u8)
     };
+    let start: Vec<[shapes::P; 3]> = tris
+        .iter()
+        .filter_map(|t| {
+            let corner = |i: u32| pts.get(i as usize).copied();
+            Some([corner(t[0])?, corner(t[1])?, corner(t[2])?])
+        })
+        .collect();
     let mut mesh = egui::epaint::Mesh::default();
-    let mut stack: Vec<([shapes::P; 3], u8)> = Vec::new();
-    for t in tris.iter().rev() {
-        let corner = |i: u32| pts.get(i as usize).copied();
-        if let (Some(a), Some(b), Some(c)) = (corner(t[0]), corner(t[1]), corner(t[2])) {
-            stack.push(([a, b, c], 0));
-        }
-    }
-    let budget = GRADIENT_MAX_TRIANGLES.saturating_sub(stack.len());
-    let mut extra = 0usize;
-    while let Some((t, depth)) = stack.pop() {
-        let sp = t.map(to);
-        let longest = sp[0].distance(sp[1]).max(sp[1].distance(sp[2])).max(sp[2].distance(sp[0]));
-        if longest > step && depth < 8 && extra + 3 <= budget {
-            extra += 3;
-            let mid = |a: shapes::P, b: shapes::P| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-            let (ab, bc, ca) = (mid(t[0], t[1]), mid(t[1], t[2]), mid(t[2], t[0]));
-            for n in [[t[0], ab, ca], [ab, t[1], bc], [ca, bc, t[2]], [ab, bc, ca]] {
-                stack.push((n, depth + 1));
-            }
-            continue;
-        }
+    for t in refine(start, &|a, b| to(a).distance(to(b)), step, GRADIENT_MAX_TRIANGLES) {
         let base = mesh.vertices.len() as u32;
-        for (p, q) in t.iter().zip(sp) {
-            mesh.colored_vertex(q, shade(*p));
+        for p in t {
+            mesh.colored_vertex(to(p), shade(p));
         }
         mesh.add_triangle(base, base + 1, base + 2);
     }
     painter.add(EShape::mesh(mesh));
     true
+}
+
+/// A small arrow pointing the way a linear gradient runs (`angle` clockwise from left to right
+/// on the screen); an empty box when it is not known.
+fn arrow_icon(ui: &mut Ui, angle: Option<f64>) {
+    let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+    let Some(a) = angle else { return };
+    let col = ui.visuals().text_color();
+    let d = vec2(a.to_radians().cos() as f32, a.to_radians().sin() as f32);
+    let c = rect.center();
+    let (tail, tip) = (c - d * 5.5, c + d * 5.5);
+    let stroke = Stroke::new(1.5, col);
+    ui.painter().line_segment([tail, tip], stroke);
+    let side = vec2(-d.y, d.x);
+    ui.painter().line_segment([tip, tip - d * 4.0 + side * 3.5], stroke);
+    ui.painter().line_segment([tip, tip - d * 4.0 - side * 3.5], stroke);
+}
+
+/// A triangle waiting to be cut, by the length of its longest side.
+struct Piece(f32, [shapes::P; 3]);
+
+impl PartialEq for Piece {
+    fn eq(&self, o: &Self) -> bool {
+        self.0.total_cmp(&o.0).is_eq()
+    }
+}
+impl Eq for Piece {}
+impl PartialOrd for Piece {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Piece {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        self.0.total_cmp(&o.0)
+    }
+}
+
+/// Cut triangles until no side is longer than `step` (measured with `len`, on the screen), at
+/// most `max` triangles: always the triangle with the longest side is halved across that side,
+/// so a limit makes the whole area evenly coarser instead of leaving parts uncut.
+pub(crate) fn refine(tris: Vec<[shapes::P; 3]>, len: &dyn Fn(shapes::P, shapes::P) -> f32, step: f32, max: usize) -> Vec<[shapes::P; 3]> {
+    // The longest side of a triangle: its length and the corner opposite it.
+    let longest = |t: &[shapes::P; 3]| -> (f32, usize) {
+        let sides = [len(t[1], t[2]), len(t[2], t[0]), len(t[0], t[1])];
+        let mut k = 0;
+        for i in 1..3 {
+            if sides[i] > sides[k] {
+                k = i;
+            }
+        }
+        (if sides[k].is_finite() { sides[k] } else { 0.0 }, k)
+    };
+    let mut heap: std::collections::BinaryHeap<Piece> = tris.into_iter().map(|t| Piece(longest(&t).0, t)).collect();
+    while heap.len() < max {
+        let Some(Piece(l, t)) = heap.pop() else { break };
+        if l <= step {
+            heap.push(Piece(l, t));
+            break;
+        }
+        // Halve across the longest side, from the corner opposite it.
+        let k = longest(&t).1;
+        let (o, a, b) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+        let m = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+        for n in [[o, a, m], [o, m, b]] {
+            heap.push(Piece(longest(&n).0, n));
+        }
+    }
+    heap.into_iter().map(|p| p.1).collect()
 }
 
 /// Fill a polygon: convex ones directly, others as triangles (or, `exact`, as one path for PDF).
@@ -851,16 +907,26 @@ impl ShapeApp {
                 Some(a) => dirs.iter().find(|(d, _)| (d - a).abs() < 0.01).map_or_else(|| format!("{a:.0}°"), |(_, id)| tr(lang, id).to_string()),
                 None => "–".to_string(),
             };
-            egui::ComboBox::from_id_salt("fmt_grad_dir").selected_text(shown).show_ui(ui, |ui| {
-                for (d, id) in dirs {
-                    if ui.selectable_label(angle.is_some_and(|a| (a - d).abs() < 0.01), tr(lang, id)).clicked() {
-                        ch.push(Box::new(move |s: &mut Style| {
-                            if let Some(g) = &mut s.gradient {
-                                g.angle = d;
-                            }
-                        }));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                arrow_icon(ui, angle);
+                egui::ComboBox::from_id_salt("fmt_grad_dir").selected_text(shown).show_ui(ui, |ui| {
+                    for (d, id) in dirs {
+                        let picked = ui
+                            .horizontal(|ui| {
+                                arrow_icon(ui, Some(d));
+                                ui.selectable_label(angle.is_some_and(|a| (a - d).abs() < 0.01), tr(lang, id)).clicked()
+                            })
+                            .inner;
+                        if picked {
+                            ch.push(Box::new(move |s: &mut Style| {
+                                if let Some(g) = &mut s.gradient {
+                                    g.angle = d;
+                                }
+                            }));
+                        }
                     }
-                }
+                });
             });
         } else {
             ui.label(tr(lang, "fmt.grad_from"));
@@ -882,6 +948,22 @@ impl ShapeApp {
                 }
             });
         }
+        ui.end_row();
+        // Where the colours mix half and half: towards "Farbe 2" the first colour reaches further.
+        ui.label(tr(lang, "fmt.grad_mix"));
+        let mix = common(st, |s| s.gradient.as_ref().map(|g| (g.balance * 100.0).round() as i32)).flatten();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(tr(lang, "fmt.color")).small());
+            let mut b = mix.unwrap_or(50).clamp(5, 95);
+            if ui.add(egui::Slider::new(&mut b, 5..=95).suffix(" %")).on_hover_text(tr(lang, "fmt.grad_mix_tip")).changed() {
+                ch.push(Box::new(move |s: &mut Style| {
+                    if let Some(g) = &mut s.gradient {
+                        g.balance = f64::from(b) / 100.0;
+                    }
+                }));
+            }
+            ui.label(RichText::new(tr(lang, "fmt.grad_color2")).small());
+        });
         ui.end_row();
         // More colour stops (from Visio) are kept; only the first and the last are set here.
         let stops = st.iter().filter_map(|s| s.gradient.as_ref()).map(|g| g.stops.len()).max().unwrap_or(0);
@@ -1583,6 +1665,27 @@ pub struct Stored {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gradient_triangles_reach_the_middle_of_a_wide_box() {
+        // A wide rounded box (like 184 × 62.5 mm on the screen at 4 px/mm), cut by lyon and then
+        // refined: there must be corners near its middle and the cutting stays within the limit.
+        let mut s = Shape::from_drag(1, Kind::Rect, (0.0, 0.0), (184.0, 62.5));
+        s.style.radius = 5.0;
+        let outline = s.outline();
+        let Some((pts, tris)) = tessellate(&outline) else { panic!("tessellated") };
+        let start: Vec<[shapes::P; 3]> = tris.iter().map(|t| [pts[t[0] as usize], pts[t[1] as usize], pts[t[2] as usize]]).collect();
+        let len = |a: shapes::P, b: shapes::P| (((a.0 - b.0) * 4.0).hypot((a.1 - b.1) * 4.0)) as f32;
+        let fine = refine(start.clone(), &len, 6.0, 40_000);
+        assert!(fine.len() <= 40_000);
+        assert!(fine.iter().all(|t| len(t[0], t[1]) <= 6.0 + 1e-3 && len(t[1], t[2]) <= 6.0 + 1e-3 && len(t[2], t[0]) <= 6.0 + 1e-3));
+        let near_middle = |ts: &[[shapes::P; 3]], r: f64| ts.iter().flatten().any(|p| (p.0 - 92.0).hypot(p.1 - 31.25) < r);
+        assert!(near_middle(&fine, 1.5));
+        // With a small limit the area is still evenly cut: corners near the middle too.
+        let coarse = refine(start, &len, 6.0, 200);
+        assert!(coarse.len() <= 201);
+        assert!(near_middle(&coarse, 15.0));
+    }
 
     #[test]
     fn dashes_follow_the_pattern() {

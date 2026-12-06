@@ -750,7 +750,7 @@ fn gradient_of(doc: &Doc, el: &Node) -> Option<Gradient> {
     };
     // The angle is kept in radians.
     let angle = num(doc.cell(el, "FillGradientAngle", "FillStyle"), std::f64::consts::FRAC_PI_2).to_degrees();
-    let mut g = Gradient { kind, angle, origin, stops };
+    let mut g = Gradient { kind, angle, origin, stops, balance: 0.5 };
     g.sanitize();
     Some(g)
 }

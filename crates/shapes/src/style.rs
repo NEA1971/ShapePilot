@@ -329,6 +329,9 @@ pub struct Gradient {
     pub origin: P,
     /// The colours along the gradient by position; the first one is drawn in the fill colour.
     pub stops: Vec<GradStop>,
+    /// Where along the gradient the colours are mixed half and half, 0.05–0.95 (0.5: evenly);
+    /// with more than two stops all of them move along.
+    pub balance: f64,
 }
 
 impl Default for Gradient {
@@ -345,6 +348,7 @@ impl Gradient {
             angle: 90.0,
             origin: (0.5, 0.5),
             stops: vec![GradStop { pos: 0.0, color: a, transparency: 0 }, GradStop { pos: 1.0, color: b, transparency: 0 }],
+            balance: 0.5,
         }
     }
 
@@ -366,6 +370,7 @@ impl Gradient {
         self.angle = if self.angle.is_finite() { self.angle.rem_euclid(360.0) } else { 90.0 };
         let unit = |v: f64, d: f64| if v.is_finite() { v.clamp(0.0, 1.0) } else { d };
         self.origin = (unit(self.origin.0, 0.5), unit(self.origin.1, 0.5));
+        self.balance = if self.balance.is_finite() { self.balance.clamp(0.05, 0.95) } else { 0.5 };
         self.stops.truncate(MAX_STOPS);
         for st in &mut self.stops {
             st.pos = unit(st.pos, 0.0);
@@ -413,7 +418,10 @@ impl Gradient {
                 ((u - ox).abs() / rx).max((v - oy).abs() / ry)
             }
         };
-        if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 }
+        let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
+        // The balance moves the half-and-half point: t = balance becomes 0.5.
+        let b = if self.balance.is_finite() { self.balance.clamp(0.05, 0.95) } else { 0.5 };
+        if t <= b { 0.5 * t / b } else { 0.5 + 0.5 * (t - b) / (1.0 - b) }
     }
 
     /// Colour and opacity (0–1) at `t`; the first stop is drawn in `first`.
@@ -551,6 +559,10 @@ mod tests {
         // 0°: from left to right.
         let g0 = Gradient { angle: 0.0, ..g.clone() };
         assert!(g0.t_at((-5.0, 2.0), 10.0, 10.0) < 1e-9);
+        // The balance moves the half-and-half point.
+        let gb = Gradient { balance: 0.75, ..g.clone() };
+        assert!((gb.t_at((0.0, -2.5), 10.0, 10.0) - 0.5).abs() < 1e-9);
+        assert!((gb.t_at((0.0, -5.0), 10.0, 10.0) - 1.0).abs() < 1e-9);
         // The first stop takes the fill colour; colours and opacity are mixed in between.
         let (c, o) = g.color_at(0.5, [200, 0, 0]);
         assert_eq!((c, o), ([100, 0, 0], 1.0));
