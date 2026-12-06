@@ -1,6 +1,6 @@
 # ShapePilot — instructions for agents
 
-ShapePilot is a private fork of CADCraft (Rust, MIT OR Apache-2.0) owned by NEA1971. It turns the
+ShapePilot is a fork of CADCraft (Rust, MIT OR Apache-2.0) owned by NEA1971. It turns the
 CADCraft engine into a Visio-2000-style drawing program with CAD precision. The owner decides scope
 and order; requirements per version live outside this repository.
 

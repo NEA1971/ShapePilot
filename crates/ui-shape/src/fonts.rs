@@ -434,7 +434,7 @@ mod tests {
         assert_eq!(path("Calibri").as_deref(), Some("Carlito"));
         assert_eq!(path("arial").as_deref(), Some("Arial"));
         assert_eq!(path("Helvetica").as_deref(), Some("Arial"));
-        assert_eq!(path("Siemens Sans"), None);
+        assert_eq!(path("Some Corporate Font"), None);
     }
 
     #[test]
