@@ -231,11 +231,15 @@ pub struct Style {
     /// Corner radius of rectangles, mm.
     pub radius: f64,
     pub text: TextStyle,
+    /// A colour gradient instead of the plain fill colour (only with a fill; its first stop is
+    /// the fill colour).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gradient: Option<Gradient>,
 }
 
 impl Default for Style {
     fn default() -> Self {
-        Style { fill: Some(WHITE), transparency: 0, line: Some(BLACK), line_w: 0.25, dash: Dash::Solid, begin: LineEnd::default(), end: LineEnd::default(), radius: 0.0, text: TextStyle::default() }
+        Style { fill: Some(WHITE), transparency: 0, line: Some(BLACK), line_w: 0.25, dash: Dash::Solid, begin: LineEnd::default(), end: LineEnd::default(), radius: 0.0, text: TextStyle::default(), gradient: None }
     }
 }
 
@@ -260,6 +264,183 @@ impl Style {
         self.text.size_pt = fin(self.text.size_pt, 1.0, 400.0, 10.0);
         self.text.margin = fin(self.text.margin, 0.0, 100.0, 1.0);
         self.text.font.truncate(200);
+        if let Some(g) = &mut self.gradient {
+            g.sanitize();
+        }
+    }
+
+    /// Colour and opacity (0–1) of the fill at a point given in the shape's box from its centre
+    /// (`w` × `h`): the gradient's colour there, else the fill colour.
+    pub fn fill_at(&self, l: P, w: f64, h: f64) -> Option<(Rgb, f64)> {
+        let base = self.fill?;
+        let a = f64::from(self.fill_alpha()) / 255.0;
+        match &self.gradient {
+            Some(g) => {
+                let (c, o) = g.color_at(g.t_at(l, w, h), base);
+                Some((c, a * o))
+            }
+            None => Some((base, a)),
+        }
+    }
+}
+
+/// How a colour gradient spreads over a shape.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GradKind {
+    /// Along a straight direction ([`Gradient::angle`]).
+    #[default]
+    Linear,
+    /// In circles around [`Gradient::origin`].
+    Radial,
+    /// In rectangles around [`Gradient::origin`].
+    Rect,
+}
+
+/// One colour of a gradient.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GradStop {
+    /// Where along the gradient, 0–1.
+    pub pos: f64,
+    pub color: Rgb,
+    /// 0–100 %.
+    pub transparency: u8,
+}
+
+impl Default for GradStop {
+    fn default() -> Self {
+        GradStop { pos: 0.0, color: WHITE, transparency: 0 }
+    }
+}
+
+/// Most colour stops of a gradient.
+pub const MAX_STOPS: usize = 10;
+
+/// A colour gradient (Visio: Gradient Properties and Fill Gradient sections).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Gradient {
+    pub kind: GradKind,
+    /// Linear: direction in degrees, clockwise from left to right (90 runs from top to bottom),
+    /// as Visio counts it.
+    pub angle: f64,
+    /// Radial and rectangular: where the gradient starts, as parts of the box from its bottom
+    /// left corner (0–1 across and up).
+    pub origin: P,
+    /// The colours along the gradient by position; the first one is drawn in the fill colour.
+    pub stops: Vec<GradStop>,
+}
+
+impl Default for Gradient {
+    fn default() -> Self {
+        Gradient::two(WHITE, [47, 111, 208])
+    }
+}
+
+impl Gradient {
+    /// A linear gradient from top to bottom between two colours.
+    pub fn two(a: Rgb, b: Rgb) -> Gradient {
+        Gradient {
+            kind: GradKind::Linear,
+            angle: 90.0,
+            origin: (0.5, 0.5),
+            stops: vec![GradStop { pos: 0.0, color: a, transparency: 0 }, GradStop { pos: 1.0, color: b, transparency: 0 }],
+        }
+    }
+
+    /// The colour at the end of the gradient.
+    pub fn end_color(&self) -> Rgb {
+        self.stops.last().map_or(WHITE, |s| s.color)
+    }
+
+    /// Set the colour at the end of the gradient.
+    pub fn set_end_color(&mut self, c: Rgb) {
+        if let Some(s) = self.stops.last_mut() {
+            s.color = c;
+        }
+    }
+
+    /// Bring values into safe ranges (they may come from a file): two to [`MAX_STOPS`] stops by
+    /// position, positions and the origin 0–1.
+    pub fn sanitize(&mut self) {
+        self.angle = if self.angle.is_finite() { self.angle.rem_euclid(360.0) } else { 90.0 };
+        let unit = |v: f64, d: f64| if v.is_finite() { v.clamp(0.0, 1.0) } else { d };
+        self.origin = (unit(self.origin.0, 0.5), unit(self.origin.1, 0.5));
+        self.stops.truncate(MAX_STOPS);
+        for st in &mut self.stops {
+            st.pos = unit(st.pos, 0.0);
+            st.transparency = st.transparency.min(100);
+        }
+        self.stops.sort_by(|a, b| a.pos.total_cmp(&b.pos));
+        match self.stops.len() {
+            0 => self.stops = Gradient::default().stops,
+            1 => {
+                let mut end = self.stops[0];
+                end.pos = 1.0;
+                self.stops[0].pos = 0.0;
+                self.stops.push(end);
+            }
+            _ => {}
+        }
+    }
+
+    /// Where on the gradient (0–1) a point lies, given in the shape's box from its centre
+    /// (`w` × `h`, y up).
+    pub fn t_at(&self, l: P, w: f64, h: f64) -> f64 {
+        let (w, h) = (w.abs().max(1e-9), h.abs().max(1e-9));
+        // From the bottom left corner, as parts of the box.
+        let (u, v) = (l.0 / w + 0.5, l.1 / h + 0.5);
+        let t = match self.kind {
+            GradKind::Linear => {
+                // Clockwise on the screen is clockwise with y down: (cos a, −sin a) with y up.
+                let a = self.angle.to_radians();
+                let d = (a.cos(), -a.sin());
+                let proj = |x: f64, y: f64| x * w * d.0 + y * h * d.1;
+                let ends = [proj(0.0, 0.0), proj(1.0, 0.0), proj(0.0, 1.0), proj(1.0, 1.0)];
+                let lo = ends.iter().copied().fold(f64::INFINITY, f64::min);
+                let hi = ends.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                if hi - lo < 1e-12 { 0.0 } else { (proj(u, v) - lo) / (hi - lo) }
+            }
+            GradKind::Radial => {
+                let (ox, oy) = self.origin;
+                let far = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].iter().map(|c| ((c.0 - ox) * w).hypot((c.1 - oy) * h)).fold(0.0, f64::max);
+                if far < 1e-12 { 0.0 } else { ((u - ox) * w).hypot((v - oy) * h) / far }
+            }
+            GradKind::Rect => {
+                let (ox, oy) = self.origin;
+                let rx = ox.max(1.0 - ox).max(1e-9);
+                let ry = oy.max(1.0 - oy).max(1e-9);
+                ((u - ox).abs() / rx).max((v - oy).abs() / ry)
+            }
+        };
+        if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 }
+    }
+
+    /// Colour and opacity (0–1) at `t`; the first stop is drawn in `first`.
+    pub fn color_at(&self, t: f64, first: Rgb) -> (Rgb, f64) {
+        let stop = |i: usize| -> (f64, Rgb, f64) {
+            let s = self.stops[i];
+            (s.pos, if i == 0 { first } else { s.color }, 1.0 - f64::from(s.transparency.min(100)) / 100.0)
+        };
+        let n = self.stops.len();
+        if n == 0 {
+            return (first, 1.0);
+        }
+        let (p0, c0, o0) = stop(0);
+        if t <= p0 || n == 1 {
+            return (c0, o0);
+        }
+        for i in 1..n {
+            let (p1, c1, o1) = stop(i);
+            if t <= p1 {
+                let (pa, ca, oa) = stop(i - 1);
+                let f = if p1 - pa < 1e-12 { 1.0 } else { (t - pa) / (p1 - pa) };
+                let mix = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * f).round().clamp(0.0, 255.0) as u8;
+                return ([mix(ca[0], c1[0]), mix(ca[1], c1[1]), mix(ca[2], c1[2])], oa + (o1 - oa) * f);
+            }
+        }
+        let (_, c, o) = stop(n - 1);
+        (c, o)
     }
 }
 
@@ -351,11 +532,39 @@ mod tests {
 
     #[test]
     fn sanitize_clamps() {
-        let mut s = Style { transparency: 250, line_w: f64::NAN, radius: -3.0, ..Style::default() };
+        let mut s = Style { transparency: 250, line_w: f64::NAN, radius: -3.0, gradient: Some(Gradient { angle: f64::NAN, stops: vec![GradStop { pos: 7.0, ..GradStop::default() }], ..Gradient::default() }), ..Style::default() };
         s.text.size_pt = 0.0;
         s.sanitize();
         assert_eq!((s.transparency, s.line_w, s.radius, s.text.size_pt), (100, 0.25, 0.0, 1.0));
         assert_eq!(s.fill_alpha(), 0);
+        let g = s.gradient.unwrap_or_default();
+        assert_eq!((g.angle, g.stops.len(), g.stops[0].pos, g.stops[1].pos), (90.0, 2, 0.0, 1.0));
+    }
+
+    #[test]
+    fn gradients_run_the_right_way() {
+        // Linear, 90°: from the top (first stop) to the bottom (last stop).
+        let g = Gradient::two(WHITE, BLACK);
+        assert!(g.t_at((0.0, 5.0), 10.0, 10.0) < 1e-9);
+        assert!((g.t_at((0.0, -5.0), 10.0, 10.0) - 1.0).abs() < 1e-9);
+        assert!((g.t_at((3.0, 0.0), 10.0, 10.0) - 0.5).abs() < 1e-9);
+        // 0°: from left to right.
+        let g0 = Gradient { angle: 0.0, ..g.clone() };
+        assert!(g0.t_at((-5.0, 2.0), 10.0, 10.0) < 1e-9);
+        // The first stop takes the fill colour; colours and opacity are mixed in between.
+        let (c, o) = g.color_at(0.5, [200, 0, 0]);
+        assert_eq!((c, o), ([100, 0, 0], 1.0));
+        // Radial from the centre: 0 there, 1 in the corners.
+        let r = Gradient { kind: GradKind::Radial, ..g.clone() };
+        assert!(r.t_at((0.0, 0.0), 4.0, 2.0) < 1e-9);
+        assert!((r.t_at((2.0, 1.0), 4.0, 2.0) - 1.0).abs() < 1e-9);
+        // Rectangular from the top right corner: 1 along the left and bottom edges.
+        let q = Gradient { kind: GradKind::Rect, origin: (1.0, 1.0), ..g };
+        assert!(q.t_at((2.0, 1.0), 4.0, 2.0) < 1e-9);
+        assert!((q.t_at((-2.0, 0.5), 4.0, 2.0) - 1.0).abs() < 1e-9);
+        let s = Style { gradient: Some(q), transparency: 50, ..Style::default() };
+        assert_eq!(s.fill_at((2.0, 1.0), 4.0, 2.0).map(|f| f.0), Some(WHITE));
+        assert!(s.fill_at((2.0, 1.0), 4.0, 2.0).is_some_and(|f| (f.1 - 128.0 / 255.0).abs() < 1e-9));
     }
 
     #[test]

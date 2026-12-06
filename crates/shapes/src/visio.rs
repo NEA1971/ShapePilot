@@ -1,13 +1,13 @@
 //! Import of Visio stencils (.vssx): the masters become ShapePilot masters with their geometry,
 //! format, text, text block and connection points. Formulas are taken as their current values;
-//! pictures become placeholders, gradients their first colour, holes in areas are not kept.
+//! pictures become placeholders, holes in areas are not kept.
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
 
 use crate::shapes::{Kind, P, Shape, TextFrame};
 use crate::stencil::{Master, Stencil};
-use crate::style::{Dash, EndKind, HAlign, Rgb, Style, VAlign};
+use crate::style::{Dash, EndKind, GradKind, GradStop, Gradient, HAlign, Rgb, Style, VAlign};
 
 /// mm per inch (Visio keeps lengths in inches).
 const IN: f64 = 25.4;
@@ -259,11 +259,13 @@ struct Doc {
     sheets: HashMap<String, Node>,
     colors: HashMap<String, String>,
     faces: HashMap<String, String>,
+    /// The font of the document's theme ("Themed" in a font cell), empty if unknown.
+    theme_font: String,
 }
 
 impl Doc {
     fn new(doc: Option<&Node>) -> Doc {
-        let mut d = Doc { sheets: HashMap::new(), colors: HashMap::new(), faces: HashMap::new() };
+        let mut d = Doc { sheets: HashMap::new(), colors: HashMap::new(), faces: HashMap::new(), theme_font: String::new() };
         let Some(doc) = doc else { return d };
         let mut v = Vec::new();
         doc.find_all("StyleSheet", &mut v);
@@ -299,6 +301,46 @@ impl Doc {
             at = self.sheets.get(at.attr(kind)?)?;
         }
         None
+    }
+
+    /// Cell `name` of row `ix` of section `sec` of `el`, else of the same row of its style
+    /// sheets (a shape's row often sets only some cells and takes the rest from its style).
+    fn row_cell<'a>(&'a self, el: &'a Node, sec: &str, row: i64, name: &str, kind: &str) -> Option<&'a str> {
+        let mut at = el;
+        for _ in 0..20 {
+            if let Some(v) = section(at, sec).and_then(|s| s.all("Row").find(|r| ix(r) == row)).and_then(|r| own_cell(r, name)) {
+                return Some(v);
+            }
+            at = self.sheets.get(at.attr(kind)?)?;
+        }
+        None
+    }
+
+    /// The row numbers of section `sec` of `el`, else of its nearest style sheet that has it.
+    fn row_ixs(&self, el: &Node, sec: &str, kind: &str) -> Vec<i64> {
+        let mut at = el;
+        for _ in 0..20 {
+            if let Some(s) = section(at, sec) {
+                let mut v: Vec<i64> = s.all("Row").filter(|r| r.attr("Del") != Some("1")).map(ix).collect();
+                v.sort_unstable();
+                v.dedup();
+                if !v.is_empty() {
+                    return v;
+                }
+            }
+            let Some(next) = at.attr(kind).and_then(|k| self.sheets.get(k)) else { break };
+            at = next;
+        }
+        Vec::new()
+    }
+
+    /// A font cell's value as a font name: a number is looked up in the font list, "Themed" is
+    /// the theme's font.
+    fn font_name(&self, v: &str) -> String {
+        let v = v.trim();
+        let name = if v.parse::<f64>().is_ok() { self.faces.get(v).cloned().unwrap_or_default() } else { v.to_string() };
+        let name = if name.eq_ignore_ascii_case("themed") { self.theme_font.clone() } else { name };
+        name.chars().take(100).collect()
     }
 
     /// The first row of section `sec` of `el`, else of its style sheets.
@@ -338,6 +380,11 @@ const PALETTE: [&str; 24] = [
 
 fn own_cell<'a>(el: &'a Node, name: &str) -> Option<&'a str> {
     el.all("Cell").find(|c| c.attr("N") == Some(name)).and_then(|c| c.attr("V"))
+}
+
+/// The formula of a cell of `el` (attribute F), if it has one.
+fn own_formula<'a>(el: &'a Node, name: &str) -> Option<&'a str> {
+    el.all("Cell").find(|c| c.attr("N") == Some(name)).and_then(|c| c.attr("F"))
 }
 
 fn section<'a>(el: &'a Node, name: &str) -> Option<&'a Node> {
@@ -665,6 +712,74 @@ impl Ctx<'_> {
 }
 
 /// The format of a Visio shape.
+/// The fill gradient of `el` (Gradient Properties and Fill Gradient sections), with its own
+/// cells or else its fill style's.
+fn gradient_of(doc: &Doc, el: &Node) -> Option<Gradient> {
+    let cell = |row: i64, name: &str| doc.row_cell(el, "FillGradient", row, name, "FillStyle");
+    let stops: Vec<GradStop> = doc
+        .row_ixs(el, "FillGradient", "FillStyle")
+        .into_iter()
+        .take(crate::style::MAX_STOPS)
+        .filter_map(|row| {
+            Some(GradStop {
+                pos: num(cell(row, "GradientStopPosition"), 0.0),
+                color: doc.color(cell(row, "GradientStopColor"))?,
+                transparency: (num(cell(row, "GradientStopColorTrans"), 0.0).clamp(0.0, 1.0) * 100.0).round() as u8,
+            })
+        })
+        .collect();
+    if stops.is_empty() {
+        return None;
+    }
+    // Visio's directions: 0 linear, 1–7 radial and 8–12 rectangular from a corner, an edge or
+    // the centre (x across, y up, as parts of the box).
+    let (kind, origin) = match num(doc.cell(el, "FillGradientDir", "FillStyle"), 0.0) as i64 {
+        1 => (GradKind::Radial, (1.0, 0.0)),
+        2 => (GradKind::Radial, (0.0, 0.0)),
+        3 => (GradKind::Radial, (0.5, 0.5)),
+        4 => (GradKind::Radial, (0.5, 0.0)),
+        5 => (GradKind::Radial, (0.5, 1.0)),
+        6 => (GradKind::Radial, (1.0, 1.0)),
+        7 => (GradKind::Radial, (0.0, 1.0)),
+        8 => (GradKind::Rect, (1.0, 0.0)),
+        9 => (GradKind::Rect, (0.0, 0.0)),
+        10 => (GradKind::Rect, (0.5, 0.5)),
+        11 => (GradKind::Rect, (1.0, 1.0)),
+        12 => (GradKind::Rect, (0.0, 1.0)),
+        _ => (GradKind::Linear, (0.5, 0.5)),
+    };
+    // The angle is kept in radians.
+    let angle = num(doc.cell(el, "FillGradientAngle", "FillStyle"), std::f64::consts::FRAC_PI_2).to_degrees();
+    let mut g = Gradient { kind, angle, origin, stops };
+    g.sanitize();
+    Some(g)
+}
+
+/// The font of a theme part: the latin font for body text (else for headings).
+fn theme_font(theme: &Node) -> Option<String> {
+    for which in ["minorFont", "majorFont"] {
+        let mut v = Vec::new();
+        theme.find_all(which, &mut v);
+        if let Some(f) = v.first().and_then(|n| n.first("latin")).and_then(|l| l.attr("typeface")).filter(|t| !t.trim().is_empty()) {
+            return Some(f.trim().to_string());
+        }
+    }
+    None
+}
+
+/// The document's theme font: the theme the document refers to, else the first theme part.
+fn doc_theme_font(z: &mut zip::ZipArchive<Cursor<&[u8]>>) -> String {
+    let mut target = "visio/theme/theme1.xml".to_string();
+    if let Some(rels) = zip_part(z, "visio/_rels/document.xml.rels").and_then(|t| parse_xml(&t).ok()) {
+        let mut v = Vec::new();
+        rels.find_all("Relationship", &mut v);
+        if let Some(t) = v.iter().find(|r| r.attr("Type").is_some_and(|t| t.ends_with("/theme"))).and_then(|r| r.attr("Target")) {
+            target = format!("visio/{}", t.trim_start_matches("./").trim_start_matches('/'));
+        }
+    }
+    zip_part(z, &target).and_then(|t| parse_xml(&t).ok()).and_then(|n| theme_font(&n)).unwrap_or_default()
+}
+
 fn style_of(doc: &Doc, el: &Node) -> Style {
     let mut s = Style::default();
     let lp = num(doc.cell(el, "LinePattern", "LineStyle"), 1.0);
@@ -683,9 +798,10 @@ fn style_of(doc: &Doc, el: &Node) -> Style {
     let fp = num(doc.cell(el, "FillPattern", "FillStyle"), 1.0);
     let mut fill = doc.color(doc.cell(el, "FillForegnd", "FillStyle")).unwrap_or([255, 255, 255]);
     if num(doc.cell(el, "FillGradientEnabled", "FillStyle"), 0.0) > 0.5
-        && let Some(c) = doc.row0(el, "FillGradient", "FillStyle").and_then(|r| doc.color(own_cell(r, "GradientStopColor")))
+        && let Some(g) = gradient_of(doc, el)
     {
-        fill = c;
+        fill = g.stops.first().map_or(fill, |st| st.color);
+        s.gradient = Some(g);
     }
     s.fill = (fp > 0.0).then_some(fill);
     s.transparency = (num(doc.cell(el, "FillForegndTrans", "FillStyle"), 0.0).clamp(0.0, 1.0) * 100.0).round() as u8;
@@ -695,29 +811,24 @@ fn style_of(doc: &Doc, el: &Node) -> Style {
     if num(doc.cell(el, "EndArrow", "LineStyle"), 0.0) > 0.5 {
         s.end.kind = EndKind::Filled;
     }
-    // Text: the first character and paragraph row.
-    if let Some(r) = doc.row0(el, "Character", "TextStyle") {
-        if let Some(c) = doc.color(own_cell(r, "Color")) {
-            s.text.color = c;
-        }
-        s.text.size_pt = (num(own_cell(r, "Size"), 12.0 / 72.0) * 72.0).clamp(1.0, 500.0);
-        let st = num(own_cell(r, "Style"), 0.0) as i64;
-        s.text.bold = st & 1 != 0;
-        s.text.italic = st & 2 != 0;
-        s.text.underline = st & 4 != 0;
-        s.text.strike = num(own_cell(r, "Strikethru"), 0.0) > 0.5;
-        if let Some(f) = own_cell(r, "Font") {
-            let name = if f.parse::<f64>().is_ok() { doc.faces.get(f.trim()).cloned().unwrap_or_default() } else { f.to_string() };
-            s.text.font = if name.eq_ignore_ascii_case("themed") { String::new() } else { name.chars().take(100).collect() };
-        }
+    // Text: the first character row, each value from the shape or else from its text styles
+    // (a shape often sets only the size and takes font and colour from its style).
+    let ch = |name: &str| doc.row_cell(el, "Character", 0, name, "TextStyle");
+    if let Some(c) = doc.color(ch("Color")) {
+        s.text.color = c;
     }
-    if let Some(r) = doc.row0(el, "Paragraph", "TextStyle") {
-        s.text.halign = match num(own_cell(r, "HorzAlign"), 1.0) as i64 {
-            0 => HAlign::Left,
-            2 => HAlign::Right,
-            _ => HAlign::Center,
-        };
-    }
+    s.text.size_pt = (num(ch("Size"), 12.0 / 72.0) * 72.0).clamp(1.0, 500.0);
+    let st = num(ch("Style"), 0.0) as i64;
+    s.text.bold = st & 1 != 0;
+    s.text.italic = st & 2 != 0;
+    s.text.underline = st & 4 != 0;
+    s.text.strike = num(ch("Strikethru"), 0.0) > 0.5;
+    s.text.font = doc.font_name(ch("Font").unwrap_or("Themed"));
+    s.text.halign = match num(doc.row_cell(el, "Paragraph", 0, "HorzAlign", "TextStyle"), 1.0) as i64 {
+        0 => HAlign::Left,
+        2 => HAlign::Right,
+        _ => HAlign::Center,
+    };
     s.text.valign = match num(doc.cell(el, "VerticalAlign", "TextStyle"), 1.0) as i64 {
         0 => VAlign::Top,
         2 => VAlign::Bottom,
@@ -853,17 +964,36 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
         }
     };
     if !text.trim().is_empty() {
+        // A text block sized by its text (TEXTWIDTH, TEXTHEIGHT): Visio works the size out
+        // anew whenever the text changes, the stored value may be that of an empty master. The
+        // text is kept on its lines (not wrapped) and the size estimated from it.
+        let by_text = |name: &str, f: &str| own_formula(el, name).is_some_and(|v| v.to_ascii_uppercase().contains(f));
+        let (auto_w, auto_h) = (by_text("TxtWidth", "TEXTWIDTH("), by_text("TxtHeight", "TEXTHEIGHT("));
+        let size_in = style.text.size_pt / 72.0;
+        let lines: Vec<&str> = text.trim_end_matches(['\n', '\r']).lines().collect();
+        let longest = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f64;
+        let mut tw = cell_num(el, "TxtWidth", w);
+        let mut th = cell_num(el, "TxtHeight", h);
+        if auto_w {
+            tw = longest * size_in * 0.55 + 0.1;
+        }
+        if auto_h {
+            th = lines.len().max(1) as f64 * size_in * 1.2 + 0.05;
+        }
         s.text = text;
-        let tw = cell_num(el, "TxtWidth", w);
-        let th = cell_num(el, "TxtHeight", h);
         let (tpx, tpy) = (cell_num(el, "TxtPinX", w / 2.0), cell_num(el, "TxtPinY", h / 2.0));
-        let (tlx, tly) = (cell_num(el, "TxtLocPinX", tw / 2.0), cell_num(el, "TxtLocPinY", th / 2.0));
+        // The local pin follows the size when it is given as a part of it (as usual).
+        let loc = |name: &str, size: f64, auto: bool| if auto && own_formula(el, name).is_some_and(|f| f.contains('*')) { size / 2.0 } else { cell_num(el, name, size / 2.0) };
+        let (tlx, tly) = (loc("TxtLocPinX", tw, auto_w), loc("TxtLocPinY", th, auto_h));
         let ta = cell_num(el, "TxtAngle", 0.0);
         let (si, co) = ta.sin_cos();
         let (cx0, cy0) = (tw / 2.0 - tlx, th / 2.0 - tly);
         let centre = page((tpx + cx0 * co - cy0 * si, tpy + cx0 * si + cy0 * co));
         s.style.text = style.text.clone();
-        if !text_only || ta.abs() > 1e-9 || (xf.angle()).abs() > 1e-9 {
+        if auto_w {
+            s.style.text.wrap = false;
+        }
+        if !text_only || auto_w || auto_h || ta.abs() > 1e-9 || (xf.angle()).abs() > 1e-9 {
             s.set_text_frame(&TextFrame { c: centre, w: tw.abs() * IN, h: th.abs() * IN, angle: crate::shapes::norm_angle(xf.angle() + ta.to_degrees()) });
         }
     }
@@ -929,7 +1059,8 @@ pub fn import_vssx(bytes: &[u8], name: &str, picture: &str) -> Result<(Stencil, 
     let rels = zip_part(&mut z, "visio/masters/_rels/masters.xml.rels").map(|t| parse_xml(&t)).transpose()?.unwrap_or_default();
     let targets: HashMap<String, String> = rels.all("Relationship").filter_map(|r| Some((r.attr("Id")?.to_string(), r.attr("Target")?.to_string()))).collect();
     let doc_node = zip_part(&mut z, "visio/document.xml").map(|t| parse_xml(&t)).transpose().ok().flatten();
-    let doc = Doc::new(doc_node.as_ref());
+    let mut doc = Doc::new(doc_node.as_ref());
+    doc.theme_font = doc_theme_font(&mut z);
     let mut st = Stencil { name: name.to_string(), masters: Vec::new() };
     let mut rep = Report::default();
     for m in masters.all("Master") {
@@ -1309,7 +1440,8 @@ pub fn import_vsdx(bytes: &[u8], page: &crate::page::PageSettings, picture: &str
     };
     let page_targets = rel_map(&mut z, "visio/pages/_rels/pages.xml.rels");
     let doc_node = zip_part(&mut z, "visio/document.xml").map(|t| parse_xml(&t)).transpose().ok().flatten();
-    let doc = Doc::new(doc_node.as_ref());
+    let mut doc = Doc::new(doc_node.as_ref());
+    doc.theme_font = doc_theme_font(&mut z);
     // Masters: all of them for the shapes that use them, the visible ones for the document stencil.
     let mut masters = Masters { tops: HashMap::new() };
     let mut stencil: Vec<crate::stencil::Master> = Vec::new();
@@ -1576,5 +1708,62 @@ mod tests {
         assert!(near(a, (63.5, 50.8)) && near(b, (114.3, 50.8)), "{a:?} {b:?}");
         assert_eq!(d.masters.len(), 1);
         assert!(import_vsdx(b"nope", &crate::page::PageSettings::default(), "Bild").is_err());
+    }
+
+    #[test]
+    fn fonts_from_styles_and_theme_gradients_and_text_sized_blocks() {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let opt = zip::write::SimpleFileOptions::default();
+        let mut put = |n: &str, t: &str| {
+            let _ = z.start_file(n, opt);
+            let _ = z.write_all(t.as_bytes());
+        };
+        let geo = "<Section N='Geometry' IX='0'><Row T='MoveTo' IX='1'><Cell N='X' V='0'/><Cell N='Y' V='0'/></Row><Row T='LineTo' IX='2'><Cell N='X' V='1'/><Cell N='Y' V='0'/></Row>\
+                   <Row T='LineTo' IX='3'><Cell N='X' V='1'/><Cell N='Y' V='1'/></Row><Row T='LineTo' IX='4'><Cell N='X' V='0'/><Cell N='Y' V='0'/></Row></Section>";
+        let frame = "<Cell N='PinX' V='2'/><Cell N='PinY' V='2'/><Cell N='Width' V='1'/><Cell N='Height' V='1'/><Cell N='LocPinX' V='0.5'/><Cell N='LocPinY' V='0.5'/>";
+        put("visio/pages/pages.xml", "<Pages xmlns:r='rel'><Page ID='0' Name='S'><PageSheet><Cell N='PageWidth' V='11.69'/><Cell N='PageHeight' V='8.27'/></PageSheet><Rel r:id='rId1'/></Page></Pages>");
+        put("visio/pages/_rels/pages.xml.rels", "<Relationships><Relationship Id='rId1' Target='page1.xml'/></Relationships>");
+        put("visio/_rels/document.xml.rels", "<Relationships><Relationship Id='rId9' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme' Target='theme/theme2.xml'/></Relationships>");
+        put("visio/theme/theme1.xml", "<a:theme><a:fontScheme><a:minorFont><a:latin typeface='Wrong'/></a:minorFont></a:fontScheme></a:theme>");
+        put("visio/theme/theme2.xml", "<a:theme><a:fontScheme><a:majorFont><a:latin typeface='Cambria'/></a:majorFont><a:minorFont><a:latin typeface='Calibri'/></a:minorFont></a:fontScheme></a:theme>");
+        put(
+            "visio/document.xml",
+            "<VisioDocument><StyleSheets>\
+               <StyleSheet ID='6' NameU='Theme'><Section N='Character'><Row IX='0'><Cell N='Font' V='Themed'/><Cell N='Color' V='#112233'/><Cell N='Style' V='1'/><Cell N='Size' V='0.1'/></Row></Section>\
+                 <Section N='FillGradient'><Row IX='0'><Cell N='GradientStopPosition' V='0'/></Row><Row IX='1'><Cell N='GradientStopPosition' V='1'/><Cell N='GradientStopColorTrans' V='0.5'/></Row></Section></StyleSheet>\
+               <StyleSheet ID='3' NameU='Normal' TextStyle='6' FillStyle='6'/>\
+             </StyleSheets></VisioDocument>",
+        );
+        let page = format!(
+            "<PageContents><Shapes>\
+               <Shape ID='1' Type='Shape' TextStyle='3'>{frame}{geo}<Section N='Character'><Row IX='0'><Cell N='Size' V='0.125'/></Row></Section><Text>initial</Text></Shape>\
+               <Shape ID='2' Type='Shape' FillStyle='3'>{frame}{geo}<Cell N='FillGradientEnabled' V='1'/><Cell N='FillGradientDir' V='11'/>\
+                 <Section N='FillGradient'><Row IX='0'><Cell N='GradientStopColor' V='#e7e4cd'/></Row><Row IX='1'><Cell N='GradientStopColor' V='#ff6600'/></Row></Section></Shape>\
+               <Shape ID='3' Type='Shape'>{frame}{geo}<Cell N='TxtWidth' V='0.1' F='TEXTWIDTH(TheText)'/><Cell N='TxtHeight' V='0.3' F='TEXTHEIGHT(TheText,TxtWidth)'/>\
+                 <Cell N='TxtLocPinX' V='0.05' F='TxtWidth*0.5'/><Cell N='TxtPinY' V='-0.2'/><Text>AD Connector</Text></Shape>\
+             </Shapes></PageContents>"
+        );
+        put("visio/pages/page1.xml", &page);
+        let bytes = z.finish().map(|c| c.into_inner()).unwrap_or_default();
+        let (d, _) = import_vsdx(&bytes, &crate::page::PageSettings::default(), "Bild").unwrap_or_default();
+        let shapes = d.pages.first().map(|p| p.shapes.clone()).unwrap_or_default();
+        assert_eq!(shapes.len(), 3);
+        // Size from the shape; font (the theme's via "Themed"), colour and bold from the style.
+        let t = &shapes[0].style.text;
+        assert_eq!((t.font.as_str(), t.color, t.bold), ("Calibri", [0x11, 0x22, 0x33], true));
+        assert!((t.size_pt - 9.0).abs() < 1e-9);
+        // The gradient: rectangular from the top right corner, colours from the shape, positions
+        // and transparency from the style.
+        let g = shapes[1].style.gradient.clone().unwrap_or_default();
+        assert_eq!((g.kind, g.origin), (GradKind::Rect, (1.0, 1.0)));
+        assert_eq!(g.stops.iter().map(|s| (s.pos, s.color, s.transparency)).collect::<Vec<_>>(), vec![(0.0, [0xe7, 0xe4, 0xcd], 0), (1.0, [0xff, 0x66, 0x00], 50)]);
+        assert_eq!(shapes[1].style.fill, Some([0xe7, 0xe4, 0xcd]));
+        // A text block sized by its text: kept on one line, about as wide as the text.
+        let a = &shapes[2];
+        assert!(!a.style.text.wrap);
+        let f = a.text_frame();
+        assert!(f.w > 20.0 && f.w < 60.0, "{}", f.w);
+        assert!(f.c.1 < a.pin.1 - 10.0, "below the shape: {:?}", f.c);
     }
 }

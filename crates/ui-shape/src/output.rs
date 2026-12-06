@@ -166,6 +166,7 @@ fn styled(s: &Shape, mode: ColorMode) -> Shape {
                 if st.fill.is_some() {
                     st.fill = Some(crate::style::WHITE);
                 }
+                st.gradient = None;
                 if st.line.is_some() {
                     st.line = Some(crate::style::BLACK);
                 }
@@ -414,8 +415,64 @@ fn emit(s: &mut Surface<'_>, sh: &EShape, cache: &mut FontCache, mode: ColorMode
             poly(s, &pts, true, fill_of(r.fill, mode), stroke_of(r.stroke.width, r.stroke.color, mode));
         }
         EShape::Text(t) => text(s, t, cache, mode),
+        EShape::Mesh(m) => mesh(s, m, mode),
         _ => {}
     }
+}
+
+/// A mesh (a gradient fill) as one PDF mesh shading: each triangle a patch with its corners'
+/// colours, so the PDF viewer blends them smoothly and without seams.
+fn mesh(s: &mut Surface<'_>, m: &egui::epaint::Mesh, mode: ColorMode) {
+    let mut patches = Vec::new();
+    let (mut lo, mut hi) = (pos2(f32::INFINITY, f32::INFINITY), pos2(f32::NEG_INFINITY, f32::NEG_INFINITY));
+    for t in m.indices.chunks_exact(3) {
+        let v = |i: u32| m.vertices.get(i as usize);
+        let (Some(a), Some(b), Some(c)) = (v(t[0]), v(t[1]), v(t[2])) else { continue };
+        if [a.pos, b.pos, c.pos].iter().any(|p| !p.x.is_finite() || !p.y.is_finite()) {
+            continue;
+        }
+        for p in [a.pos, b.pos, c.pos] {
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+        // A triangle is a patch whose fourth corner sits on the third.
+        let at = |p: Pos2, q: Pos2, f: f32| (p.x + (q.x - p.x) * f, p.y + (q.y - p.y) * f);
+        let (pa, pb, pc) = (a.pos, b.pos, c.pos);
+        let points = [
+            at(pa, pb, 0.0),
+            at(pa, pb, 1.0 / 3.0),
+            at(pa, pb, 2.0 / 3.0),
+            at(pb, pc, 0.0),
+            at(pb, pc, 1.0 / 3.0),
+            at(pb, pc, 2.0 / 3.0),
+            at(pc, pc, 0.0),
+            at(pc, pc, 0.0),
+            at(pc, pc, 0.0),
+            at(pc, pa, 0.0),
+            at(pc, pa, 1.0 / 3.0),
+            at(pc, pa, 2.0 / 3.0),
+        ];
+        let corner = |c: Color32| {
+            let (rgb, a) = map_color(c, mode, true);
+            (kr::color::Color::from(kr::color::rgb::Color::new(rgb[0], rgb[1], rgb[2])), opacity(a))
+        };
+        let (ca, cb, cc) = (corner(a.color), corner(b.color), corner(c.color));
+        patches.push(kr::paint::MeshPatch { points, colors: [ca.0, cb.0, cc.0.clone(), cc.0], opacities: [ca.1, cb.1, cc.1, cc.1] });
+    }
+    if patches.is_empty() || !(lo.x < hi.x && lo.y < hi.y) {
+        return;
+    }
+    let mut pb = PathBuilder::new();
+    pb.move_to(lo.x, lo.y);
+    pb.line_to(hi.x, lo.y);
+    pb.line_to(hi.x, hi.y);
+    pb.line_to(lo.x, hi.y);
+    pb.close();
+    let Some(path) = pb.finish() else { return };
+    let paint: kr::paint::Paint = kr::paint::MeshGradient { patches, transform: Transform::identity(), anti_alias: false }.into();
+    s.set_fill(Some(Fill { paint, opacity: NormalizedF32::ONE, rule: FillRule::NonZero }));
+    s.set_stroke(None);
+    s.draw_path(&path);
 }
 
 /// Text: each row's glyphs at egui's positions, in the font egui used (the first in the family that

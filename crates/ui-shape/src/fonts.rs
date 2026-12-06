@@ -1,7 +1,9 @@
 //! Fonts installed on the computer for shape text: found in the usual font folders (read in the
 //! background at start, only the name and style tables), loaded into egui when first used.
 //!
-//! A font that is missing (or not loaded yet) falls back to the built-in font.
+//! A font that is missing is replaced by a font of the same widths if one is installed (Calibri
+//! by Carlito, Arial by Liberation Sans, …: see [`SUBSTITUTES`]); the name in the drawing stays.
+//! Otherwise, and while a font is not loaded yet, the built-in font is used.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -39,6 +41,23 @@ struct Inner {
     last_set: Option<u64>,
     /// How many fonts were handed to egui so far.
     loads: u64,
+}
+
+/// Fonts of the same widths for common fonts that are often missing on Linux (so text breaks at
+/// the same places), in the order they are tried.
+pub const SUBSTITUTES: &[(&str, &[&str])] = &[
+    ("Calibri", &["Carlito"]),
+    ("Cambria", &["Caladea"]),
+    ("Arial", &["Liberation Sans", "Arimo", "Helvetica"]),
+    ("Helvetica", &["Arial", "Liberation Sans", "Arimo"]),
+    ("Times New Roman", &["Liberation Serif", "Tinos"]),
+    ("Courier New", &["Liberation Mono", "Cousine"]),
+];
+
+/// The installed family for `name`: by its name (also in other letter case), else a substitute.
+fn lookup<'a>(families: &'a BTreeMap<String, Family>, name: &str) -> Option<&'a Family> {
+    let by = |n: &str| families.get(n).or_else(|| families.iter().find(|(k, _)| k.eq_ignore_ascii_case(n)).map(|(_, f)| f));
+    by(name).or_else(|| SUBSTITUTES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name.trim())).and_then(|(_, subs)| subs.iter().find_map(|s| by(s))))
 }
 
 /// The installed fonts; cheap to clone, shared with the search thread.
@@ -82,7 +101,7 @@ impl FontStore {
     /// Whether `bold` / `italic` have their own face in `family` (else egui draws the regular
     /// face, italic slanted).
     pub fn has(&self, family: &str, bold: bool, italic: bool) -> bool {
-        self.lock().families.as_ref().and_then(|f| f.get(family)).is_some_and(|f| f.faces[slot(bold, italic)].is_some())
+        self.lock().families.as_ref().and_then(|f| lookup(f, family)).is_some_and(|f| f.faces[slot(bold, italic)].is_some())
     }
 
     /// The egui family for `family` in the given style: the best face is loaded on first use. Until
@@ -94,7 +113,7 @@ impl FontStore {
         }
         let face = {
             let inner = self.lock();
-            let fam = inner.families.as_ref()?.get(family)?;
+            let fam = lookup(inner.families.as_ref()?, family)?;
             let want = slot(bold, italic);
             // The asked face, else without italic, else regular.
             [want, slot(bold, false), 0].into_iter().find_map(|i| fam.faces[i].clone())?
@@ -402,6 +421,20 @@ mod tests {
         assert_eq!(f.faces[0].as_ref().map(|x| x.weight), Some(400), "regular beats light");
         assert!(f.faces[1].is_some() && f.faces[2].is_some() && f.faces[3].is_none());
         assert!(f.faces[2].as_ref().is_some_and(|x| x.italic));
+    }
+
+    #[test]
+    fn missing_fonts_get_a_substitute() {
+        let fam = |name: &str| {
+            let face = Face { path: PathBuf::from(format!("/{name}.ttf")), index: 0, family: name.to_string(), weight: 400, italic: false };
+            (name.to_string(), Family { faces: [Some(face), None, None, None] })
+        };
+        let all: BTreeMap<String, Family> = [fam("Carlito"), fam("Arial"), fam("Liberation Sans")].into_iter().collect();
+        let path = |n: &str| lookup(&all, n).and_then(|f| f.faces[0].as_ref()).map(|f| f.family.clone());
+        assert_eq!(path("Calibri").as_deref(), Some("Carlito"));
+        assert_eq!(path("arial").as_deref(), Some("Arial"));
+        assert_eq!(path("Helvetica").as_deref(), Some("Arial"));
+        assert_eq!(path("Siemens Sans"), None);
     }
 
     #[test]

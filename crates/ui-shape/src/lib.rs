@@ -1384,64 +1384,9 @@ impl ShapeApp {
         let mut clicked: Option<String> = None;
         egui::Panel::bottom("sp_status").exact_size(26.0).show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                let msg = self.status.clone().unwrap_or_else(|| self.t("status.ready"));
-                ui.label(msg);
-                ui.separator();
-                let sheet = format!("{} {}", self.t("page.prefix"), self.page_info().sheet);
-                if ui.add(egui::Label::new(sheet).sense(egui::Sense::click())).on_hover_text(self.t("page.frame")).clicked() {
-                    clicked = Some("page.frame".to_string());
-                }
-                ui.separator();
-                let paper = self.paper_text();
-                if ui.add(egui::Label::new(paper).sense(egui::Sense::click())).on_hover_text(self.t("file.page_setup")).clicked() {
-                    clicked = Some("file.page_setup".to_string());
-                }
-                if self.show_measures {
-                    ui.separator();
-                    let unit = self.page.unit;
-                    let (x, y) = match self.canvas.cursor {
-                        Some((x, y)) => (
-                            num_text(self.page.show_coord(x, false), unit.decimals(), self.lang),
-                            num_text(self.page.show_coord(y, true), unit.decimals(), self.lang),
-                        ),
-                        None => ("–".to_string(), "–".to_string()),
-                    };
-                    let sym = unit.symbol();
-                    let snapped = self.canvas.snapped.0 || self.canvas.snapped.1;
-                    let text = egui::RichText::new(format!("X: {x} {sym}   Y: {y} {sym}")).monospace();
-                    ui.label(if snapped { text.color(Color32::from_rgb(190, 50, 30)) } else { text })
-                        .on_hover_text(self.t("sb.snapped_hint"));
-                    // Values of the selected shape.
-                    let w = |id: &str| tr(self.lang, id).to_string();
-                    let text = match self.selected_shape() {
-                        Some(sh) => {
-                            let len = |v: f64| num_text(self.page.to_drawing(v as f32) / unit.mm(), unit.decimals(), self.lang);
-                            let (x0, y0, x1, y1) = sh.bounds();
-                            let cx = |v: f64| num_text(self.page.show_coord(v as f32, false), unit.decimals(), self.lang);
-                            let cy = |v: f64| num_text(self.page.show_coord(v as f32, true), unit.decimals(), self.lang);
-                            format!(
-                                "{} {}  {} {}  {} {}°  ·  {} {}  {} {}  {} {}  {} {}",
-                                w("sb.width"),
-                                len(sh.w),
-                                w("sb.height"),
-                                len(sh.h),
-                                w("sb.angle"),
-                                num_text(sh.angle as f32, 1, self.lang),
-                                w("sb.left"),
-                                cx(x0),
-                                w("sb.right"),
-                                cx(x1),
-                                w("sb.top"),
-                                cy(y1),
-                                w("sb.bottom"),
-                                cy(y0)
-                            )
-                        }
-                        None if self.sel.len() > 1 => format!("{} {}", self.sel.len(), w("sb.selected")),
-                        None => format!("{} –  {} –  {} –", w("sb.width"), w("sb.height"), w("sb.angle")),
-                    };
-                    ui.label(egui::RichText::new(text).monospace().weak());
-                }
+                // The right side (switches, zoom, gear) is laid out first so it always keeps its
+                // room; the left side gets what is left, and a long message is cut off with "…"
+                // (the whole text shows as a tooltip).
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     self.status_customize(ui);
@@ -1452,11 +1397,87 @@ impl ShapeApp {
                         let Some(cmd) = commands::find(id) else { continue };
                         self.status_toggle(ui, cmd.id, &mut clicked);
                     }
+                    ui.separator();
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        self.status_left(ui, &mut clicked);
+                    });
                 });
             });
         });
         if let Some(id) = clicked {
             self.run(&id);
+        }
+    }
+
+    /// The left part of the status bar: message, sheet, paper and measures.
+    fn status_left(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
+        let msg = self.status.clone().unwrap_or_else(|| self.t("status.ready"));
+        // The message gets at most 40 % of the room (at least 120 px) so the values
+        // after it stay visible.
+        let room = (ui.available_width() * 0.4).max(120.0);
+        let r = ui.scope(|ui| {
+            ui.set_max_width(room);
+            ui.add(egui::Label::new(msg.clone()).truncate())
+        });
+        if r.inner.rect.width() >= room - 1.0 {
+            r.inner.on_hover_text(msg);
+        }
+        ui.separator();
+        let sheet = format!("{} {}", self.t("page.prefix"), self.page_info().sheet);
+        if ui.add(egui::Label::new(sheet).sense(egui::Sense::click())).on_hover_text(self.t("page.frame")).clicked() {
+            *clicked = Some("page.frame".to_string());
+        }
+        ui.separator();
+        let paper = self.paper_text();
+        if ui.add(egui::Label::new(paper).sense(egui::Sense::click())).on_hover_text(self.t("file.page_setup")).clicked() {
+            *clicked = Some("file.page_setup".to_string());
+        }
+        if self.show_measures {
+            ui.separator();
+            let unit = self.page.unit;
+            let (x, y) = match self.canvas.cursor {
+                Some((x, y)) => (
+                    num_text(self.page.show_coord(x, false), unit.decimals(), self.lang),
+                    num_text(self.page.show_coord(y, true), unit.decimals(), self.lang),
+                ),
+                None => ("–".to_string(), "–".to_string()),
+            };
+            let sym = unit.symbol();
+            let snapped = self.canvas.snapped.0 || self.canvas.snapped.1;
+            let text = egui::RichText::new(format!("X: {x} {sym}   Y: {y} {sym}")).monospace();
+            ui.label(if snapped { text.color(Color32::from_rgb(190, 50, 30)) } else { text })
+                .on_hover_text(self.t("sb.snapped_hint"));
+            // Values of the selected shape.
+            let w = |id: &str| tr(self.lang, id).to_string();
+            let text = match self.selected_shape() {
+                Some(sh) => {
+                    let len = |v: f64| num_text(self.page.to_drawing(v as f32) / unit.mm(), unit.decimals(), self.lang);
+                    let (x0, y0, x1, y1) = sh.bounds();
+                    let cx = |v: f64| num_text(self.page.show_coord(v as f32, false), unit.decimals(), self.lang);
+                    let cy = |v: f64| num_text(self.page.show_coord(v as f32, true), unit.decimals(), self.lang);
+                    format!(
+                        "{} {}  {} {}  {} {}°  ·  {} {}  {} {}  {} {}  {} {}",
+                        w("sb.width"),
+                        len(sh.w),
+                        w("sb.height"),
+                        len(sh.h),
+                        w("sb.angle"),
+                        num_text(sh.angle as f32, 1, self.lang),
+                        w("sb.left"),
+                        cx(x0),
+                        w("sb.right"),
+                        cx(x1),
+                        w("sb.top"),
+                        cy(y1),
+                        w("sb.bottom"),
+                        cy(y0)
+                    )
+                }
+                None if self.sel.len() > 1 => format!("{} {}", self.sel.len(), w("sb.selected")),
+                None => format!("{} –  {} –  {} –", w("sb.width"), w("sb.height"), w("sb.angle")),
+            };
+            ui.label(egui::RichText::new(text).monospace().weak());
         }
     }
 

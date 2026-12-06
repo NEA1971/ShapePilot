@@ -15,5 +15,7 @@ cadcraft-shapes = { workspace = true }
 # PDF export and printing (krilla, pure Rust), the same writer the CAD interface plots with.
 craft-pdf = { workspace = true, features = ["write"] }
 egui = { workspace = true }
+# Filling outlines that are not convex (curves, crossings), like the CAD renderer.
+lyon_tessellation = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

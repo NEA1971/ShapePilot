@@ -6,7 +6,7 @@ use egui::{Align, Color32, CursorIcon, FontId, Pos2, RichText, Sense, Shape as E
 
 use crate::fonts::FontStore;
 use crate::shapes::{self, Kind, Shape};
-use crate::style::{self, Dash, EndKind, EndSize, HAlign, Mark, Rgb, Style, VAlign};
+use crate::style::{self, Dash, EndKind, EndSize, GradKind, HAlign, Mark, Rgb, Style, VAlign};
 use crate::{ShapeApp, tr};
 
 /// Most recent colours kept.
@@ -22,6 +22,8 @@ pub enum Target {
     Text,
     /// Background of the text block.
     TextBg,
+    /// The end colour of a fill gradient.
+    Gradient,
 }
 
 impl Target {
@@ -32,6 +34,7 @@ impl Target {
             Target::Line => s.line,
             Target::Text => Some(s.text.color),
             Target::TextBg => s.text.bg,
+            Target::Gradient => s.gradient.as_ref().map(style::Gradient::end_color),
         }
     }
 
@@ -45,6 +48,10 @@ impl Target {
                 }
             }
             Target::TextBg => s.text.bg = c,
+            Target::Gradient => match c {
+                Some(c) => s.gradient.get_or_insert_with(|| style::Gradient::two(s.fill.unwrap_or(style::WHITE), c)).set_end_color(c),
+                None => s.gradient = None,
+            },
         }
     }
 }
@@ -291,9 +298,12 @@ pub(crate) fn paint_shape_as(painter: &egui::Painter, s: &Shape, to: &impl Fn(sh
             }
         }
         _ => {
-            let pts: Vec<Pos2> = s.outline().into_iter().map(to).collect();
+            let outline = s.outline();
+            let pts: Vec<Pos2> = outline.iter().map(|p| to(*p)).collect();
             if let Some(c) = st.fill {
-                fill_polygon(painter, &pts, color(c, st.fill_alpha()), exact);
+                if st.gradient.is_none() || !gradient_fill(painter, s, &outline, to, if exact { GRADIENT_STEP_EXACT } else { GRADIENT_STEP }) {
+                    fill_polygon(painter, &pts, color(c, st.fill_alpha()), exact);
+                }
             }
             if let Some(c) = st.line {
                 stroke_path(painter, pts, true, Stroke::new(w_px, color(c, 255)), &pattern);
@@ -372,10 +382,105 @@ pub fn triangulate(pts: &[Pos2]) -> Option<Vec<[usize; 3]>> {
     Some(out)
 }
 
+/// Triangles of a closed outline (filled even-odd, so an outline crossing itself fills like in
+/// Visio): their corners and the corner numbers of each triangle; `None` if it cannot be cut.
+pub fn tessellate(pts: &[shapes::P]) -> Option<(Vec<shapes::P>, Vec<[u32; 3]>)> {
+    use lyon_tessellation::geometry_builder::{BuffersBuilder, VertexBuffers};
+    use lyon_tessellation::math::point;
+    use lyon_tessellation::path::Path;
+    use lyon_tessellation::{FillOptions, FillTessellator, FillVertex};
+    let first = *pts.first()?;
+    if pts.len() < 3 || pts.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
+        return None;
+    }
+    // Relative to the first point, so f32 keeps the precision far from the origin.
+    let at = |p: shapes::P| point((p.0 - first.0) as f32, (p.1 - first.1) as f32);
+    let mut path = Path::builder();
+    path.begin(at(first));
+    for p in &pts[1..] {
+        path.line_to(at(*p));
+    }
+    path.end(true);
+    let mut buffers: VertexBuffers<shapes::P, u32> = VertexBuffers::new();
+    let done = FillTessellator::new().tessellate_path(
+        &path.build(),
+        &FillOptions::even_odd().with_tolerance(0.01),
+        &mut BuffersBuilder::new(&mut buffers, |v: FillVertex<'_>| {
+            let q = v.position();
+            (f64::from(q.x) + first.0, f64::from(q.y) + first.1)
+        }),
+    );
+    if done.is_err() || buffers.indices.len() < 3 {
+        return None;
+    }
+    let tris = buffers.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();
+    Some((buffers.vertices, tris))
+}
+
+/// Screen size of the small triangles a gradient is drawn with, px.
+const GRADIENT_STEP: f32 = 6.0;
+/// The same for PDF (capture units, 3 mm): the PDF viewer blends the colours itself.
+const GRADIENT_STEP_EXACT: f32 = 30.0;
+/// Most triangles of one gradient fill.
+const GRADIENT_MAX_TRIANGLES: usize = 40_000;
+
+/// Fill `s` (outline `outline` on the page) with its gradient: the outline cut into triangles,
+/// those cut until they are small on the screen, each corner in the gradient's colour there.
+/// False if the outline cannot be cut (the plain fill is drawn instead).
+fn gradient_fill(painter: &egui::Painter, s: &Shape, outline: &[shapes::P], to: &impl Fn(shapes::P) -> Pos2, step: f32) -> bool {
+    let Some((pts, tris)) = tessellate(outline) else { return false };
+    let shade = |p: shapes::P| -> Color32 {
+        let (c, o) = s.style.fill_at(s.to_local(p), s.w, s.h).unwrap_or((style::WHITE, 0.0));
+        Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (o * 255.0).round().clamp(0.0, 255.0) as u8)
+    };
+    let mut mesh = egui::epaint::Mesh::default();
+    let mut stack: Vec<([shapes::P; 3], u8)> = Vec::new();
+    for t in tris.iter().rev() {
+        let corner = |i: u32| pts.get(i as usize).copied();
+        if let (Some(a), Some(b), Some(c)) = (corner(t[0]), corner(t[1]), corner(t[2])) {
+            stack.push(([a, b, c], 0));
+        }
+    }
+    let budget = GRADIENT_MAX_TRIANGLES.saturating_sub(stack.len());
+    let mut extra = 0usize;
+    while let Some((t, depth)) = stack.pop() {
+        let sp = t.map(to);
+        let longest = sp[0].distance(sp[1]).max(sp[1].distance(sp[2])).max(sp[2].distance(sp[0]));
+        if longest > step && depth < 8 && extra + 3 <= budget {
+            extra += 3;
+            let mid = |a: shapes::P, b: shapes::P| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+            let (ab, bc, ca) = (mid(t[0], t[1]), mid(t[1], t[2]), mid(t[2], t[0]));
+            for n in [[t[0], ab, ca], [ab, t[1], bc], [ca, bc, t[2]], [ab, bc, ca]] {
+                stack.push((n, depth + 1));
+            }
+            continue;
+        }
+        let base = mesh.vertices.len() as u32;
+        for (p, q) in t.iter().zip(sp) {
+            mesh.colored_vertex(q, shade(*p));
+        }
+        mesh.add_triangle(base, base + 1, base + 2);
+    }
+    painter.add(EShape::mesh(mesh));
+    true
+}
+
 /// Fill a polygon: convex ones directly, others as triangles (or, `exact`, as one path for PDF).
 fn fill_polygon(painter: &egui::Painter, pts: &[Pos2], fill: Color32, exact: bool) {
     if convex(pts) || exact {
         painter.add(EShape::convex_polygon(pts.to_vec(), fill, Stroke::NONE));
+        return;
+    }
+    let screen: Vec<shapes::P> = pts.iter().map(|p| (f64::from(p.x), f64::from(p.y))).collect();
+    if let Some((corners, tris)) = tessellate(&screen) {
+        let mut mesh = egui::epaint::Mesh::default();
+        for p in corners {
+            mesh.colored_vertex(pos2(p.0 as f32, p.1 as f32), fill);
+        }
+        for t in tris {
+            mesh.add_triangle(t[0], t[1], t[2]);
+        }
+        painter.add(EShape::mesh(mesh));
         return;
     }
     match triangulate(pts) {
@@ -695,7 +800,7 @@ impl ShapeApp {
         }
         if more {
             self.open_format(match target {
-                Target::Fill => 0,
+                Target::Fill | Target::Gradient => 0,
                 Target::Line => 1,
                 Target::Text | Target::TextBg => 2,
             });
@@ -704,6 +809,89 @@ impl ShapeApp {
     }
 
     /// A colour button with its menu: no colour, palette, recent, custom colour, eyedropper.
+    /// Rows of the fill section for a colour gradient: kind, end colour, direction or origin.
+    fn gradient_rows(&mut self, ui: &mut Ui, st: &[&Style], ch: &mut Vec<Change>) {
+        let lang = self.lang;
+        let kind = common(st, |s| s.gradient.as_ref().map(|g| g.kind));
+        ui.label(tr(lang, "fmt.gradient"));
+        let kinds = [(None, "fmt.grad_none"), (Some(GradKind::Linear), "fmt.grad_linear"), (Some(GradKind::Radial), "fmt.grad_radial"), (Some(GradKind::Rect), "fmt.grad_rect")];
+        let shown = match kind {
+            Some(k) => kinds.iter().find(|(x, _)| *x == k).map_or("", |(_, id)| tr(lang, id)),
+            None => "–",
+        };
+        egui::ComboBox::from_id_salt("fmt_grad_kind").selected_text(shown).show_ui(ui, |ui| {
+            for (k, id) in kinds {
+                if ui.selectable_label(kind == Some(k), tr(lang, id)).clicked() {
+                    ch.push(Box::new(move |s: &mut Style| match k {
+                        None => s.gradient = None,
+                        Some(k) => {
+                            let g = s.gradient.get_or_insert_with(|| style::Gradient::two(s.fill.unwrap_or(style::WHITE), style::from_hsv(210.0, 0.75, 0.8)));
+                            g.kind = k;
+                        }
+                    }));
+                }
+            }
+        });
+        ui.end_row();
+        let Some(Some(k)) = kind else { return };
+        ui.label(tr(lang, "fmt.grad_color2"));
+        if let Some(Some(c)) = self.color_button(ui, Target::Gradient, common(st, |s| s.gradient.as_ref().map(style::Gradient::end_color)), false) {
+            ch.push(Box::new(move |s: &mut Style| {
+                if let Some(g) = &mut s.gradient {
+                    g.set_end_color(c);
+                }
+            }));
+        }
+        ui.end_row();
+        if k == GradKind::Linear {
+            ui.label(tr(lang, "fmt.grad_dir"));
+            let angle = common(st, |s| s.gradient.as_ref().map(|g| (g.angle * 1000.0).round() as i64)).flatten().map(|a| a as f64 / 1000.0);
+            let dirs = [(0.0, "fmt.grad_lr"), (45.0, "fmt.grad_tl"), (90.0, "fmt.grad_tb"), (135.0, "fmt.grad_tr"), (180.0, "fmt.grad_rl"), (225.0, "fmt.grad_br"), (270.0, "fmt.grad_bt"), (315.0, "fmt.grad_bl")];
+            let shown = match angle {
+                Some(a) => dirs.iter().find(|(d, _)| (d - a).abs() < 0.01).map_or_else(|| format!("{a:.0}°"), |(_, id)| tr(lang, id).to_string()),
+                None => "–".to_string(),
+            };
+            egui::ComboBox::from_id_salt("fmt_grad_dir").selected_text(shown).show_ui(ui, |ui| {
+                for (d, id) in dirs {
+                    if ui.selectable_label(angle.is_some_and(|a| (a - d).abs() < 0.01), tr(lang, id)).clicked() {
+                        ch.push(Box::new(move |s: &mut Style| {
+                            if let Some(g) = &mut s.gradient {
+                                g.angle = d;
+                            }
+                        }));
+                    }
+                }
+            });
+        } else {
+            ui.label(tr(lang, "fmt.grad_from"));
+            let origin = common(st, |s| s.gradient.as_ref().map(|g| ((g.origin.0 * 100.0).round() as i64, (g.origin.1 * 100.0).round() as i64))).flatten();
+            let spots = [((50, 50), "fmt.grad_center"), ((0, 100), "fmt.grad_c_tl"), ((50, 100), "fmt.grad_c_t"), ((100, 100), "fmt.grad_c_tr"), ((0, 0), "fmt.grad_c_bl"), ((50, 0), "fmt.grad_c_b"), ((100, 0), "fmt.grad_c_br")];
+            let shown = match origin {
+                Some(o) => spots.iter().find(|(x, _)| *x == o).map_or("…", |(_, id)| tr(lang, id)),
+                None => "–",
+            };
+            egui::ComboBox::from_id_salt("fmt_grad_from").selected_text(shown).show_ui(ui, |ui| {
+                for (o, id) in spots {
+                    if ui.selectable_label(origin == Some(o), tr(lang, id)).clicked() {
+                        ch.push(Box::new(move |s: &mut Style| {
+                            if let Some(g) = &mut s.gradient {
+                                g.origin = (o.0 as f64 / 100.0, o.1 as f64 / 100.0);
+                            }
+                        }));
+                    }
+                }
+            });
+        }
+        ui.end_row();
+        // More colour stops (from Visio) are kept; only the first and the last are set here.
+        let stops = st.iter().filter_map(|s| s.gradient.as_ref()).map(|g| g.stops.len()).max().unwrap_or(0);
+        if stops > 2 {
+            ui.label("");
+            ui.label(RichText::new(tr(lang, "fmt.grad_stops").replace("{n}", &stops.to_string())).small().weak());
+            ui.end_row();
+        }
+    }
+
     fn color_button(&mut self, ui: &mut Ui, target: Target, cur: Option<Option<Rgb>>, allow_none: bool) -> Option<Option<Rgb>> {
         let lang = self.lang;
         let resp = swatch(ui, vec2(46.0, 18.0), cur, false).on_hover_text(cur.flatten().map(style::to_hex).unwrap_or_default());
@@ -1033,6 +1221,7 @@ impl ShapeApp {
                         ch.push(Box::new(move |s: &mut Style| s.transparency = t));
                     }
                     ui.end_row();
+                    self.gradient_rows(ui, &st, &mut ch);
                 });
             });
         }
