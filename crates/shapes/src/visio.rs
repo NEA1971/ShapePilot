@@ -1855,7 +1855,7 @@ mod tests {
         let file = crate::doc::write(&d).unwrap_or_default();
         let back = crate::doc::read(&file).map(|r| r.0).unwrap_or_default();
         assert_eq!(back.pages[0].shapes[0].image.as_ref().map(|p| p.id.clone()), Some(pic.id.clone()));
-        let names: Vec<String> = zip::ZipArchive::new(Cursor::new(file.as_slice())).map(|a| a.file_names().map(str::to_string).collect()).unwrap_or_default();
+        let names: Vec<String> = zip::ZipArchive::new(Cursor::new(file.as_slice())).map(|a| a.file_names().filter_map(|n| n.ok().map(|c| c.to_string())).collect()).unwrap_or_default();
         assert!(names.contains(&format!("media/{}", pic.id)));
     }
 

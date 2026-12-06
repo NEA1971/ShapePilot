@@ -200,7 +200,7 @@ pub fn write_zip<W: Write + std::io::Seek>(z: &mut zip::ZipWriter<W>, ids: &BTre
 
 /// Read the pictures of a ZIP into the store; how many there were.
 pub fn read_zip<R: Read + std::io::Seek>(z: &mut zip::ZipArchive<R>) -> usize {
-    let names: Vec<String> = z.file_names().filter(|n| n.starts_with(DIR)).map(str::to_string).collect();
+    let names: Vec<String> = z.file_names().filter_map(|n| n.ok().map(|c| c.to_string())).filter(|n| n.starts_with(DIR)).collect();
     let mut n = 0;
     for name in names.iter().take(100_000) {
         let id = &name[DIR.len()..];
