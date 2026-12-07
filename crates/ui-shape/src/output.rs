@@ -1007,7 +1007,7 @@ impl ShapeApp {
         let defs = ctx.fonts(|f| f.definitions().clone());
         let k = PT_PER_MM / Z;
         let pages: Vec<OutPage> = match &job.goal {
-            Goal::File(_) | Goal::Open => captured.into_iter().map(|((w, h), shapes)| OutPage { size_pt: (w * PT_PER_MM, h * PT_PER_MM), xf: Transform::from_scale(k, k), shapes }).collect(),
+            Goal::File(_) | Goal::Open | Goal::WinPrint { .. } => captured.into_iter().map(|((w, h), shapes)| OutPage { size_pt: (w * PT_PER_MM, h * PT_PER_MM), xf: Transform::from_scale(k, k), shapes }).collect(),
             Goal::Print { paper_mm, fit, margins, .. } => captured
                 .into_iter()
                 .map(|((w, h), shapes)| {
@@ -1060,7 +1060,7 @@ fn win_print(ctx: &egui::Context, mut p: shapepilot_winprint::Printer, title: &s
         let wp = win_page(sheet, d, fit);
         let (w, h) = (((sheet.0 * wp.z).ceil() as usize).max(1), ((sheet.1 * wp.z).ceil() as usize).max(1));
         crate::raster::map_shapes(&mut shapes, mode);
-        let clipped = shapes.into_iter().map(|shape| egui::epaint::ClippedShape { clip_rect: egui::Rect::EVERYTHING, shape }).collect();
+        let clipped = shapes.into_iter().map(|shape| egui::epaint::ClippedShape::new(egui::Rect::EVERYTHING, shape)).collect();
         let prims = ctx.tessellate(clipped, ppp);
         // The font atlas after the tessellation (it holds every glyph of the page by now).
         let mut atlas = Some(crate::raster::Tex::new(&ctx.fonts(|f| f.image())));

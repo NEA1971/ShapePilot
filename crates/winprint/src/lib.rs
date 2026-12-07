@@ -108,7 +108,7 @@ mod win {
         /// What the printer offers.
         pub fn device(&self) -> Device {
             // SAFETY: `self.dc` is the printer's device context from PrintDlgW, alive until drop.
-            let cap = |i| unsafe { GetDeviceCaps(self.dc, i) };
+            let cap = |i: u32| unsafe { GetDeviceCaps(self.dc, i as _) };
             Device {
                 dpi: (cap(LOGPIXELSX), cap(LOGPIXELSY)),
                 paper: (cap(PHYSICALWIDTH), cap(PHYSICALHEIGHT)),
