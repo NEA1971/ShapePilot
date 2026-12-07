@@ -487,11 +487,10 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
         outline_local = pts.iter().map(|p| own(*p)).collect();
         (w_mm, h_mm, angle) = (len, 0.0, ang);
         // Begin and end, glued where the connector is.
-        let glue = |g: &Option<Glue>| g.as_ref().filter(|g| g.line.is_none()).and_then(|g| Some((g, w.ids.get(&g.shape).copied()?)));
-        let begin = s.link.as_ref().and_then(|l| glue(&l.begin));
-        let end = s.link.as_ref().and_then(|l| glue(&l.end));
+        let begin = s.link.as_ref().and_then(|l| l.begin.as_ref()).filter(|g| g.line.is_none() && w.ids.contains_key(&g.shape));
+        let end = s.link.as_ref().and_then(|l| l.end.as_ref()).filter(|g| g.line.is_none() && w.ids.contains_key(&g.shape));
         for (which, p, g) in [("Begin", la, begin), ("End", lb, end)] {
-            match g.and_then(|(g, _)| glue_formula(w, s, g)) {
+            match g.and_then(|g| glue_formula(w, s, g)) {
                 Some((fx, fy)) => {
                     cell_f(o, &format!("{which}X"), &w.len(p.0), &fx);
                     cell_f(o, &format!("{which}Y"), &w.len(p.1), &fy);
