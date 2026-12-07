@@ -969,8 +969,11 @@ pub fn export_vsdx(pages: &[OutPage<'_>], backs: &[OutBack], to_png: &dyn Fn(&[u
     overrides.push(("/visio/document.xml".into(), "application/vnd.ms-visio.drawing.main+xml"));
     pkg.parts.push((
         "visio/_rels/document.xml.rels".into(),
-        format!("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Type='{VREL}/pages' Target='pages/pages.xml'/></Relationships>").into_bytes(),
+        format!("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Type='{VREL}/pages' Target='pages/pages.xml'/><Relationship Id='rId2' Type='{VREL}/windows' Target='windows.xml'/></Relationships>").into_bytes(),
     ));
+    // Visio refuses a package without the window part (error 271), although the format calls it optional.
+    pkg.parts.push(("visio/windows.xml".into(), windows_xml().into_bytes()));
+    overrides.push(("/visio/windows.xml".into(), "application/vnd.ms-visio.windows+xml"));
     pkg.parts.push((
         "_rels/.rels".into(),
         format!(
@@ -1030,7 +1033,7 @@ pub fn export_vsdx(pages: &[OutPage<'_>], backs: &[OutBack], to_png: &dyn Fn(&[u
 /// The document part: settings and the one style every shape uses (all values on the shapes).
 fn document_xml() -> String {
     let mut o = format!(
-        "<?xml version='1.0' encoding='utf-8' ?>\n<VisioDocument xmlns='{NS}' xmlns:r='{NS_R}' xml:space='preserve'><DocumentSettings TopPage='0' DefaultTextStyle='0' DefaultLineStyle='0' DefaultFillStyle='0' DefaultGuideStyle='0'><GlueSettings>9</GlueSettings><SnapSettings>65847</SnapSettings><SnapExtensions>34</SnapExtensions><SnapAngles/><DynamicGridEnabled>1</DynamicGridEnabled><ProtectStyles>0</ProtectStyles><ProtectShapes>0</ProtectShapes><ProtectMasters>0</ProtectMasters><ProtectBkgnds>0</ProtectBkgnds></DocumentSettings><StyleSheets><StyleSheet ID='0' NameU='No Style' IsCustomNameU='1' Name='No Style' IsCustomName='1'>"
+        "<?xml version='1.0' encoding='utf-8' ?>\n<VisioDocument xmlns='{NS}' xmlns:r='{NS_R}' xml:space='preserve'><DocumentSettings TopPage='0' DefaultTextStyle='0' DefaultLineStyle='0' DefaultFillStyle='0' DefaultGuideStyle='0'><GlueSettings>9</GlueSettings><SnapSettings>65847</SnapSettings><SnapExtensions>34</SnapExtensions><SnapAngles/><DynamicGridEnabled>1</DynamicGridEnabled><ProtectStyles>0</ProtectStyles><ProtectShapes>0</ProtectShapes><ProtectMasters>0</ProtectMasters><ProtectBkgnds>0</ProtectBkgnds></DocumentSettings><FaceNames><FaceName NameU='Calibri'/><FaceName NameU='Arial'/></FaceNames><StyleSheets><StyleSheet ID='0' NameU='No Style' IsCustomNameU='1' Name='No Style' IsCustomName='1'>"
     );
     for pair in NO_STYLE.split(';') {
         let Some((n, v)) = pair.split_once('=') else { continue };
@@ -1048,8 +1051,24 @@ fn document_xml() -> String {
     for (n, v) in [("IndFirst", "0"), ("IndLeft", "0"), ("IndRight", "0"), ("SpLine", "-1.2"), ("SpBefore", "0"), ("SpAfter", "0"), ("HorzAlign", "1"), ("Bullet", "0"), ("BulletStr", ""), ("BulletFont", "0"), ("BulletFontSize", "-1"), ("TextPosAfterBullet", "0"), ("Flags", "0")] {
         cell(&mut o, n, v);
     }
-    o.push_str("</Row></Section><Section N='Tabs'><Row IX='0'/></Section></StyleSheet></StyleSheets></VisioDocument>");
+    o.push_str("</Row></Section><Section N='Tabs'><Row IX='0'/></Section></StyleSheet></StyleSheets>");
+    // The document sheet, as every file saved by Visio has one.
+    o.push_str("<DocumentSheet NameU='TheDoc' IsCustomNameU='1' Name='TheDoc' IsCustomName='1' LineStyle='0' FillStyle='0' TextStyle='0'>");
+    for (n, v) in [("OutputFormat", "0"), ("LockPreview", "0"), ("AddMarkup", "0"), ("ViewMarkup", "0"), ("PreviewQuality", "0"), ("PreviewScope", "0"), ("DocLangID", "de-DE")] {
+        cell(&mut o, n, v);
+    }
+    for n in ["DocLockReplace", "NoCoauth", "DocLockDuplicatePage"] {
+        let _ = write!(o, "<Cell N='{n}' V='0' U='BOOL'/>");
+    }
+    o.push_str("</DocumentSheet></VisioDocument>");
     o
+}
+
+/// The window part: one drawing window on the first page, zoomed to fit the page.
+fn windows_xml() -> String {
+    format!(
+        "<?xml version='1.0' encoding='utf-8' ?>\n<Windows ClientWidth='1600' ClientHeight='900' xmlns='{NS}' xmlns:r='{NS_R}' xml:space='preserve'><Window ID='0' WindowType='Drawing' WindowState='1073741824' WindowLeft='-8' WindowTop='-31' WindowWidth='1616' WindowHeight='939' ContainerType='Page' Page='0' ViewScale='-1' ViewCenterX='5.8' ViewCenterY='4.1'><ShowRulers>1</ShowRulers><ShowGrid>1</ShowGrid><ShowPageBreaks>1</ShowPageBreaks><ShowGuides>1</ShowGuides><ShowConnectionPoints>1</ShowConnectionPoints><GlueSettings>9</GlueSettings><SnapSettings>65847</SnapSettings><SnapExtensions>34</SnapExtensions><SnapAngles/><DynamicGridEnabled>1</DynamicGridEnabled><TabSplitterPos>0.5</TabSplitterPos></Window></Windows>"
+    )
 }
 
 /// Cells of the default style that hold "No Formula".
@@ -1141,7 +1160,7 @@ mod tests {
         // The parts Visio needs, and the glue.
         let mut z = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap_or_else(|_| panic!("zip"));
         let names: Vec<String> = z.file_names().filter_map(|n| n.ok().map(|c| c.to_string())).collect();
-        for n in ["[Content_Types].xml", "_rels/.rels", "visio/document.xml", "visio/pages/pages.xml", "visio/pages/page1.xml", "visio/pages/page2.xml", "visio/media/image1.png"] {
+        for n in ["[Content_Types].xml", "_rels/.rels", "visio/document.xml", "visio/pages/pages.xml", "visio/pages/page1.xml", "visio/pages/page2.xml", "visio/media/image1.png", "visio/windows.xml"] {
             assert!(names.iter().any(|x| x == n), "{n} missing");
         }
         let mut page1 = String::new();
