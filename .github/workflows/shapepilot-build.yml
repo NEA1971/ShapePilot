@@ -20,6 +20,10 @@ on:
 permissions:
   contents: read
 
+# Der Stand (Commit) wird ins Programm eingebaut: Info über ShapePilot zeigt ihn als "Build".
+env:
+  CADCRAFT_BUILD_SHA: ${{ github.sha }}
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true

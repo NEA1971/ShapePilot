@@ -1620,7 +1620,15 @@ impl ShapeApp {
         egui::Window::new(t("about.title")).id(egui::Id::new("sp_about")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.heading("ShapePilot");
             ui.label(t("about.tagline"));
-            ui.label(format!("{} {version}", t("about.version")));
+            // "1.0.0 (<commit>)": the number, and the build in small letters (not for own builds).
+            let (number, build) = match version.split_once(" (") {
+                Some((n, b)) => (n.to_string(), b.trim_end_matches(')').chars().take(7).collect::<String>()),
+                None => (version.clone(), String::new()),
+            };
+            ui.label(format!("{} {number}", t("about.version")));
+            if !build.is_empty() && build != "dev" {
+                ui.label(egui::RichText::new(format!("Build {build}")).small().weak());
+            }
             ui.add_space(6.0);
             ui.label(egui::RichText::new(t("about.based_on")).small());
             ui.label(egui::RichText::new(t("about.icons")).small());
