@@ -1030,6 +1030,8 @@ mod tests {
         for id in ["shape.align", "shape.distribute", "edit.select"] {
             menu_ids(submenu(id).unwrap_or(&[]), &mut elsewhere);
         }
+        // Paging through the pages: their keys, the page tabs and the classic Page menu.
+        elsewhere.extend_from_slice(&["page.prev", "page.next"]);
         // Reached through the status bar switches' menus.
         for t in STATUS_TOGGLES {
             elsewhere.extend_from_slice(toggle_options(t));
