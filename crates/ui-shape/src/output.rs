@@ -1150,7 +1150,7 @@ mod tests {
         // add_shape gives new shapes the default format: set the sample's afterwards.
         let styles: Vec<crate::style::Style> = {
             let mut v = Vec::new();
-            let mut r = crate::style::Style { radius: 5.0, fill: Some([200, 230, 255]), ..Default::default() };
+            let mut r = crate::style::Style { radius: 5.0, fill: Some([200, 230, 255]), shadow: Some(crate::style::Shadow::default()), ..Default::default() };
             r.text.bold = true;
             r.text.italic = true;
             r.text.size_pt = 14.0;

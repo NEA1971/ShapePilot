@@ -6,7 +6,7 @@ use egui::{Align, Color32, CursorIcon, FontId, Pos2, RichText, Sense, Shape as E
 
 use crate::fonts::FontStore;
 use crate::shapes::{self, Kind, Shape};
-use crate::style::{self, Dash, EndKind, EndSize, GradKind, HAlign, Mark, Rgb, Style, VAlign};
+use crate::style::{self, Dash, EndKind, EndSize, GradKind, HAlign, LineCap, Mark, Rgb, Seg, Shadow, Style, VAlign};
 use crate::{ShapeApp, tr};
 
 /// Most recent colours kept.
@@ -24,6 +24,8 @@ pub enum Target {
     TextBg,
     /// The end colour of a fill gradient.
     Gradient,
+    /// The shadow colour.
+    Shadow,
 }
 
 impl Target {
@@ -35,6 +37,7 @@ impl Target {
             Target::Text => Some(s.text.color),
             Target::TextBg => s.text.bg,
             Target::Gradient => s.gradient.as_ref().map(style::Gradient::end_color),
+            Target::Shadow => s.shadow.as_ref().map(|x| x.color),
         }
     }
 
@@ -52,6 +55,11 @@ impl Target {
                 Some(c) => s.gradient.get_or_insert_with(|| style::Gradient::two(s.fill.unwrap_or(style::WHITE), c)).set_end_color(c),
                 None => s.gradient = None,
             },
+            Target::Shadow => {
+                if let (Some(sh), Some(c)) = (&mut s.shadow, c) {
+                    sh.color = c;
+                }
+            }
         }
     }
 }
@@ -227,36 +235,199 @@ pub(crate) fn stroke_pieces(pts: &[Pos2], closed: bool) -> (Vec<Vec<Pos2>>, bool
     (out, false)
 }
 
-/// Stroke a polyline with a line style.
-fn stroke_path(painter: &egui::Painter, pts: Vec<Pos2>, closed: bool, stroke: Stroke, pattern: &[f32]) {
-    let (pieces, still_closed) = stroke_pieces(&pts, closed);
-    if pieces.len() > 1 || (closed && !still_closed) {
-        // Round the corners where the pieces meet.
-        for piece in &pieces {
-            if let Some(q) = piece.first() {
-                painter.circle_filled(*q, stroke.width / 2.0, stroke.color);
+/// How a line is drawn on screen: its pattern (screen lengths) and how dashes and open ends finish.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Look {
+    pub segs: Vec<Seg>,
+    pub cap: LineCap,
+}
+
+impl Look {
+    pub(crate) fn of(st: &Style, zoom: f32) -> Look {
+        let z = f64::from(zoom);
+        let segs = st
+            .dash
+            .segments(st.line_w, st.dash_scale)
+            .into_iter()
+            .map(|g| match g {
+                Seg::Dash(l) => Seg::Dash(l * z),
+                Seg::Gap(l) => Seg::Gap((l * z).max(1.0)),
+                Seg::Dot => Seg::Dot,
+            })
+            .collect();
+        Look { segs, cap: st.cap }
+    }
+}
+
+/// Where the dashes (from, to) and the dots of `segs` lie along a path `total` long.
+pub(crate) fn pattern_runs(total: f32, segs: &[Seg]) -> (Vec<(f32, f32)>, Vec<f32>) {
+    let (mut dashes, mut dots) = (Vec::new(), Vec::new());
+    let step: f64 = segs.iter().map(|g| if let Seg::Dash(l) | Seg::Gap(l) = g { *l } else { 0.0 }).sum();
+    if segs.is_empty() || step < 0.5 || !total.is_finite() {
+        dashes.push((0.0, total));
+        return (dashes, dots);
+    }
+    let mut at = 0.0f32;
+    let mut n = 0usize;
+    'walk: loop {
+        for g in segs {
+            n += 1;
+            if at > total || n > 200_000 {
+                break 'walk;
+            }
+            match g {
+                Seg::Dash(l) => {
+                    let b = (at + *l as f32).min(total);
+                    dashes.push((at, b));
+                    at += *l as f32;
+                }
+                Seg::Dot => dots.push(at),
+                Seg::Gap(l) => at += *l as f32,
             }
         }
-        for piece in pieces {
-            stroke_path_plain(painter, piece, false, stroke, pattern);
+    }
+    (dashes, dots)
+}
+
+/// Lengths along a polyline from its start, one per point.
+fn lengths(pts: &[Pos2]) -> Vec<f32> {
+    let mut out = Vec::with_capacity(pts.len());
+    let mut d = 0.0;
+    for (i, p) in pts.iter().enumerate() {
+        if i > 0 {
+            d += pts[i - 1].distance(*p);
+        }
+        out.push(d);
+    }
+    out
+}
+
+/// The point at length `d` along the polyline, and the direction there.
+fn point_at(pts: &[Pos2], cum: &[f32], d: f32) -> (Pos2, egui::Vec2) {
+    let i = cum.partition_point(|c| *c < d).clamp(1, pts.len().saturating_sub(1).max(1));
+    let (a, b) = (pts[i - 1], pts.get(i).copied().unwrap_or(pts[i - 1]));
+    let len = cum.get(i).copied().unwrap_or(0.0) - cum[i - 1];
+    let t = if len > 1e-6 { ((d - cum[i - 1]) / len).clamp(0.0, 1.0) } else { 0.0 };
+    (a + (b - a) * t, (b - a).normalized())
+}
+
+/// The part of the polyline from length `a` to `b`.
+fn sub_path(pts: &[Pos2], cum: &[f32], a: f32, b: f32) -> Vec<Pos2> {
+    let mut out = vec![point_at(pts, cum, a).0];
+    for (p, c) in pts.iter().zip(cum) {
+        if *c > a && *c < b {
+            out.push(*p);
+        }
+    }
+    out.push(point_at(pts, cum, b).0);
+    out
+}
+
+/// Stroke a polyline with a line style; `ends`: give the begin/end of an open line its line end
+/// shape (not where an arrow sits).
+fn stroke_path(painter: &egui::Painter, pts: Vec<Pos2>, closed: bool, stroke: Stroke, look: &Look, ends: [bool; 2]) {
+    let (pieces, still_closed) = stroke_pieces(&pts, closed);
+    if pieces.len() > 1 || (closed && !still_closed) {
+        // Round the corners where the pieces meet (solid lines; dashes carry their own ends).
+        if look.segs.is_empty() {
+            for piece in &pieces {
+                if let Some(q) = piece.first() {
+                    painter.circle_filled(*q, stroke.width / 2.0, stroke.color);
+                }
+            }
+        }
+        let n = pieces.len();
+        for (i, piece) in pieces.into_iter().enumerate() {
+            stroke_path_plain(painter, piece, false, stroke, look, [ends[0] && i == 0, ends[1] && i + 1 == n]);
         }
         return;
     }
     if let Some(piece) = pieces.into_iter().next() {
-        stroke_path_plain(painter, piece, still_closed, stroke, pattern);
+        stroke_path_plain(painter, piece, still_closed, stroke, look, if still_closed { [false; 2] } else { ends });
     }
 }
 
-fn stroke_path_plain(painter: &egui::Painter, pts: Vec<Pos2>, closed: bool, stroke: Stroke, pattern: &[f32]) {
-    if pattern.is_empty() {
-        painter.add(if closed { EShape::closed_line(pts, stroke) } else { EShape::line(pts, stroke) });
+/// The end shape of a dash or line end at `p` going on in direction `dir` (outwards).
+fn cap_at(painter: &egui::Painter, p: Pos2, dir: egui::Vec2, stroke: Stroke, cap: LineCap) {
+    let r = stroke.width / 2.0;
+    match cap {
+        LineCap::Flat => {}
+        LineCap::Round => {
+            painter.circle_filled(p, r, stroke.color);
+        }
+        LineCap::Square => {
+            let n = egui::vec2(-dir.y, dir.x) * r;
+            let f = dir * r;
+            painter.add(EShape::convex_polygon(vec![p + n, p + n + f, p - n + f, p - n], stroke.color, Stroke::NONE));
+        }
+    }
+}
+
+fn stroke_path_plain(painter: &egui::Painter, pts: Vec<Pos2>, closed: bool, stroke: Stroke, look: &Look, ends: [bool; 2]) {
+    if pts.len() < 2 {
         return;
     }
-    for d in dashes(&pts, closed, pattern) {
-        if d.len() == 2 {
-            painter.line_segment([d[0], d[1]], stroke);
-        } else {
-            painter.add(EShape::line(d, stroke));
+    if look.segs.is_empty() {
+        let (first, second) = (pts[0], pts[1]);
+        let (last, before) = (pts[pts.len() - 1], pts[pts.len() - 2]);
+        painter.add(if closed { EShape::closed_line(pts, stroke) } else { EShape::line(pts, stroke) });
+        if ends[0] {
+            cap_at(painter, first, (first - second).normalized(), stroke, look.cap);
+        }
+        if ends[1] {
+            cap_at(painter, last, (last - before).normalized(), stroke, look.cap);
+        }
+        return;
+    }
+    let mut path = pts;
+    if closed && let Some(f) = path.first().copied() {
+        path.push(f);
+    }
+    let cum = lengths(&path);
+    let total = cum.last().copied().unwrap_or(0.0);
+    let (dashes, dots) = pattern_runs(total, &look.segs);
+    for (a, b) in dashes {
+        let (pa, da) = point_at(&path, &cum, a);
+        let (pb, db) = point_at(&path, &cum, b);
+        if b - a > 0.05 {
+            let d = sub_path(&path, &cum, a, b);
+            if d.len() == 2 {
+                painter.line_segment([d[0], d[1]], stroke);
+            } else {
+                painter.add(EShape::line(d, stroke));
+            }
+        }
+        // Every dash gets the line end shape, also at the ends of an open line.
+        cap_at(painter, pa, -da, stroke, look.cap);
+        cap_at(painter, pb, db, stroke, look.cap);
+    }
+    for d in dots {
+        painter.circle_filled(point_at(&path, &cum, d).0, (stroke.width / 2.0).max(0.6), stroke.color);
+    }
+}
+
+/// The shadow of `s` (all members for a group): its outline moved by the offset in the shadow
+/// colour, filled where the shape is filled.
+fn paint_shadow(painter: &egui::Painter, s: &Shape, sh: &Shadow, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, exact: bool) {
+    let moved = |p: shapes::P| to((p.0 + sh.dx, p.1 + sh.dy));
+    let col = color(sh.color, sh.alpha());
+    let leaves = if s.kind == Kind::Group { s.leaves() } else { vec![s.clone()] };
+    for m in &leaves {
+        let st = &m.style;
+        let w_px = (st.line_w as f32 * zoom).max(1.0);
+        let look = Look::of(st, zoom);
+        let pts: Vec<Pos2> = m.outline().into_iter().map(moved).collect();
+        if m.is_open() {
+            if st.line.is_some() {
+                stroke_path(painter, pts, false, Stroke::new(w_px, col), &look, [st.begin.kind == EndKind::None, st.end.kind == EndKind::None]);
+            }
+            continue;
+        }
+        if st.fill.is_some() || m.image.is_some() {
+            fill_polygon(painter, &pts, col, exact);
+        }
+        if st.line.is_some() {
+            stroke_path(painter, pts, true, Stroke::new(w_px, col), &look, [false; 2]);
         }
     }
 }
@@ -270,7 +441,10 @@ pub(crate) fn paint_shape(painter: &egui::Painter, s: &Shape, to: &impl Fn(shape
 pub(crate) fn paint_shape_as(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore, editing: bool, exact: bool) {
     let st = &s.style;
     let w_px = (st.line_w as f32 * zoom).max(1.0);
-    let pattern: Vec<f32> = st.dash.pattern(st.line_w).iter().map(|v| (*v as f32 * zoom).max(1.0)).collect();
+    let look = Look::of(st, zoom);
+    if let Some(sh) = &st.shadow {
+        paint_shadow(painter, s, sh, to, zoom, exact);
+    }
     match s.kind {
         Kind::Group => {
             for m in s.leaves() {
@@ -293,7 +467,8 @@ pub(crate) fn paint_shape_as(painter: &egui::Painter, s: &Shape, to: &impl Fn(sh
                         }
                         paint_mark(painter, &mark, to, col, Stroke::new(w_px, col), zoom);
                     }
-                    stroke_path(painter, pts.into_iter().map(to).collect(), false, Stroke::new(w_px, col), &pattern);
+                    let ends = [st.begin.kind == EndKind::None, st.end.kind == EndKind::None];
+                    stroke_path(painter, pts.into_iter().map(to).collect(), false, Stroke::new(w_px, col), &look, ends);
                 }
             }
         }
@@ -308,7 +483,7 @@ pub(crate) fn paint_shape_as(painter: &egui::Painter, s: &Shape, to: &impl Fn(sh
                 }
             }
             if let Some(c) = st.line {
-                stroke_path(painter, pts, true, Stroke::new(w_px, color(c, 255)), &pattern);
+                stroke_path(painter, pts, true, Stroke::new(w_px, color(c, 255)), &look, [false; 2]);
             }
         }
     }
@@ -708,11 +883,33 @@ fn swatch(ui: &mut Ui, size: egui::Vec2, c: Option<Option<Rgb>>, selected: bool)
 fn dash_text(d: Dash) -> &'static str {
     match d {
         Dash::Solid => "fmt.dash.solid",
+        Dash::DashedShort => "fmt.dash.short",
         Dash::Dashed => "fmt.dash.dashed",
+        Dash::DashedLong => "fmt.dash.long",
         Dash::Dotted => "fmt.dash.dotted",
+        Dash::DottedWide => "fmt.dash.dotted_wide",
         Dash::DashDot => "fmt.dash.dashdot",
         Dash::DashDotDot => "fmt.dash.dashdotdot",
+        Dash::DashDashDot => "fmt.dash.dashdashdot",
+        Dash::LongShort => "fmt.dash.longshort",
     }
+}
+
+fn cap_text(c: LineCap) -> &'static str {
+    match c {
+        LineCap::Round => "fmt.cap.round",
+        LineCap::Flat => "fmt.cap.flat",
+        LineCap::Square => "fmt.cap.square",
+    }
+}
+
+/// A short sample of line kind `d` (in the list of line kinds).
+fn dash_preview(ui: &mut Ui, d: Dash) {
+    let (rect, _) = ui.allocate_exact_size(vec2(64.0, 12.0), Sense::hover());
+    let st = Style { dash: d, line_w: 0.5, ..Style::default() };
+    let col = ui.visuals().text_color();
+    let y = rect.center().y;
+    stroke_path(ui.painter(), vec![pos2(rect.left() + 2.0, y), pos2(rect.right() - 2.0, y)], false, Stroke::new(2.0, col), &Look::of(&st, 4.0), [true; 2]);
 }
 
 fn end_text(k: EndKind) -> &'static str {
@@ -895,6 +1092,7 @@ impl ShapeApp {
                 Target::Fill | Target::Gradient => 0,
                 Target::Line => 1,
                 Target::Text | Target::TextBg => 2,
+                Target::Shadow => 3,
             });
             ui.close();
         }
@@ -1374,10 +1572,35 @@ impl ShapeApp {
                 ui.end_row();
                 ui.label(tr(lang, "fmt.dash"));
                 let cd = common(&st, |s| s.dash);
-                egui::ComboBox::from_id_salt("fmt_dash").width(150.0).selected_text(cd.map(|d| tr(lang, dash_text(d))).unwrap_or_default()).show_ui(ui, |ui| {
-                    for d in Dash::ALL {
-                        if ui.selectable_label(cd == Some(d), tr(lang, dash_text(d))).clicked() {
-                            ch.push(Box::new(move |s: &mut Style| s.dash = d));
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt("fmt_dash").width(170.0).height(360.0).selected_text(cd.map(|d| tr(lang, dash_text(d))).unwrap_or_default()).show_ui(ui, |ui| {
+                        for d in Dash::ALL {
+                            ui.horizontal(|ui| {
+                                dash_preview(ui, d);
+                                if ui.selectable_label(cd == Some(d), tr(lang, dash_text(d))).clicked() {
+                                    ch.push(Box::new(move |s: &mut Style| s.dash = d));
+                                }
+                            });
+                        }
+                    });
+                    if let Some(d) = cd {
+                        dash_preview(ui, d);
+                    }
+                });
+                ui.end_row();
+                ui.label(tr(lang, "fmt.dash_scale"));
+                let ck = common(&st, |s| s.dash_scale);
+                let mut k = ck.unwrap_or(100.0);
+                if ui.add(num(&mut k, ck.is_none(), " %", 1.0, 25.0..=400.0)).on_hover_text(tr(lang, "fmt.dash_scale_hint")).changed() {
+                    ch.push(Box::new(move |s: &mut Style| s.dash_scale = k));
+                }
+                ui.end_row();
+                ui.label(tr(lang, "fmt.cap"));
+                let cc = common(&st, |s| s.cap);
+                egui::ComboBox::from_id_salt("fmt_cap").width(100.0).selected_text(cc.map(|c| tr(lang, cap_text(c))).unwrap_or_default()).show_ui(ui, |ui| {
+                    for c in LineCap::ALL {
+                        if ui.selectable_label(cc == Some(c), tr(lang, cap_text(c))).clicked() {
+                            ch.push(Box::new(move |s: &mut Style| s.cap = c));
                         }
                     }
                 });
@@ -1414,6 +1637,64 @@ impl ShapeApp {
                     let mut r = cr.unwrap_or(0.0);
                     if ui.add(num(&mut r, cr.is_none(), " mm", 0.1, 0.0..=1000.0)).changed() {
                         ch.push(Box::new(move |s: &mut Style| s.radius = r));
+                    }
+                    ui.end_row();
+                }
+            });
+        });
+
+        // The shadow belongs to the selected shapes themselves (a group's lies under all members).
+        if focus == Some(3) {
+            ui.scroll_to_cursor(Some(egui::Align::Min));
+        }
+        let tops: Vec<&Style> = sel.iter().map(|s| &s.style).collect();
+        egui::CollapsingHeader::new(tr(lang, "fmt.shadow")).id_salt("fmt_shadow").default_open(false).open(force(3)).show(ui, |ui| {
+            egui::Grid::new("fmt_shadow_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                let on = common(&tops, |s| s.shadow.is_some());
+                let mut v = on.unwrap_or(false);
+                ui.label(tr(lang, "fmt.shadow"));
+                if ui.checkbox(&mut v, tr(lang, "fmt.shadow_on")).changed() {
+                    ch.push(Box::new(move |s: &mut Style| s.shadow = if v { Some(s.shadow.clone().unwrap_or_default()) } else { None }));
+                }
+                ui.end_row();
+                if on != Some(false) {
+                    let sh = |s: &Style| s.shadow.clone().unwrap_or_default();
+                    ui.label(tr(lang, "fmt.color"));
+                    if let Some(Some(c)) = self.color_button(ui, Target::Shadow, common(&tops, |s| s.shadow.as_ref().map(|x| x.color)), false) {
+                        ch.push(Box::new(move |s: &mut Style| {
+                            if let Some(x) = &mut s.shadow {
+                                x.color = c;
+                            }
+                        }));
+                    }
+                    ui.end_row();
+                    for (label, is_x) in [("fmt.shadow_x", true), ("fmt.shadow_y", false)] {
+                        ui.label(tr(lang, label));
+                        let cv = common(&tops, |s| if is_x { sh(s).dx } else { sh(s).dy });
+                        let mut d = cv.unwrap_or(0.0);
+                        if ui.add(num(&mut d, cv.is_none(), " mm", 0.1, -100.0..=100.0)).changed() {
+                            ch.push(Box::new(move |s: &mut Style| {
+                                if let Some(x) = &mut s.shadow {
+                                    if is_x {
+                                        x.dx = d;
+                                    } else {
+                                        x.dy = d;
+                                    }
+                                }
+                            }));
+                        }
+                        ui.end_row();
+                    }
+                    ui.label(tr(lang, "fmt.transp"));
+                    let ct = common(&tops, |s| sh(s).transparency);
+                    let mut t = f64::from(ct.unwrap_or(0));
+                    if ui.add(num(&mut t, ct.is_none(), " %", 1.0, 0.0..=100.0)).changed() {
+                        let t = t.round().clamp(0.0, 100.0) as u8;
+                        ch.push(Box::new(move |s: &mut Style| {
+                            if let Some(x) = &mut s.shadow {
+                                x.transparency = t;
+                            }
+                        }));
                     }
                     ui.end_row();
                 }
@@ -1722,6 +2003,25 @@ mod tests {
         let coarse = refine(start, &len, 6.0, 200);
         assert!(coarse.len() <= 201);
         assert!(near_middle(&coarse, 15.0));
+    }
+
+    #[test]
+    fn patterns_give_dashes_and_round_dots() {
+        let dotted = Style { dash: Dash::Dotted, line_w: 0.5, ..Style::default() };
+        let look = Look::of(&dotted, 2.0);
+        let (dashes, dots) = pattern_runs(100.0, &look.segs);
+        assert!(dashes.is_empty() && dots.len() > 10, "dots only: {}", dots.len());
+        // Dots 2 line widths apart (0.5 mm × 2 × zoom 2 = 2 px per step).
+        assert!((dots[1] - dots[0] - 2.0).abs() < 1e-3);
+        let dashed = Look::of(&Style { dash: Dash::Dashed, line_w: 0.25, dash_scale: 50.0, ..Style::default() }, 1.0);
+        let (d, _) = pattern_runs(10.0, &dashed.segs);
+        assert!((d[0].1 - d[0].0 - 1.5).abs() < 1e-3, "50 %: 1.5 mm dashes");
+        let solid = Look::of(&Style::default(), 1.0);
+        assert_eq!(pattern_runs(7.0, &solid.segs), (vec![(0.0, 7.0)], vec![]));
+        let path = [pos2(0.0, 0.0), pos2(10.0, 0.0), pos2(10.0, 10.0)];
+        let cum = lengths(&path);
+        assert_eq!(sub_path(&path, &cum, 5.0, 15.0), vec![pos2(5.0, 0.0), pos2(10.0, 0.0), pos2(10.0, 5.0)]);
+        assert_eq!(point_at(&path, &cum, 15.0).0, pos2(10.0, 5.0));
     }
 
     #[test]

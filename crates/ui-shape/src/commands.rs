@@ -328,6 +328,7 @@ pub fn is_active(id: &str) -> bool {
                 | "shape.rotate_right"
                 | "shape.rotate_180"
                 | "format.fill"
+                | "format.shadow"
                 | "format.line"
                 | "format.text"
                 | "format.corners"

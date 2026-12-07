@@ -42,26 +42,165 @@ pub enum Dash {
     #[default]
     Solid,
     Dashed,
+    /// Dots close together ("Punktiert eng").
     Dotted,
     DashDot,
     DashDotDot,
+    DashedShort,
+    DashedLong,
+    /// Dots far apart.
+    DottedWide,
+    DashDashDot,
+    /// Long and short dashes (centre line).
+    LongShort,
+}
+
+/// One step of a line pattern, lengths in mm on paper.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Seg {
+    /// A dash of this length (the line end shape comes on top, see [`LineCap`]).
+    Dash(f64),
+    /// A round dot as wide as the line.
+    Dot,
+    /// Space to the next dash or dot.
+    Gap(f64),
 }
 
 impl Dash {
-    pub const ALL: [Dash; 5] = [Dash::Solid, Dash::Dashed, Dash::Dotted, Dash::DashDot, Dash::DashDotDot];
+    /// In the order of the format window.
+    pub const ALL: [Dash; 10] = [
+        Dash::Solid,
+        Dash::DashedShort,
+        Dash::Dashed,
+        Dash::DashedLong,
+        Dash::Dotted,
+        Dash::DottedWide,
+        Dash::DashDot,
+        Dash::DashDotDot,
+        Dash::DashDashDot,
+        Dash::LongShort,
+    ];
 
-    /// Dash and gap lengths in mm, alternating (dash first), for a line `w` mm wide; empty for a
-    /// solid line. The lengths grow with the width (ISO 128 style), thin lines use 0.25 mm.
-    pub fn pattern(self, w: f64) -> Vec<f64> {
-        let u = w.max(0.25);
-        let dot = u * 0.5;
+    /// The pattern of a line `w` mm wide with dashes and gaps at `scale` % (25–400): empty for a
+    /// solid line. The lengths grow with the width (ISO 128 style), thin lines count as 0.25 mm;
+    /// dots stay as wide as the line, and gaps never get so short that dots or line ends touch.
+    pub fn segments(self, w: f64, scale: f64) -> Vec<Seg> {
+        let u = if w.is_finite() { w.max(0.25) } else { 0.25 };
+        let k = if scale.is_finite() { (scale / 100.0).clamp(0.25, 4.0) } else { 1.0 };
+        let wide = if w.is_finite() { w.max(0.0) } else { 0.25 };
+        let d = |n: f64| Seg::Dash(n * u * k);
+        let g = |n: f64| Seg::Gap((n * u * k).max(wide * 1.5));
+        use Seg::Dot;
         match self {
             Dash::Solid => Vec::new(),
-            Dash::Dashed => vec![12.0 * u, 3.0 * u],
-            Dash::Dotted => vec![dot, 2.5 * u],
-            Dash::DashDot => vec![18.0 * u, 3.0 * u, dot, 3.0 * u],
-            Dash::DashDotDot => vec![18.0 * u, 3.0 * u, dot, 3.0 * u, dot, 3.0 * u],
+            Dash::DashedShort => vec![d(4.0), g(3.0)],
+            Dash::Dashed => vec![d(12.0), g(3.0)],
+            Dash::DashedLong => vec![d(24.0), g(4.0)],
+            Dash::Dotted => vec![Dot, g(2.0)],
+            Dash::DottedWide => vec![Dot, g(5.0)],
+            Dash::DashDot => vec![d(18.0), g(3.0), Dot, g(3.0)],
+            Dash::DashDotDot => vec![d(18.0), g(3.0), Dot, g(3.0), Dot, g(3.0)],
+            Dash::DashDashDot => vec![d(12.0), g(3.0), d(12.0), g(3.0), Dot, g(3.0)],
+            Dash::LongShort => vec![d(24.0), g(3.0), d(6.0), g(3.0)],
         }
+    }
+
+    /// The Visio line pattern (LinePattern) closest to this one.
+    pub fn visio(self) -> u8 {
+        match self {
+            Dash::Solid => 1,
+            Dash::Dashed => 2,
+            Dash::Dotted => 3,
+            Dash::DashDot => 4,
+            Dash::DashDotDot => 5,
+            Dash::DashDashDot => 6,
+            Dash::LongShort => 7,
+            Dash::DashedShort => 9,
+            Dash::DashedLong => 16,
+            Dash::DottedWide => 17,
+        }
+    }
+
+    /// The line kind for a Visio line pattern (0 = no line is handled by the caller).
+    pub fn from_visio(n: i64) -> Dash {
+        match n {
+            2 => Dash::Dashed,
+            3 | 10 => Dash::Dotted,
+            4 | 11 => Dash::DashDot,
+            5 | 12 => Dash::DashDotDot,
+            6 | 13 => Dash::DashDashDot,
+            7 | 8 | 14 | 15 => Dash::LongShort,
+            9 => Dash::DashedShort,
+            16 => Dash::DashedLong,
+            17 => Dash::DottedWide,
+            n if n > 17 => Dash::Dashed,
+            _ => Dash::Solid,
+        }
+    }
+}
+
+/// How dashes and open line ends finish.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LineCap {
+    /// Half a line width round over the end (Visio's default).
+    #[default]
+    Round,
+    /// Exactly at the end.
+    Flat,
+    /// Half a line width square over the end.
+    Square,
+}
+
+impl LineCap {
+    pub const ALL: [LineCap; 3] = [LineCap::Round, LineCap::Flat, LineCap::Square];
+
+    /// Visio's LineCap cell: 0 round, 1 square (flat at the end), 2 extended.
+    pub fn visio(self) -> u8 {
+        match self {
+            LineCap::Round => 0,
+            LineCap::Flat => 1,
+            LineCap::Square => 2,
+        }
+    }
+
+    pub fn from_visio(n: i64) -> LineCap {
+        match n {
+            1 => LineCap::Flat,
+            2 => LineCap::Square,
+            _ => LineCap::Round,
+        }
+    }
+}
+
+/// A hard shadow under a shape (as in Visio 2000).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shadow {
+    pub color: Rgb,
+    /// Offset on paper, mm (x to the right, y up: the default lies right and below).
+    pub dx: f64,
+    pub dy: f64,
+    /// 0–100 %.
+    pub transparency: u8,
+}
+
+impl Default for Shadow {
+    fn default() -> Self {
+        Shadow { color: [128, 128, 128], dx: 2.0, dy: -2.0, transparency: 0 }
+    }
+}
+
+impl Shadow {
+    pub fn sanitize(&mut self) {
+        let fin = |v: f64, d: f64| if v.is_finite() { v.clamp(-1000.0, 1000.0) } else { d };
+        self.dx = fin(self.dx, 2.0);
+        self.dy = fin(self.dy, -2.0);
+        self.transparency = self.transparency.min(100);
+    }
+
+    /// The opacity of the shadow colour (0–255).
+    pub fn alpha(&self) -> u8 {
+        u8::try_from(255 * u32::from(100 - self.transparency.min(100)) / 100).unwrap_or(255)
     }
 }
 
@@ -225,6 +364,10 @@ pub struct Style {
     /// Line width, mm on paper.
     pub line_w: f64,
     pub dash: Dash,
+    /// Length of dashes and gaps, % (25–400).
+    pub dash_scale: f64,
+    /// How dashes and open line ends finish.
+    pub cap: LineCap,
     /// Line ends (lines only).
     pub begin: LineEnd,
     pub end: LineEnd,
@@ -235,11 +378,28 @@ pub struct Style {
     /// the fill colour).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gradient: Option<Gradient>,
+    /// A shadow under the shape (a group's shadow lies under all its members).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<Shadow>,
 }
 
 impl Default for Style {
     fn default() -> Self {
-        Style { fill: Some(WHITE), transparency: 0, line: Some(BLACK), line_w: 0.25, dash: Dash::Solid, begin: LineEnd::default(), end: LineEnd::default(), radius: 0.0, text: TextStyle::default(), gradient: None }
+        Style {
+            fill: Some(WHITE),
+            transparency: 0,
+            line: Some(BLACK),
+            line_w: 0.25,
+            dash: Dash::Solid,
+            dash_scale: 100.0,
+            cap: LineCap::Round,
+            begin: LineEnd::default(),
+            end: LineEnd::default(),
+            radius: 0.0,
+            text: TextStyle::default(),
+            gradient: None,
+            shadow: None,
+        }
     }
 }
 
@@ -266,6 +426,10 @@ impl Style {
         self.text.font.truncate(200);
         if let Some(g) = &mut self.gradient {
             g.sanitize();
+        }
+        self.dash_scale = fin(self.dash_scale, 25.0, 400.0, 100.0);
+        if let Some(sh) = &mut self.shadow {
+            sh.sanitize();
         }
     }
 
@@ -591,9 +755,29 @@ mod tests {
     }
 
     #[test]
-    fn dash_grows_with_width() {
-        assert!(Dash::Solid.pattern(1.0).is_empty());
-        assert!(Dash::Dashed.pattern(1.0)[0] > Dash::Dashed.pattern(0.25)[0]);
-        assert_eq!(Dash::DashDotDot.pattern(0.5).len(), 6);
+    fn dash_grows_with_width_and_scale() {
+        let first = |d: Dash, w: f64, k: f64| match d.segments(w, k).first() {
+            Some(Seg::Dash(l)) => *l,
+            _ => 0.0,
+        };
+        assert!(Dash::Solid.segments(1.0, 100.0).is_empty());
+        assert!(first(Dash::Dashed, 1.0, 100.0) > first(Dash::Dashed, 0.25, 100.0));
+        assert!((first(Dash::Dashed, 0.25, 100.0) - 3.0).abs() < 1e-9);
+        assert!((first(Dash::Dashed, 1.0, 50.0) - 6.0).abs() < 1e-9, "50 % halves the dashes");
+        assert_eq!(Dash::DashDotDot.segments(0.5, 100.0).len(), 6);
+        assert_eq!(Dash::Dotted.segments(0.5, 100.0)[0], Seg::Dot);
+        // Gaps never shrink below 1.5 line widths, so dots do not touch.
+        assert!(Dash::Dotted.segments(2.0, 25.0).iter().all(|s| !matches!(s, Seg::Gap(g) if *g < 3.0)));
+        for d in Dash::ALL {
+            assert_eq!(Dash::from_visio(i64::from(d.visio())), d, "{d:?}");
+        }
+        for c in LineCap::ALL {
+            assert_eq!(LineCap::from_visio(i64::from(c.visio())), c);
+        }
+        let mut st = Style { dash_scale: 9000.0, shadow: Some(Shadow { transparency: 200, dx: f64::NAN, ..Shadow::default() }), ..Style::default() };
+        st.sanitize();
+        assert_eq!(st.dash_scale, 400.0);
+        assert_eq!(st.shadow.as_ref().map(|s| (s.transparency, s.dx)), Some((100, 2.0)));
+        assert_eq!(Shadow { transparency: 50, ..Shadow::default() }.alpha(), 127);
     }
 }

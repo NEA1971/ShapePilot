@@ -848,6 +848,7 @@ impl ShapeApp {
             "format.fill" | "format.fill_color" => self.open_format(0),
             "format.line" | "format.corners" | "format.line_color" => self.open_format(1),
             "format.text" | "font.color" => self.open_format(2),
+            "format.shadow" => self.open_format(3),
             "font.wrap" => {
                 let on = self.first_text().is_none_or(|t| t.wrap);
                 self.restyle_selected(&|s: &mut style::Style| s.text.wrap = !on);

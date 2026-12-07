@@ -487,7 +487,10 @@ impl Shape {
             self.style.fill = None;
             self.style.line = None;
             for c in &mut self.children {
+                // A shadow belongs to the shape it was set on: the group's lies under all members.
+                let own = c.style.shadow.clone();
                 c.restyle(f);
+                c.style.shadow = own;
             }
         }
     }

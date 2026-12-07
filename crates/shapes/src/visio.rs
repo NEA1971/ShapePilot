@@ -788,14 +788,20 @@ fn style_of(doc: &Doc, el: &Node) -> Style {
     s.line_w = (num(doc.cell(el, "LineWeight", "LineStyle"), 0.01) * IN).clamp(0.0, 50.0);
     // Visio's rounding of all corners (line format) is the corner radius.
     s.radius = (num(doc.cell(el, "Rounding", "LineStyle"), 0.0) * IN).clamp(0.0, 1000.0);
-    s.dash = match lp as i64 {
-        2 | 6..=9 => Dash::Dashed,
-        3 | 10 => Dash::Dotted,
-        4 | 11 => Dash::DashDot,
-        5 => Dash::DashDotDot,
-        n if n > 11 => Dash::Dashed,
-        _ => Dash::Solid,
-    };
+    s.dash = Dash::from_visio(lp as i64);
+    s.cap = crate::style::LineCap::from_visio(num(doc.cell(el, "LineCap", "LineStyle"), 0.0) as i64);
+    // A shadow: Visio 2000 style (pattern, colour) with the shape's own offset, else the usual
+    // 1/8 inch to the right and down.
+    if num(doc.cell(el, "ShdwPattern", "FillStyle"), 0.0) > 0.0 {
+        let own = num(doc.cell(el, "ShapeShdwType", "FillStyle"), 0.0) > 0.0;
+        let off = |name: &str, d: f64| if own { num(doc.cell(el, name, "FillStyle"), d) } else { d };
+        s.shadow = Some(crate::style::Shadow {
+            color: doc.color(doc.cell(el, "ShdwForegnd", "FillStyle")).unwrap_or([128, 128, 128]),
+            dx: off("ShapeShdwOffsetX", 0.125) * IN,
+            dy: off("ShapeShdwOffsetY", -0.125) * IN,
+            transparency: (num(doc.cell(el, "ShdwForegndTrans", "FillStyle"), 0.0).clamp(0.0, 1.0) * 100.0).round() as u8,
+        });
+    }
     let fp = num(doc.cell(el, "FillPattern", "FillStyle"), 1.0);
     let mut fill = doc.color(doc.cell(el, "FillForegnd", "FillStyle")).unwrap_or([255, 255, 255]);
     if num(doc.cell(el, "FillGradientEnabled", "FillStyle"), 0.0) > 0.5

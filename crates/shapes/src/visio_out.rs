@@ -311,13 +311,22 @@ impl Frame {
     }
 }
 
-fn line_pattern(d: Dash) -> &'static str {
-    match d {
-        Dash::Solid => "1",
-        Dash::Dashed => "2",
-        Dash::Dotted => "3",
-        Dash::DashDot => "4",
-        Dash::DashDotDot => "5",
+fn line_pattern(d: Dash) -> String {
+    d.visio().to_string()
+}
+
+/// The shadow cells: Visio 2000 style pattern and colour, and the shape's own offset (inches).
+fn shadow_cells(o: &mut String, st: &Style) {
+    match &st.shadow {
+        Some(sh) => {
+            cell(o, "ShdwPattern", "1");
+            cell(o, "ShdwForegnd", &hex(sh.color));
+            cell(o, "ShdwForegndTrans", &num(f64::from(sh.transparency) / 100.0));
+            cell(o, "ShapeShdwType", "1");
+            cell(o, "ShapeShdwOffsetX", &num(sh.dx / IN));
+            cell(o, "ShapeShdwOffsetY", &num(sh.dy / IN));
+        }
+        None => cell(o, "ShdwPattern", "0"),
     }
 }
 
@@ -345,7 +354,8 @@ fn style_cells(o: &mut String, st: &Style, line_ends: bool, fill: bool) -> Strin
     match st.line {
         Some(c) => {
             cell(o, "LineColor", &hex(c));
-            cell(o, "LinePattern", line_pattern(st.dash));
+            cell(o, "LinePattern", &line_pattern(st.dash));
+            cell(o, "LineCap", &st.cap.visio().to_string());
         }
         None => cell(o, "LinePattern", "0"),
     }
@@ -605,7 +615,7 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
         match st.line {
             Some(c) if picture.is_some() => {
                 cell(o, "LineColor", &hex(c));
-                cell(o, "LinePattern", line_pattern(st.dash));
+                cell(o, "LinePattern", &line_pattern(st.dash));
                 cell(o, "LineWeight", &num(st.line_w / IN));
             }
             _ => cell(o, "LinePattern", "0"),
@@ -615,6 +625,7 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
         cell(o, "LinePattern", "0");
         cell(o, "FillPattern", "0");
     }
+    shadow_cells(o, st);
     // Text.
     let label = foreign.map(|f| f.label.as_str()).unwrap_or("");
     let text = if s.text == label { "" } else { s.text.as_str() };
@@ -1158,6 +1169,9 @@ mod tests {
         rect.style.fill = Some([200, 220, 240]);
         rect.style.gradient = Some(Gradient { balance: 0.7, ..Gradient::two(WHITE, [0, 0, 200]) });
         rect.text = "Server & <Rack>".into();
+        rect.style.dash = crate::style::Dash::DashDashDot;
+        rect.style.cap = crate::style::LineCap::Flat;
+        rect.style.shadow = Some(crate::style::Shadow { color: [10, 20, 30], dx: 3.0, dy: -1.5, transparency: 40 });
         rect.data = vec![crate::shapes::DataField { name: "Hostname".into(), label: "Host".into(), value: "srv01".into(), ..Default::default() }];
         let ell = Shape::from_drag(2, Kind::Ellipse, (120.0, 40.0), (150.0, 60.0));
         // A connector from the right of the box to the left of the ellipse.
@@ -1218,6 +1232,9 @@ mod tests {
         let g = rect.style.gradient.clone().unwrap_or_default();
         assert_eq!(g.stops.len(), 3);
         assert!((g.stops[1].pos - 0.7).abs() < 1e-6);
+        assert_eq!((rect.style.dash, rect.style.cap), (crate::style::Dash::DashDashDot, crate::style::LineCap::Flat));
+        let sh = rect.style.shadow.clone().unwrap_or_default();
+        assert!(sh.color == [10, 20, 30] && (sh.dx - 3.0).abs() < 0.01 && (sh.dy + 1.5).abs() < 0.01 && sh.transparency == 40, "{sh:?}");
         let con = got.iter().find(|s| s.link.is_some()).unwrap_or_else(|| panic!("connector"));
         let l = con.link.clone().unwrap_or_default();
         assert!(l.begin.is_some() && l.end.is_some(), "{l:?}");
