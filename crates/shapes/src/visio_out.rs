@@ -88,6 +88,33 @@ fn esc(s: &str) -> String {
     o
 }
 
+/// The value of a shape data field as Visio writes it, with the kind of value (U): Visio reads a
+/// value without one as a number and replaces anything else.
+pub fn data_value(d: &crate::shapes::DataField) -> (String, Option<String>) {
+    let unit: String = d.unit.chars().filter(char::is_ascii_alphanumeric).take(12).collect();
+    if !unit.is_empty() {
+        return (d.value.clone(), Some(unit));
+    }
+    let number = d.value.trim().parse::<f64>().ok().filter(|x| x.is_finite());
+    match d.kind {
+        // Number, duration, currency: plain when it is a number.
+        2 | 6 | 7 if number.is_some() => (d.value.trim().to_string(), None),
+        3 => {
+            let t = d.value.trim().to_ascii_lowercase();
+            let yes = matches!(t.as_str(), "1" | "true" | "wahr" | "ja" | "yes") || number.is_some_and(|x| x != 0.0);
+            ((if yes { "1" } else { "0" }).to_string(), Some("BOOL".into()))
+        }
+        5 if looks_like_date(&d.value) => (d.value.trim().to_string(), Some("DATE".into())),
+        _ => (d.value.clone(), Some("STR".into())),
+    }
+}
+
+/// "2026-12-07" or "2026-12-07T08:00:00", as Visio keeps dates.
+fn looks_like_date(v: &str) -> bool {
+    let b = v.trim().as_bytes();
+    b.len() >= 10 && b[..4].iter().all(u8::is_ascii_digit) && b[4] == b'-' && b[5..7].iter().all(u8::is_ascii_digit) && b[7] == b'-' && b[8..10].iter().all(u8::is_ascii_digit)
+}
+
 fn hex(c: [u8; 3]) -> String {
     format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
 }
@@ -679,7 +706,13 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
             let name: String = d.name.chars().filter(|c| c.is_alphanumeric() || *c == '_').collect();
             let name = if name.is_empty() { "Row".to_string() } else { name };
             let _ = write!(secs, "<Row N='{}'>", esc(&name));
-            cell(&mut secs, "Value", &d.value);
+            let (v, u) = data_value(d);
+            match u {
+                Some(u) => {
+                    let _ = write!(secs, "<Cell N='Value' V='{}' U='{u}'/>", esc(&v));
+                }
+                None => cell(&mut secs, "Value", &v),
+            }
             cell(&mut secs, "Prompt", &d.prompt);
             cell(&mut secs, "Label", &d.label);
             cell(&mut secs, "Format", &d.format);
@@ -1169,6 +1202,7 @@ mod tests {
         }
         assert!(page1.contains("<Connect FromSheet='3' FromCell='BeginX' FromPart='9' ToSheet='1' ToCell='Connections.X2' ToPart='101'/>"), "{page1}");
         assert!(page1.contains("Server &amp; &lt;Rack&gt;") && page1.contains("Type='Guide'"));
+        assert!(page1.contains("<Cell N='Value' V='srv01' U='STR'/>"), "text data is marked as text");
         let mut page2 = String::new();
         if let Ok(mut f) = z.by_name("visio/pages/page2.xml") {
             let _ = std::io::Read::read_to_string(&mut f, &mut page2);
@@ -1192,6 +1226,22 @@ mod tests {
         assert!((pic.crop[0] - 0.25).abs() < 1e-6);
         assert!(got.iter().any(|s| s.kind == Kind::Group && s.children.len() == 2));
         assert!(got.iter().any(|s| s.text.contains("Blatt")), "background shapes come along");
+    }
+
+    #[test]
+    fn data_values_carry_their_kind() {
+        use crate::shapes::DataField;
+        let f = |kind: i32, value: &str, unit: &str| data_value(&DataField { kind, value: value.into(), unit: unit.into(), ..Default::default() });
+        assert_eq!(f(0, "Pernia", ""), ("Pernia".into(), Some("STR".into())));
+        assert_eq!(f(0, "42", ""), ("42".into(), Some("STR".into())));
+        assert_eq!(f(2, "42", ""), ("42".into(), None));
+        assert_eq!(f(2, "viele", ""), ("viele".into(), Some("STR".into())));
+        assert_eq!(f(3, "TRUE", ""), ("1".into(), Some("BOOL".into())));
+        assert_eq!(f(3, "", ""), ("0".into(), Some("BOOL".into())));
+        assert_eq!(f(5, "2026-12-07T00:00:00", ""), ("2026-12-07T00:00:00".into(), Some("DATE".into())));
+        assert_eq!(f(5, "morgen", ""), ("morgen".into(), Some("STR".into())));
+        // Kept from Visio as it was.
+        assert_eq!(f(0, "#FF0000", "COLOR"), ("#FF0000".into(), Some("COLOR".into())));
     }
 
     #[test]

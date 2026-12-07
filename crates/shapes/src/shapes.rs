@@ -104,6 +104,10 @@ pub struct DataField {
     pub kind: i32,
     pub format: String,
     pub invisible: bool,
+    /// Visio's kind of the value (STR, COLOR, GUID, BOOL, DATE, …), kept from a Visio file; empty
+    /// when unknown, then the export works it out from the type and the value.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub unit: String,
 }
 
 /// The text block of a shape: where its text sits, as parts of the shape so it follows the size.

@@ -1426,6 +1426,15 @@ fn data_of(el: &Node) -> Vec<crate::shapes::DataField> {
                 kind: cell_num(r, "Type", 0.0) as i32,
                 format: txt("Format"),
                 invisible: cell_num(r, "Invisible", 0.0) > 0.5,
+                unit: r
+                    .all("Cell")
+                    .find(|c| c.attr("N") == Some("Value"))
+                    .and_then(|c| c.attr("U"))
+                    .unwrap_or("")
+                    .chars()
+                    .filter(char::is_ascii_alphanumeric)
+                    .take(12)
+                    .collect(),
             }
         })
         .collect()

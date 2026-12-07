@@ -246,6 +246,8 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("shape.close", "Form schließen", "Close Shape"),
     ("shape.add_to_group", "Zu Gruppe hinzufügen", "Add to Group"),
     ("page.duplicate", "Seite duplizieren", "Duplicate Page"),
+    ("page.prev", "Vorige Seite", "Previous Page"),
+    ("page.next", "Nächste Seite", "Next Page"),
     ("ctx.text_block", "Textblock bearbeiten", "Edit Text Block"),
     ("font.wrap", "Umbrechen", "Wrap Text"),
     ("format.fill_color", "Füllung", "Fill"),

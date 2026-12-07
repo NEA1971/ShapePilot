@@ -275,6 +275,17 @@ fn shortcuts_run_their_commands() {
     assert!(h.app.conn_tool, "Ctrl+Shift+1: connection point tool");
     key(&mut h, egui::Key::Num1, egui::Key::Num1, Modifiers::COMMAND);
     assert!(!h.app.conn_tool, "Ctrl+1: pointer");
+    // Ctrl+PageDown/PageUp go through the pages and stop at the ends.
+    h.app.add_page();
+    h.app.add_page();
+    h.app.switch_page(0);
+    key(&mut h, egui::Key::PageDown, egui::Key::PageDown, Modifiers::COMMAND);
+    assert_eq!(h.app.current, 1, "Ctrl+PageDown: next page");
+    key(&mut h, egui::Key::PageDown, egui::Key::PageDown, Modifiers::COMMAND);
+    key(&mut h, egui::Key::PageDown, egui::Key::PageDown, Modifiers::COMMAND);
+    assert_eq!(h.app.current, 2, "stays on the last page");
+    key(&mut h, egui::Key::PageUp, egui::Key::PageUp, Modifiers::COMMAND);
+    assert_eq!(h.app.current, 1, "Ctrl+PageUp: previous page");
 }
 
 #[test]

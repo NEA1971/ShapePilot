@@ -134,6 +134,8 @@ pub const COMMANDS: &[Cmd] = &[
     // Insert
     c("insert.page", "copy-plus"),
     c("page.duplicate", "copy"),
+    c("page.prev", "chevron-up"),
+    c("page.next", "chevron-down"),
     c("insert.picture", "image"),
     c("insert.cad", "drafting-compass"),
     c("insert.crop", "crop"),
@@ -300,6 +302,8 @@ pub fn is_active(id: &str) -> bool {
                 | "shape.close"
                 | "shape.add_to_group"
                 | "page.duplicate"
+                | "page.prev"
+                | "page.next"
                 | "font.wrap"
                 | "page.background"
                 | "tool.edit_points"
@@ -878,6 +882,9 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("page.background"),
             M("page.frame"),
             M("page.layout"),
+            S,
+            M("page.prev"),
+            M("page.next"),
         ],
     ),
     (

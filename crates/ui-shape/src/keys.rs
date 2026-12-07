@@ -60,7 +60,7 @@ impl Combo {
             t = format!("{}{}", &t[..t.len() - self.key.name().len()], self.key.symbol_or_name());
         }
         match lang {
-            Lang::De => t.replace("Ctrl", "Strg").replace("Shift", "Umschalt"),
+            Lang::De => t.replace("Ctrl", "Strg").replace("Shift", "Umschalt").replace("PageUp", "Bild↑").replace("PageDown", "Bild↓"),
             Lang::En => t,
         }
     }
@@ -151,6 +151,8 @@ pub fn default_key(id: &str) -> Option<&'static str> {
         "font.shrink" => "Ctrl+Shift+Comma",
         "view.ribbon_collapse" => "Ctrl+F1",
         "view.whole_page" => "Ctrl+Shift+W",
+        "page.prev" => "Ctrl+PageUp",
+        "page.next" => "Ctrl+PageDown",
         "snap.enabled" => "F3",
         "view.grid" => "F7",
         "draw.ortho" => "F8",

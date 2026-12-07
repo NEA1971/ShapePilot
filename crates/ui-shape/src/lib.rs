@@ -816,6 +816,9 @@ impl ShapeApp {
             "shape.close" => self.close_selected_shapes(),
             "shape.add_to_group" => self.add_to_group(),
             "page.duplicate" => self.duplicate_page(self.current),
+            // Stops at the first and the last page.
+            "page.prev" => self.switch_page(self.current.saturating_sub(1)),
+            "page.next" => self.switch_page((self.current + 1).min(self.pages.len().saturating_sub(1))),
             "shape.flip_h" => self.flip_selection(true),
             "shape.flip_v" => self.flip_selection(false),
             "shape.rotate_left" => self.turn_selection(90.0),
