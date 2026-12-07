@@ -552,9 +552,168 @@ pub fn zone_marks(a: f32, b: f32, target: f32) -> (Vec<f32>, Vec<f32>) {
     (dividers, centres)
 }
 
+/// Frame `t` for a page of `size` mm as shapes (for the export to Visio, where it becomes a
+/// background page): the same lines, marks, texts and title block the canvas paints. `label`
+/// gives the text of a label id.
+pub fn frame_shapes(t: &FrameTemplate, size: (f32, f32), props: &DocProps, info: &PageInfo, label: &dyn Fn(&str) -> String) -> Vec<crate::shapes::Shape> {
+    use crate::shapes::{Kind, Shape};
+    use crate::style::{Dash, HAlign, MM_PER_PT, VAlign};
+    let mut out: Vec<Shape> = Vec::new();
+    let Some((x0, y0, x1, y1)) = t.frame_rect(size) else { return out };
+    let outer = t.outer_rect(size).unwrap_or((x0, y0, x1, y1));
+    let ink = [30, 30, 30];
+    let mut id = 0u64;
+    let mut next = || {
+        id += 1;
+        id
+    };
+    let f = |v: f32| f64::from(v);
+    let rect = |out: &mut Vec<Shape>, id: u64, a: (f32, f32), b: (f32, f32), w: f64, fill: bool| {
+        let mut s = Shape::from_drag(id, Kind::Rect, (f(a.0), f(a.1)), (f(b.0), f(b.1)));
+        s.style.fill = fill.then_some([255, 255, 255]);
+        s.style.line = Some(ink);
+        s.style.line_w = w;
+        out.push(s);
+    };
+    let line = |out: &mut Vec<Shape>, id: u64, a: (f32, f32), b: (f32, f32), w: f64, dash: Dash| {
+        let mut s = Shape::line(id, (f(a.0), f(a.1)), (f(b.0), f(b.1)));
+        s.style.line = Some(ink);
+        s.style.line_w = w;
+        s.style.dash = dash;
+        out.push(s);
+    };
+    // Text anchored at `p`: `ax` −1 left, 0 centre, 1 right; `ay` −1 bottom, 0 centre, 1 top.
+    let text = |out: &mut Vec<Shape>, id: u64, p: (f32, f32), txt: &str, mm: f32, ax: i8, ay: i8, angle: f64| {
+        if txt.trim().is_empty() || mm <= 0.0 {
+            return;
+        }
+        let mm = f64::from(mm);
+        let longest = txt.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f64;
+        let (w, h) = (longest * mm * 0.6 + 1.0, txt.lines().count().max(1) as f64 * mm * 1.3);
+        let c = (f(p.0) - f64::from(ax) * w / 2.0, f(p.1) - f64::from(ay) * h / 2.0);
+        let mut s = Shape::from_drag(id, Kind::Text, (c.0 - w / 2.0, c.1 - h / 2.0), (c.0 + w / 2.0, c.1 + h / 2.0));
+        s.style.fill = None;
+        s.style.line = None;
+        s.style.text.size_pt = mm / MM_PER_PT;
+        s.style.text.color = ink;
+        s.style.text.margin = 0.0;
+        s.style.text.wrap = false;
+        s.style.text.halign = match ax {
+            -1 => HAlign::Left,
+            1 => HAlign::Right,
+            _ => HAlign::Center,
+        };
+        s.style.text.valign = match ay {
+            -1 => VAlign::Bottom,
+            1 => VAlign::Top,
+            _ => VAlign::Middle,
+        };
+        s.text = txt.to_string();
+        if angle.abs() > 1e-9 {
+            let pin = s.pin;
+            s.angle = angle;
+            s.pin = pin;
+        }
+        out.push(s);
+    };
+    let (thick, thin) = (f64::from(t.line_mm), 0.25);
+    let band = t.band_mm;
+    if band > 0.05 {
+        rect(&mut out, next(), (outer.0, outer.1), (outer.2, outer.3), thin, false);
+    }
+    rect(&mut out, next(), (x0, y0), (x1, y1), thick, false);
+    if t.zones && band > 0.5 {
+        let (dx, cx) = zone_marks(x0, x1, t.zone_mm);
+        for x in dx {
+            line(&mut out, next(), (x, y1), (x, outer.3), thin, Dash::Solid);
+            line(&mut out, next(), (x, y0), (x, outer.1), thin, Dash::Solid);
+        }
+        for (i, x) in cx.iter().enumerate() {
+            let n = (i + 1).to_string();
+            text(&mut out, next(), (*x, (y1 + outer.3) / 2.0), &n, t.text_mm, 0, 0, 0.0);
+            text(&mut out, next(), (*x, (y0 + outer.1) / 2.0), &n, t.text_mm, 0, 0, 0.0);
+        }
+        let (dy, cy) = zone_marks(y0, y1, t.zone_mm);
+        for y in dy {
+            line(&mut out, next(), (x0, y), (outer.0, y), thin, Dash::Solid);
+            line(&mut out, next(), (x1, y), (outer.2, y), thin, Dash::Solid);
+        }
+        for (i, y) in cy.iter().rev().enumerate() {
+            let l = zone_letter(i);
+            text(&mut out, next(), ((x0 + outer.0) / 2.0, *y), &l, t.text_mm, 0, 0, 0.0);
+            text(&mut out, next(), ((x1 + outer.2) / 2.0, *y), &l, t.text_mm, 0, 0, 0.0);
+        }
+    }
+    let (w, h) = size;
+    if t.center_marks {
+        let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        line(&mut out, next(), (mx, h), (mx, y1 - 5.0), 0.7, Dash::Solid);
+        line(&mut out, next(), (mx, 0.0), (mx, y0 + 5.0), 0.7, Dash::Solid);
+        line(&mut out, next(), (0.0, my), (x0 + 5.0, my), 0.7, Dash::Solid);
+        line(&mut out, next(), (w, my), (x1 - 5.0, my), 0.7, Dash::Solid);
+    }
+    let (fx, fy) = fold_lines(t.fold, w, h);
+    for x in fx {
+        line(&mut out, next(), (x, h), (x, h - 8.0), 0.5, Dash::Dotted);
+        line(&mut out, next(), (x, 0.0), (x, 8.0), 0.5, Dash::Dotted);
+    }
+    for y in fy {
+        line(&mut out, next(), (0.0, y), (8.0, y), 0.5, Dash::Dotted);
+        line(&mut out, next(), (w, y), (w - 8.0, y), 0.5, Dash::Dotted);
+    }
+    if !t.zones {
+        let room = t.text_mm * 1.8;
+        let header = fill(&t.header, props, info);
+        let footer = fill(&t.footer, props, info);
+        let hy = if h - outer.3 >= room { (outer.3 + h) / 2.0 } else { y1 - room / 2.0 };
+        let fy = if outer.1 >= room { outer.1 / 2.0 } else { y0 + room / 2.0 };
+        text(&mut out, next(), ((x0 + x1) / 2.0, hy), &header, t.text_mm, 0, 0, 0.0);
+        text(&mut out, next(), ((x0 + x1) / 2.0, fy), &footer, t.text_mm, 0, 0, 0.0);
+    }
+    let cells = title_cells(t, (x0, y0, x1, y1));
+    let mut title_left = x1;
+    if !cells.is_empty() {
+        let x_min = cells.iter().map(|c| c.rect.0).fold(f32::INFINITY, f32::min);
+        let y_max = cells.iter().map(|c| c.rect.3).fold(f32::NEG_INFINITY, f32::max);
+        title_left = x_min;
+        rect(&mut out, next(), (x_min, y0), (x1, y_max), thick, true);
+        for c in &cells {
+            rect(&mut out, next(), (c.rect.0, c.rect.1), (c.rect.2, c.rect.3), thin, false);
+            text(&mut out, next(), (c.rect.0 + 1.0, c.rect.3 - 1.0), &label(c.label), t.text_mm * 0.7, -1, 1, 0.0);
+            text(&mut out, next(), (c.rect.0 + 1.0, c.rect.1 + 1.0), &field_value(c.key, props, info), t.text_mm * 1.3, -1, -1, 0.0);
+        }
+    }
+    let notice = props.notice.trim();
+    if !notice.is_empty() && t.notice_mm > 0.0 {
+        match t.notice {
+            NoticePos::LeftUp => text(&mut out, next(), ((outer.0 / 2.0).max(x0 + 2.0).min(x0 + 2.0), (y0 + y1) / 2.0), notice, t.notice_mm, 0, 0, 90.0),
+            NoticePos::LeftDown => text(&mut out, next(), ((outer.0 / 2.0).max(x0 + 2.0).min(x0 + 2.0), (y0 + y1) / 2.0), notice, t.notice_mm, 0, 0, -90.0),
+            NoticePos::BottomLeft => {
+                let _ = title_left;
+                text(&mut out, next(), (x0 + 2.0, y0 + 2.0), notice, t.notice_mm, -1, -1, 0.0);
+            }
+            NoticePos::None => {}
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frames_become_shapes() {
+        let mut t = FrameTemplate::presets().into_iter().next().unwrap_or_default();
+        t.title = TitleKind::Simple;
+        let info = PageInfo { sheet: "{sheet}".into(), ..PageInfo::default() };
+        let props = DocProps { title: "Netz".into(), ..DocProps::default() };
+        let shapes = frame_shapes(&t, (297.0, 210.0), &props, &info, &|id| id.to_uppercase());
+        assert!(shapes.len() > 5);
+        assert!(shapes.iter().any(|s| s.text == "Netz"));
+        assert!(shapes.iter().any(|s| s.text == "{sheet}"));
+        assert!(shapes.iter().any(|s| s.text == "PROP.TITLE"));
+    }
 
     #[test]
     fn zones_are_even_and_symmetric() {

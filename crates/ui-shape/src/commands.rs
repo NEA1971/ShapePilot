@@ -24,6 +24,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("file.save_template", "stamp"),
     c("file.close", "x"),
     c("file.export", "file-output"),
+    c("file.export_visio", "file-output"),
     c("file.page_setup", "file-cog"),
     c("file.print", "printer"),
     c("file.properties", "info"),
@@ -256,6 +257,7 @@ pub fn is_active(id: &str) -> bool {
                 | "file.save_template"
                 | "file.close"
                 | "file.export"
+                | "file.export_visio"
                 | "file.print"
                 | "help.about"
                 | "tools.language"
@@ -650,6 +652,7 @@ pub const BACKSTAGE: &[Option<&str>] = &[
     Some("file.save_as"),
     Some("file.save_template"),
     Some("file.export"),
+    Some("file.export_visio"),
     Some("file.close"),
     None,
     Some("file.page_setup"),
@@ -685,7 +688,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("file.save"),
             M("file.save_as"),
             M("file.save_template"),
-            M("file.export"),
+            Sub("menu.export", &[M("file.export"), M("file.export_visio")]),
             S,
             M("file.close"),
             S,

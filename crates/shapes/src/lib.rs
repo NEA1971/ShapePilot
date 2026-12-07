@@ -11,3 +11,4 @@ pub mod shapes;
 pub mod stencil;
 pub mod style;
 pub mod visio;
+pub mod visio_out;

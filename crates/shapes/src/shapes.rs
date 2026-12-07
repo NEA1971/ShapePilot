@@ -85,6 +85,10 @@ pub struct Shape {
     /// A picture shown in the box (a box shape: [`Kind::Rect`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<crate::media::Picture>,
+    /// Data of another program kept for the export to Visio (EMF, OLE …); the shape is its
+    /// placeholder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreign: Option<crate::media::Foreign>,
 }
 
 /// One shape data field (Visio: a row of the Property section).
@@ -278,6 +282,7 @@ impl Shape {
                 stuck: Vec::new(),
                 data: Vec::new(),
                 image: None,
+                foreign: None,
             },
         }
     }
@@ -307,6 +312,7 @@ impl Shape {
             stuck: Vec::new(),
             data: Vec::new(),
             image: None,
+            foreign: None,
         }
     }
 
@@ -1043,6 +1049,17 @@ impl Shape {
         self.set_reference(self.refp, r);
     }
 
+    /// Scale the shape from the page origin by `f` (place and size; line widths and text sizes
+    /// stay, as they are on paper).
+    pub fn scale_from_origin(&mut self, f: f64) {
+        if !(f.is_finite() && f > 0.0) {
+            return;
+        }
+        self.pin = (self.pin.0 * f, self.pin.1 * f);
+        self.w *= f;
+        self.h *= f;
+    }
+
     /// Move by (dx, dy).
     pub fn shift(&mut self, d: P) {
         self.pin = (self.pin.0 + d.0, self.pin.1 + d.1);
@@ -1081,6 +1098,9 @@ impl Shape {
         self.refp = (self.refp.0.clamp(-1, 1), self.refp.1.clamp(-1, 1));
         if let Some(p) = &mut self.image {
             p.sanitize();
+        }
+        if let Some(f) = &mut self.foreign {
+            f.sanitize();
         }
         if let Some(b) = &mut self.tb {
             let f = |v: f64, lo: f64, hi: f64, d: f64| if v.is_finite() { v.clamp(lo, hi) } else { d };

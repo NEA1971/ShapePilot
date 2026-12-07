@@ -1,0 +1,1196 @@
+//! Writing Visio drawings (.vsdx): pages with their shapes as standalone shapes (no masters),
+//! connectors glued to connection points, pictures and kept foreign data (EMF, OLE), shape data,
+//! guides, and background pages for page frames.
+//!
+//! Shapes are in page mm (paper); Visio measures in drawing units (inches times the drawing scale),
+//! so lengths are written as `mm / 25.4 * k` with `k` the page's drawing units per paper unit;
+//! line widths and text sizes stay on paper.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::io::{Cursor, Write};
+
+use crate::glue::{Glue, Route};
+use crate::media;
+use crate::page::PageSettings;
+use crate::shapes::{Kind, P, Shape};
+use crate::style::{Dash, EndKind, EndSize, GradKind, HAlign, Style, VAlign};
+
+/// Millimetres per inch.
+const IN: f64 = 25.4;
+const NS: &str = "http://schemas.microsoft.com/office/visio/2012/main";
+const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const VREL: &str = "http://schemas.microsoft.com/visio/2010/relationships";
+
+/// One page to write.
+pub struct OutPage<'a> {
+    pub name: &'a str,
+    pub settings: &'a PageSettings,
+    pub shapes: &'a [Shape],
+    /// Index into the background pages.
+    pub background: Option<usize>,
+}
+
+/// A background page (a page frame): its shapes in page mm. Texts may hold `{page}`,
+/// `{pageno}`, `{pages}` and `{sheet}`, which become Visio fields (they show the values of the
+/// page in front).
+pub struct OutBack {
+    pub name: String,
+    pub settings: PageSettings,
+    pub shapes: Vec<Shape>,
+}
+
+/// What an export wrote and what it had to leave out.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExportReport {
+    pub pages: usize,
+    pub shapes: usize,
+    pub connectors: usize,
+    pub pictures: usize,
+    /// EMF, OLE … written back as they came.
+    pub foreign: usize,
+    pub guides: usize,
+    /// Construction lines and guide crosses (Visio has no such thing).
+    pub lines_dropped: usize,
+    /// Shapes that snapped onto others or onto lines: in place, but not stuck in Visio.
+    pub loose: usize,
+    /// Pictures Visio does not read (WebP, TIFF) written as PNG.
+    pub converted: usize,
+    /// Pictures or data that were missing (left out).
+    pub missing: usize,
+}
+
+fn num(v: f64) -> String {
+    if !v.is_finite() {
+        return "0".into();
+    }
+    let s = format!("{v:.10}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" || s.is_empty() { "0".into() } else { s.to_string() }
+}
+
+/// Text for XML (also attribute values in single quotes).
+fn esc(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '\'' => o.push_str("&apos;"),
+            '"' => o.push_str("&quot;"),
+            // Characters XML 1.0 does not allow.
+            c if (c as u32) < 0x20 && !matches!(c, '\n' | '\t' | '\r') => {}
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+fn hex(c: [u8; 3]) -> String {
+    format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+}
+
+fn cell(o: &mut String, n: &str, v: &str) {
+    let _ = write!(o, "<Cell N='{n}' V='{}'/>", esc(v));
+}
+
+fn cell_f(o: &mut String, n: &str, v: &str, f: &str) {
+    let _ = write!(o, "<Cell N='{n}' V='{}' F='{}'/>", esc(v), esc(f));
+}
+
+/// A picture or data in the package.
+struct Item {
+    path: String,
+    /// Relationship type for a part pointing at it.
+    rel_type: &'static str,
+    /// Its own relationship to a preview picture (embedded objects).
+    preview: Option<String>,
+}
+
+/// The package being written: parts and the pictures/data already in it.
+struct Pkg<'a> {
+    parts: Vec<(String, Vec<u8>)>,
+    items: HashMap<String, Item>,
+    exts: Vec<String>,
+    to_png: &'a dyn Fn(&[u8]) -> Option<Vec<u8>>,
+}
+
+impl Pkg<'_> {
+    /// The package path of a stored picture or data (written on first use); `None` if missing.
+    fn item(&mut self, id: &str, preview: Option<&str>, rep: &mut ExportReport) -> Option<(String, &'static str)> {
+        if let Some(it) = self.items.get(id) {
+            return Some((it.path.clone(), it.rel_type));
+        }
+        let Some(bytes) = media::get(id) else {
+            rep.missing += 1;
+            return None;
+        };
+        let fmt = media::format_of(id);
+        let (bytes, ext): (Vec<u8>, String) = match fmt {
+            "webp" | "tif" => match (self.to_png)(&bytes) {
+                Some(png) => {
+                    rep.converted += 1;
+                    (png, "png".into())
+                }
+                None => {
+                    rep.missing += 1;
+                    return None;
+                }
+            },
+            "jpg" => (bytes.to_vec(), "jpeg".into()),
+            e => (bytes.to_vec(), e.to_string()),
+        };
+        let embedded = matches!(ext.as_str(), "bin" | "xlsx" | "xlsm" | "docx" | "pptx" | "vsdx" | "dat");
+        let n = self.items.len() + 1;
+        let (path, rel_type) = if embedded {
+            let t = if ext == "bin" || ext == "dat" { "oleObject" } else { "package" };
+            (format!("visio/embeddings/{}{n}.{ext}", if t == "oleObject" { "oleObject" } else { "package" }), if t == "oleObject" { "oleObject" } else { "package" })
+        } else {
+            (format!("visio/media/image{n}.{ext}"), "image")
+        };
+        if !self.exts.contains(&ext) {
+            self.exts.push(ext.clone());
+        }
+        self.parts.push((path.clone(), bytes));
+        // An embedded object's preview picture, through its own relationships.
+        let mut pv = None;
+        if embedded
+            && let Some(p) = preview
+            && let Some((pp, _)) = self.item(p, None, rep)
+        {
+            pv = Some(pp);
+        }
+        if let Some(pp) = &pv {
+            let (dir, file) = path.rsplit_once('/').unwrap_or(("", &path));
+            let target = relative(&path, pp);
+            let rels = format!(
+                "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Type='{REL}/image' Target='{}'/></Relationships>",
+                esc(&target)
+            );
+            self.parts.push((format!("{dir}/_rels/{file}.rels"), rels.into_bytes()));
+        }
+        self.items.insert(id.to_string(), Item { path: path.clone(), rel_type, preview: pv });
+        Some((path, rel_type))
+    }
+}
+
+/// `to` relative to the folder of part `from` (both package paths).
+fn relative(from: &str, to: &str) -> String {
+    let from_dir: Vec<&str> = from.split('/').collect::<Vec<_>>().split_last().map(|(_, d)| d.to_vec()).unwrap_or_default();
+    let to_parts: Vec<&str> = to.split('/').collect();
+    let common = from_dir.iter().zip(&to_parts).take_while(|(a, b)| a == b).count();
+    let mut out: Vec<&str> = vec![".."; from_dir.len() - common];
+    out.extend(&to_parts[common..]);
+    out.join("/")
+}
+
+/// Writing one page.
+struct PageW<'p, 'a> {
+    pkg: &'p mut Pkg<'a>,
+    rep: &'p mut ExportReport,
+    /// Drawing units (inches) per paper mm.
+    u: f64,
+    ids: HashMap<u64, u32>,
+    next: u32,
+    rels: Vec<(String, &'static str)>,
+    connects: String,
+    /// Fields of background pages.
+    fields: bool,
+    /// Glued points: (shape, point number as glue counts it) → the shape or member that has it
+    /// and its own number there.
+    owners: HashMap<(u64, usize), (u64, usize)>,
+}
+
+impl PageW<'_, '_> {
+    fn assign(&mut self, s: &Shape) {
+        self.next += 1;
+        self.ids.insert(s.id, self.next);
+        if s.kind == Kind::Group {
+            for c in &s.children {
+                self.assign(c);
+            }
+        }
+    }
+
+    fn rel(&mut self, path: &str, kind: &'static str, page_path: &str) -> String {
+        let target = relative(page_path, path);
+        if let Some(i) = self.rels.iter().position(|(t, _)| *t == target) {
+            return format!("rId{}", i + 1);
+        }
+        self.rels.push((target, kind));
+        format!("rId{}", self.rels.len())
+    }
+
+    fn len(&self, mm: f64) -> String {
+        num(mm * self.u)
+    }
+}
+
+/// The connection point `idx` of shape `s` (counted as [`Shape::conn_points`] does): the shape
+/// (or member) that has it and its own number there.
+fn point_owner(s: &Shape, idx: usize) -> Option<(u64, usize)> {
+    fn count(s: &Shape, depth: usize) -> usize {
+        let own = s.conn_local().len();
+        if s.kind == Kind::Group && depth <= crate::shapes::MAX_DEPTH { own + s.children.iter().map(|c| count(c, depth + 1)).sum::<usize>() } else { own }
+    }
+    fn find(s: &Shape, mut idx: usize, depth: usize) -> Option<(u64, usize)> {
+        let own = s.conn_local().len();
+        if idx < own {
+            return Some((s.id, idx));
+        }
+        idx -= own;
+        if s.kind != Kind::Group || depth > crate::shapes::MAX_DEPTH {
+            return None;
+        }
+        for c in &s.children {
+            let n = count(c, depth + 1);
+            if idx < n {
+                return find(c, idx, depth + 1);
+            }
+            idx -= n;
+        }
+        None
+    }
+    find(s, idx, 0)
+}
+
+fn rot(p: P, deg: f64) -> P {
+    let (s, c) = deg.to_radians().sin_cos();
+    (p.0 * c - p.1 * s, p.0 * s + p.1 * c)
+}
+
+/// A frame of reference for writing: page, or a group's own coordinates.
+#[derive(Clone, Copy)]
+struct Frame {
+    /// Origin (page mm) and turn (degrees) of the parent's lower-left corner frame.
+    pin: P,
+    angle: f64,
+    half: P,
+}
+
+impl Frame {
+    const PAGE: Frame = Frame { pin: (0.0, 0.0), angle: 0.0, half: (0.0, 0.0) };
+
+    fn of(g: &Shape) -> Frame {
+        Frame { pin: g.pin, angle: g.angle, half: (g.w / 2.0, g.h / 2.0) }
+    }
+
+    /// A page point in this frame.
+    fn local(&self, p: P) -> P {
+        let v = rot((p.0 - self.pin.0, p.1 - self.pin.1), -self.angle);
+        (v.0 + self.half.0, v.1 + self.half.1)
+    }
+}
+
+fn line_pattern(d: Dash) -> &'static str {
+    match d {
+        Dash::Solid => "1",
+        Dash::Dashed => "2",
+        Dash::Dotted => "3",
+        Dash::DashDot => "4",
+        Dash::DashDotDot => "5",
+    }
+}
+
+fn arrow(k: EndKind) -> &'static str {
+    match k {
+        EndKind::None => "0",
+        EndKind::Open => "1",
+        EndKind::Filled => "4",
+        EndKind::Dot => "10",
+        EndKind::Bar => "22",
+    }
+}
+
+fn arrow_size(s: EndSize) -> &'static str {
+    match s {
+        EndSize::Small => "1",
+        EndSize::Medium => "2",
+        EndSize::Large => "3",
+    }
+}
+
+/// Line, fill and gradient cells (and the gradient section, returned separately).
+fn style_cells(o: &mut String, st: &Style, line_ends: bool, fill: bool) -> String {
+    let mut sec = String::new();
+    match st.line {
+        Some(c) => {
+            cell(o, "LineColor", &hex(c));
+            cell(o, "LinePattern", line_pattern(st.dash));
+        }
+        None => cell(o, "LinePattern", "0"),
+    }
+    cell(o, "LineWeight", &num(st.line_w / IN));
+    if line_ends {
+        cell(o, "BeginArrow", arrow(st.begin.kind));
+        cell(o, "BeginArrowSize", arrow_size(st.begin.size));
+        cell(o, "EndArrow", arrow(st.end.kind));
+        cell(o, "EndArrowSize", arrow_size(st.end.size));
+    }
+    match st.fill.filter(|_| fill) {
+        Some(c) => {
+            cell(o, "FillForegnd", &hex(c));
+            cell(o, "FillBkgnd", &hex(c));
+            cell(o, "FillPattern", "1");
+            cell(o, "FillForegndTrans", &num(f64::from(st.transparency.min(100)) / 100.0));
+            if let Some(g) = &st.gradient {
+                // Visio's directions: 0 linear, 1–7 radial and 8–12 rectangular from a corner,
+                // an edge or the centre.
+                let o2 = ((g.origin.0 * 2.0).round() as i64, (g.origin.1 * 2.0).round() as i64);
+                let dir = match (g.kind, o2) {
+                    (GradKind::Linear, _) => 0,
+                    (GradKind::Radial, (2, 0)) => 1,
+                    (GradKind::Radial, (0, 0)) => 2,
+                    (GradKind::Radial, (1, 0)) => 4,
+                    (GradKind::Radial, (1, 2)) => 5,
+                    (GradKind::Radial, (2, 2)) => 6,
+                    (GradKind::Radial, (0, 2)) => 7,
+                    (GradKind::Radial, _) => 3,
+                    (GradKind::Rect, (2, 0)) => 8,
+                    (GradKind::Rect, (0, 0)) => 9,
+                    (GradKind::Rect, (2, 2)) => 11,
+                    (GradKind::Rect, (0, 2)) => 12,
+                    (GradKind::Rect, (1, 0)) => 4,
+                    (GradKind::Rect, (1, 2)) => 5,
+                    (GradKind::Rect, _) => 10,
+                };
+                cell(o, "FillGradientEnabled", "1");
+                cell(o, "FillGradientDir", &dir.to_string());
+                cell(o, "FillGradientAngle", &num(g.angle.to_radians()));
+                cell(o, "RotateGradientWithShape", "1");
+                sec.push_str("<Section N='FillGradient'>");
+                for (i, (pos, color, trans)) in gradient_stops(g, c).into_iter().enumerate() {
+                    let _ = write!(sec, "<Row IX='{i}'>");
+                    cell(&mut sec, "GradientStopColor", &hex(color));
+                    cell(&mut sec, "GradientStopColorTrans", &num(trans));
+                    cell(&mut sec, "GradientStopPosition", &num(pos));
+                    sec.push_str("</Row>");
+                }
+                sec.push_str("</Section>");
+            } else {
+                cell(o, "FillGradientEnabled", "0");
+            }
+        }
+        None => {
+            cell(o, "FillPattern", "0");
+            cell(o, "FillGradientEnabled", "0");
+        }
+    }
+    sec
+}
+
+/// The stops of a gradient as Visio has them (position, colour, transparency 0–1): the first in
+/// the fill colour, and the mix point (balance) as positions, with a half-and-half stop for a
+/// two-colour gradient.
+pub fn gradient_stops(g: &crate::style::Gradient, first: crate::style::Rgb) -> Vec<(f64, crate::style::Rgb, f64)> {
+    let b = if g.balance.is_finite() { g.balance.clamp(0.05, 0.95) } else { 0.5 };
+    // Gradient position t' (after the balance) → position on the shape t.
+    let back = |t: f64| if t <= 0.5 { t * 2.0 * b } else { b + (t - 0.5) * 2.0 * (1.0 - b) };
+    let mut v: Vec<(f64, crate::style::Rgb, f64)> =
+        g.stops.iter().enumerate().map(|(i, s)| (back(s.pos), if i == 0 { first } else { s.color }, f64::from(s.transparency.min(100)) / 100.0)).collect();
+    if (b - 0.5).abs() > 1e-6 && g.stops.len() == 2 {
+        let (c, o) = g.color_at(0.5, first);
+        v.insert(1, (b, c, 1.0 - o));
+    }
+    v
+}
+
+/// Text: the text with fields, and the Field section.
+fn text_xml(text: &str, fields: bool) -> (String, String) {
+    let mut out = String::from("<Text><cp IX='0'/><pp IX='0'/>");
+    let mut sec = String::new();
+    let mut rest = text;
+    let mut n = 0;
+    while fields && let Some(a) = rest.find('{') {
+        let Some(len) = rest[a..].find('}') else { break };
+        let key = &rest[a + 1..a + len];
+        let formula = match key {
+            "page" => "PAGENAME()",
+            "pageno" => "PAGENUMBER()",
+            "pages" => "PAGECOUNT()",
+            "sheet" => "PAGENUMBER()&\"/\"&PAGECOUNT()",
+            _ => {
+                out.push_str(&esc(&rest[..a + len + 1]));
+                rest = &rest[a + len + 1..];
+                continue;
+            }
+        };
+        out.push_str(&esc(&rest[..a]));
+        let _ = write!(out, "<fld IX='{n}'/>");
+        if sec.is_empty() {
+            sec.push_str("<Section N='Field'>");
+        }
+        let _ = write!(sec, "<Row IX='{n}'>");
+        let _ = write!(sec, "<Cell N='Value' V='' U='STR' F='{}'/>", esc(formula));
+        cell(&mut sec, "Format", "");
+        cell(&mut sec, "Type", "0");
+        cell(&mut sec, "UICat", "0");
+        cell(&mut sec, "UICod", "0");
+        cell(&mut sec, "UIFmt", "0");
+        sec.push_str("</Row>");
+        n += 1;
+        rest = &rest[a + len + 1..];
+    }
+    out.push_str(&esc(rest));
+    out.push_str("</Text>");
+    if !sec.is_empty() {
+        sec.push_str("</Section>");
+    }
+    (out, sec)
+}
+
+/// Write shape `s` (page-placed) in frame `fr` (the page or its group).
+fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_path: &str, depth: usize) {
+    if depth > crate::shapes::MAX_DEPTH {
+        return;
+    }
+    let Some(&vid) = w.ids.get(&s.id) else { return };
+    w.rep.shapes += 1;
+    let st = &s.style;
+    let one_d = s.kind == Kind::Line || s.link.is_some();
+    let group = s.kind == Kind::Group;
+    let picture = s.image.as_ref().filter(|p| media::get(&p.id).is_some());
+    let foreign = s.foreign.as_ref().filter(|f| media::get(&f.data).is_some());
+    let ty = if group {
+        "Group"
+    } else if picture.is_some() || foreign.is_some() {
+        "Foreign"
+    } else {
+        "Shape"
+    };
+    let _ = write!(o, "<Shape ID='{vid}' Type='{ty}' LineStyle='0' FillStyle='0' TextStyle='0'>");
+    let mut secs = String::new();
+    // Placement. A 1-D shape (line, connector) runs from its begin to its end.
+    let (w_mm, h_mm, angle, outline_local): (f64, f64, f64, Vec<P>);
+    if one_d {
+        let pts = s.outline();
+        let (a, b) = (pts.first().copied().unwrap_or(s.pin), pts.last().copied().unwrap_or(s.pin));
+        let (la, lb) = (fr.local(a), fr.local(b));
+        let len = (lb.0 - la.0).hypot(lb.1 - la.1);
+        let ang = (lb.1 - la.1).atan2(lb.0 - la.0).to_degrees();
+        let mid = ((la.0 + lb.0) / 2.0, (la.1 + lb.1) / 2.0);
+        cell(o, "PinX", &w.len(mid.0));
+        cell(o, "PinY", &w.len(mid.1));
+        cell(o, "Width", &w.len(len));
+        cell(o, "Height", "0");
+        cell_f(o, "LocPinX", &w.len(len / 2.0), "Width*0.5");
+        cell_f(o, "LocPinY", "0", "Height*0.5");
+        cell(o, "Angle", &num(ang.to_radians()));
+        // The points in the shape's own coordinates (from its begin, along it).
+        let own = |p: P| {
+            let l = fr.local(p);
+            let v = rot((l.0 - la.0, l.1 - la.1), -ang);
+            (v.0, v.1)
+        };
+        outline_local = pts.iter().map(|p| own(*p)).collect();
+        (w_mm, h_mm, angle) = (len, 0.0, ang);
+        // Begin and end, glued where the connector is.
+        let glue = |g: &Option<Glue>| g.as_ref().filter(|g| g.line.is_none()).and_then(|g| Some((g, w.ids.get(&g.shape).copied()?)));
+        let begin = s.link.as_ref().and_then(|l| glue(&l.begin));
+        let end = s.link.as_ref().and_then(|l| glue(&l.end));
+        for (which, p, g) in [("Begin", la, begin), ("End", lb, end)] {
+            match g.and_then(|(g, _)| glue_formula(w, s, g)) {
+                Some((fx, fy)) => {
+                    cell_f(o, &format!("{which}X"), &w.len(p.0), &fx);
+                    cell_f(o, &format!("{which}Y"), &w.len(p.1), &fy);
+                }
+                None => {
+                    cell(o, &format!("{which}X"), &w.len(p.0));
+                    cell(o, &format!("{which}Y"), &w.len(p.1));
+                }
+            }
+        }
+        if let Some(l) = &s.link {
+            w.rep.connectors += 1;
+            cell(o, "ObjType", "2");
+            let (style, ext) = match l.route {
+                Route::Ortho => ("1", "1"),
+                Route::Straight => ("2", "1"),
+                Route::Curve => ("2", "2"),
+            };
+            cell(o, "ShapeRouteStyle", style);
+            cell(o, "ConLineRouteExt", ext);
+            cell(o, "ConFixedCode", "0");
+            for (from, glue_ref) in [("Begin", &l.begin), ("End", &l.end)] {
+                let Some(g) = glue_ref else { continue };
+                if g.line.is_some() {
+                    w.rep.loose += 1;
+                    continue;
+                }
+                let Some(target) = w.ids.get(&g.shape).copied() else { continue };
+                let (cellname, part) = if from == "Begin" { ("BeginX", 9) } else { ("EndX", 12) };
+                let to = connect_target(w, s, g);
+                let (to_cell, to_part, to_sheet) = match to {
+                    Some((sheet, i)) => (format!("Connections.X{}", i + 1), 100 + i, sheet),
+                    None => ("PinX".to_string(), 3, target),
+                };
+                let _ = write!(
+                    w.connects,
+                    "<Connect FromSheet='{vid}' FromCell='{cellname}' FromPart='{part}' ToSheet='{to_sheet}' ToCell='{to_cell}' ToPart='{to_part}'/>"
+                );
+            }
+        }
+    } else {
+        let l = fr.local(s.pin);
+        cell(o, "PinX", &w.len(l.0));
+        cell(o, "PinY", &w.len(l.1));
+        cell(o, "Width", &w.len(s.w));
+        cell(o, "Height", &w.len(s.h));
+        cell_f(o, "LocPinX", &w.len(s.w / 2.0), "Width*0.5");
+        cell_f(o, "LocPinY", &w.len(s.h / 2.0), "Height*0.5");
+        let ang = s.angle - fr.angle;
+        cell(o, "Angle", &num(ang.to_radians()));
+        (w_mm, h_mm, angle) = (s.w, s.h, ang);
+        outline_local = s.outline().iter().map(|p| {
+            let v = s.to_local(*p);
+            (v.0 + s.w / 2.0, v.1 + s.h / 2.0)
+        }).collect();
+    }
+    let _ = angle;
+    cell(o, "FlipX", "0");
+    cell(o, "FlipY", "0");
+    if !s.stuck.is_empty() {
+        w.rep.loose += 1;
+    }
+    // Pictures and kept data: the whole picture and its place in the box.
+    let crop = picture.map(|p| p.crop).or_else(|| foreign.map(|f| f.crop));
+    if let Some(c) = crop {
+        let (vw, vh) = ((1.0 - c[0] - c[2]).max(0.01), (1.0 - c[1] - c[3]).max(0.01));
+        let (iw, ih) = (w_mm / vw, h_mm / vh);
+        cell(o, "ImgOffsetX", &w.len(-c[0] * iw));
+        cell(o, "ImgOffsetY", &w.len(-c[1] * ih));
+        cell(o, "ImgWidth", &w.len(iw));
+        cell(o, "ImgHeight", &w.len(ih));
+    }
+    // Format.
+    let closed = match s.kind {
+        Kind::Poly => s.closed,
+        Kind::Arc | Kind::Line => false,
+        _ => true,
+    };
+    if !group && picture.is_none() && foreign.is_none() {
+        secs.push_str(&style_cells(o, st, one_d || !closed, closed));
+        if s.kind == Kind::Rect {
+            cell(o, "Rounding", &w.len(s.corner_radius()));
+        }
+    } else if picture.is_some() || foreign.is_some() {
+        match st.line {
+            Some(c) if picture.is_some() => {
+                cell(o, "LineColor", &hex(c));
+                cell(o, "LinePattern", line_pattern(st.dash));
+                cell(o, "LineWeight", &num(st.line_w / IN));
+            }
+            _ => cell(o, "LinePattern", "0"),
+        }
+        cell(o, "FillPattern", "0");
+    } else {
+        cell(o, "LinePattern", "0");
+        cell(o, "FillPattern", "0");
+    }
+    // Text.
+    let label = foreign.map(|f| f.label.as_str()).unwrap_or("");
+    let text = if s.text == label { "" } else { s.text.as_str() };
+    let mut text_xml_out = None;
+    if !text.trim().is_empty() {
+        let t = &st.text;
+        let f = s.text_frame();
+        let own = |p: P| {
+            if one_d {
+                let pts = s.outline();
+                let a = fr.local(pts.first().copied().unwrap_or(s.pin));
+                let l = fr.local(p);
+                rot((l.0 - a.0, l.1 - a.1), -angle_of(s, fr))
+            } else {
+                let v = s.to_local(p);
+                (v.0 + s.w / 2.0, v.1 + s.h / 2.0)
+            }
+        };
+        let c = own(f.c);
+        cell(o, "TxtPinX", &w.len(c.0));
+        cell(o, "TxtPinY", &w.len(c.1));
+        let tw = if t.wrap { f.w } else { f.w.max(text.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f64 * t.size_pt * crate::style::MM_PER_PT * 0.6) };
+        cell(o, "TxtWidth", &w.len(tw));
+        cell(o, "TxtHeight", &w.len(f.h));
+        cell_f(o, "TxtLocPinX", &w.len(tw / 2.0), "TxtWidth*0.5");
+        cell_f(o, "TxtLocPinY", &w.len(f.h / 2.0), "TxtHeight*0.5");
+        let base = if one_d { angle_of(s, fr) } else { s.angle };
+        cell(o, "TxtAngle", &num((f.angle - base).to_radians()));
+        cell(o, "VerticalAlign", match t.valign {
+            VAlign::Top => "0",
+            VAlign::Middle => "1",
+            VAlign::Bottom => "2",
+        });
+        for m in ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"] {
+            cell(o, m, &num(t.margin / IN));
+        }
+        match t.bg {
+            Some(c) => cell(o, "TextBkgnd", &hex(c)),
+            None => cell(o, "TextBkgnd", "0"),
+        }
+        let mut ch = String::from("<Section N='Character'><Row IX='0'>");
+        if !t.font.trim().is_empty() {
+            cell(&mut ch, "Font", t.font.trim());
+        }
+        cell(&mut ch, "Color", &hex(t.color));
+        cell(&mut ch, "Size", &num(t.size_pt / 72.0));
+        let style = i32::from(t.bold) | i32::from(t.italic) << 1 | i32::from(t.underline) << 2;
+        cell(&mut ch, "Style", &style.to_string());
+        cell(&mut ch, "Strikethru", if t.strike { "1" } else { "0" });
+        ch.push_str("</Row></Section><Section N='Paragraph'><Row IX='0'>");
+        cell(&mut ch, "HorzAlign", match t.halign {
+            HAlign::Left => "0",
+            HAlign::Center => "1",
+            HAlign::Right => "2",
+        });
+        ch.push_str("</Row></Section>");
+        secs.push_str(&ch);
+        let (tx, fsec) = text_xml(text, w.fields);
+        secs.push_str(&fsec);
+        text_xml_out = Some(tx);
+    }
+    // Geometry.
+    if !group && picture.is_none() && foreign.is_none() {
+        secs.push_str(&geometry(w, s, &outline_local, w_mm, h_mm, closed, one_d));
+    }
+    // Connection points (2-D shapes).
+    if !one_d {
+        let pts = s.conn_local();
+        if !pts.is_empty() {
+            secs.push_str("<Section N='Connection'>");
+            for (i, f) in pts.iter().enumerate().take(1000) {
+                let (fx, fy) = (f.0 + 0.5, f.1 + 0.5);
+                let _ = write!(secs, "<Row T='Connection' IX='{i}'>");
+                cell_f(&mut secs, "X", &w.len(fx * w_mm), &format!("Width*{}", num(fx)));
+                cell_f(&mut secs, "Y", &w.len(fy * h_mm), &format!("Height*{}", num(fy)));
+                cell(&mut secs, "DirX", "0");
+                cell(&mut secs, "DirY", "0");
+                cell(&mut secs, "Type", "0");
+                cell(&mut secs, "AutoGen", "0");
+                secs.push_str("</Row>");
+            }
+            secs.push_str("</Section>");
+        }
+    }
+    // Shape data.
+    if !s.data.is_empty() {
+        secs.push_str("<Section N='Property'>");
+        for d in s.data.iter().take(500) {
+            let name: String = d.name.chars().filter(|c| c.is_alphanumeric() || *c == '_').collect();
+            let name = if name.is_empty() { "Row".to_string() } else { name };
+            let _ = write!(secs, "<Row N='{}'>", esc(&name));
+            cell(&mut secs, "Value", &d.value);
+            cell(&mut secs, "Prompt", &d.prompt);
+            cell(&mut secs, "Label", &d.label);
+            cell(&mut secs, "Format", &d.format);
+            cell(&mut secs, "Type", &d.kind.clamp(0, 7).to_string());
+            cell(&mut secs, "Invisible", if d.invisible { "1" } else { "0" });
+            secs.push_str("</Row>");
+        }
+        secs.push_str("</Section>");
+    }
+    o.push_str(&secs);
+    // The picture or kept data itself.
+    if let Some(p) = picture
+        && let Some((path, kind)) = w.pkg.item(&p.id, None, w.rep)
+    {
+        w.rep.pictures += 1;
+        let rid = w.rel(&path, kind, page_path);
+        let comp = match path.rsplit('.').next().unwrap_or("") {
+            "png" => " CompressionType='PNG'",
+            "jpeg" => " CompressionType='JPEG'",
+            "gif" => " CompressionType='GIF'",
+            _ => "",
+        };
+        let _ = write!(o, "<ForeignData ForeignType='Bitmap'{comp}><Rel r:id='{rid}'/></ForeignData>");
+    } else if let Some(f) = foreign
+        && let Some((path, kind)) = w.pkg.item(&f.data, f.preview.as_deref(), w.rep)
+    {
+        w.rep.foreign += 1;
+        let rid = w.rel(&path, kind, page_path);
+        o.push_str("<ForeignData");
+        for (k, v) in &f.attrs {
+            let _ = write!(o, " {}='{}'", esc(k), esc(v));
+        }
+        let _ = write!(o, "><Rel r:id='{rid}'/></ForeignData>");
+    }
+    if let Some(t) = text_xml_out {
+        o.push_str(&t);
+    }
+    if group {
+        o.push_str("<Shapes>");
+        let inner = Frame::of(s);
+        for c in s.members() {
+            shape_xml(w, o, &c, inner, page_path, depth + 1);
+        }
+        o.push_str("</Shapes>");
+    }
+    o.push_str("</Shape>");
+}
+
+/// The angle of a 1-D shape in frame `fr` (degrees).
+fn angle_of(s: &Shape, fr: Frame) -> f64 {
+    let pts = s.outline();
+    let (a, b) = (fr.local(pts.first().copied().unwrap_or(s.pin)), fr.local(pts.last().copied().unwrap_or(s.pin)));
+    (b.1 - a.1).atan2(b.0 - a.0).to_degrees()
+}
+
+/// The sheet and connection point a glued end goes to; `None` for a dynamic end (the shape).
+fn connect_target(w: &PageW<'_, '_>, _s: &Shape, g: &Glue) -> Option<(u32, usize)> {
+    if g.dynamic {
+        return None;
+    }
+    let (owner, i) = *w.owners.get(&(g.shape, g.point))?;
+    Some((*w.ids.get(&owner)?, i))
+}
+
+/// Formulas that keep a glued end on its point in Visio.
+fn glue_formula(w: &PageW<'_, '_>, s: &Shape, g: &Glue) -> Option<(String, String)> {
+    match connect_target(w, s, g) {
+        Some((sheet, i)) => {
+            let f = format!("PAR(PNT(Sheet.{sheet}!Connections.X{n},Sheet.{sheet}!Connections.Y{n}))", n = i + 1);
+            Some((f.clone(), f))
+        }
+        None => None,
+    }
+}
+
+/// The Geometry section: boxes as rectangles (rounded by the Rounding cell), ellipses as
+/// ellipses, everything else as the points of its outline.
+fn geometry(w: &PageW<'_, '_>, s: &Shape, pts: &[P], w_mm: f64, h_mm: f64, closed: bool, one_d: bool) -> String {
+    let mut g = String::from("<Section N='Geometry' IX='0'>");
+    cell(&mut g, "NoFill", if closed && s.style.fill.is_some() && !one_d { "0" } else { "1" });
+    cell(&mut g, "NoLine", if s.style.line.is_some() { "0" } else { "1" });
+    cell(&mut g, "NoShow", "0");
+    cell(&mut g, "NoSnap", "0");
+    let row = |g: &mut String, ix: usize, t: &str, x: (String, Option<String>), y: (String, Option<String>)| {
+        let _ = write!(g, "<Row T='{t}' IX='{ix}'>");
+        match x.1 {
+            Some(f) => cell_f(g, "X", &x.0, &f),
+            None => cell(g, "X", &x.0),
+        }
+        match y.1 {
+            Some(f) => cell_f(g, "Y", &y.0, &f),
+            None => cell(g, "Y", &y.0),
+        }
+        g.push_str("</Row>");
+    };
+    match s.kind {
+        Kind::Rect | Kind::Text if !one_d => {
+            let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)];
+            for (i, (fx, fy)) in corners.iter().enumerate() {
+                let fxs = |v: f64| if v == 0.0 { "Width*0".to_string() } else { "Width*1".to_string() };
+                let fys = |v: f64| if v == 0.0 { "Height*0".to_string() } else { "Height*1".to_string() };
+                row(&mut g, i + 1, if i == 0 { "MoveTo" } else { "LineTo" }, (w.len(fx * w_mm), Some(fxs(*fx))), (w.len(fy * h_mm), Some(fys(*fy))));
+            }
+        }
+        Kind::Ellipse => {
+            g.push_str("<Row T='Ellipse' IX='1'>");
+            cell_f(&mut g, "X", &w.len(w_mm / 2.0), "Width*0.5");
+            cell_f(&mut g, "Y", &w.len(h_mm / 2.0), "Height*0.5");
+            cell_f(&mut g, "A", &w.len(w_mm), "Width*1");
+            cell_f(&mut g, "B", &w.len(h_mm / 2.0), "Height*0.5");
+            cell_f(&mut g, "C", &w.len(w_mm / 2.0), "Width*0.5");
+            cell_f(&mut g, "D", &w.len(h_mm), "Height*1");
+            g.push_str("</Row>");
+        }
+        _ => {
+            let mut list: Vec<P> = pts.to_vec();
+            if closed && !one_d && list.len() > 2 && list.first() != list.last() {
+                list.push(list[0]);
+            }
+            // Points as parts of the size, so they follow when the shape is resized in Visio
+            // (lines and connectors: plain values, Visio places them).
+            for (i, p) in list.iter().enumerate().take(100_000) {
+                let t = if i == 0 { "MoveTo" } else { "LineTo" };
+                if one_d || w_mm.abs() < 1e-9 || h_mm.abs() < 1e-9 {
+                    row(&mut g, i + 1, t, (w.len(p.0), None), (w.len(p.1), None));
+                } else {
+                    let (fx, fy) = (p.0 / w_mm, p.1 / h_mm);
+                    row(&mut g, i + 1, t, (w.len(p.0), Some(format!("Width*{}", num(fx)))), (w.len(p.1), Some(format!("Height*{}", num(fy)))));
+                }
+            }
+        }
+    }
+    g.push_str("</Section>");
+    g
+}
+
+/// The glued points of a page's connectors and who has them.
+fn glue_owners(shapes: &[Shape]) -> HashMap<(u64, usize), (u64, usize)> {
+    let mut out = HashMap::new();
+    for s in shapes {
+        let Some(l) = &s.link else { continue };
+        for g in [&l.begin, &l.end].into_iter().flatten() {
+            if g.dynamic || g.line.is_some() {
+                continue;
+            }
+            if let Some(t) = shapes.iter().find(|t| t.id == g.shape)
+                && let Some(o) = point_owner(t, g.point)
+            {
+                out.insert((g.shape, g.point), o);
+            }
+        }
+    }
+    out
+}
+
+/// A guide as a Visio guide shape (horizontal or vertical).
+fn guide_xml(o: &mut String, id: u32, at: f64, vertical: bool, u: f64) {
+    let _ = write!(o, "<Shape ID='{id}' Type='Guide' LineStyle='0' FillStyle='0' TextStyle='0'>");
+    let v = num(at * u);
+    if vertical {
+        cell(o, "PinX", &v);
+        cell(o, "PinY", "0");
+        cell(o, "Angle", &num(std::f64::consts::FRAC_PI_2));
+    } else {
+        cell(o, "PinX", "0");
+        cell(o, "PinY", &v);
+        cell(o, "Angle", "0");
+    }
+    for n in ["Width", "Height", "LocPinX", "LocPinY"] {
+        cell(o, n, "0");
+    }
+    o.push_str("<Section N='Geometry' IX='0'>");
+    cell(o, "NoFill", "1");
+    cell(o, "NoLine", "0");
+    o.push_str("<Row T='InfiniteLine' IX='1'>");
+    cell(o, "X", "0");
+    cell(o, "Y", "0");
+    cell(o, "A", "1");
+    cell(o, "B", "0");
+    o.push_str("</Row></Section></Shape>");
+}
+
+/// The page sheet: size, scale, orientation.
+fn page_sheet(set: &PageSettings) -> (String, f64) {
+    let (w, h) = set.size_mm();
+    let (paper, drawing) = (f64::from(set.scale.0.max(1e-6)), f64::from(set.scale.1.max(1e-6)));
+    // Drawing units per paper unit.
+    let k = drawing / paper;
+    let k = if k.is_finite() && k > 1e-6 && k < 1e6 { k } else { 1.0 };
+    let mut o = String::from("<PageSheet LineStyle='0' FillStyle='0' TextStyle='0'>");
+    cell(&mut o, "PageWidth", &num(f64::from(w) / IN * k));
+    cell(&mut o, "PageHeight", &num(f64::from(h) / IN * k));
+    cell(&mut o, "ShdwOffsetX", "0.1181102362204724");
+    cell(&mut o, "ShdwOffsetY", "-0.1181102362204724");
+    let _ = write!(o, "<Cell N='PageScale' V='{}' U='MM'/>", num(1.0 / IN));
+    let _ = write!(o, "<Cell N='DrawingScale' V='{}' U='MM'/>", num(k / IN));
+    cell(&mut o, "DrawingSizeType", "0");
+    cell(&mut o, "DrawingScaleType", if (k - 1.0).abs() < 1e-9 { "0" } else { "3" });
+    cell(&mut o, "InhibitSnap", "0");
+    cell(&mut o, "PrintPageOrientation", if w > h { "2" } else { "1" });
+    o.push_str("</PageSheet>");
+    (o, k / IN)
+}
+
+/// One page's contents and its relationships.
+fn page_xml(pkg: &mut Pkg<'_>, rep: &mut ExportReport, set: &PageSettings, shapes: &[Shape], page_path: &str, fields: bool) -> (String, String) {
+    let (_, u) = page_sheet(set);
+    let mut w = PageW { pkg, rep, u, ids: HashMap::new(), next: 0, rels: Vec::new(), connects: String::new(), fields, owners: glue_owners(shapes) };
+    for s in shapes {
+        w.assign(s);
+    }
+    let mut o = format!("<?xml version='1.0' encoding='utf-8' ?>\n<PageContents xmlns='{NS}' xmlns:r='{NS_R}' xml:space='preserve'><Shapes>");
+    for s in shapes {
+        shape_xml(&mut w, &mut o, s, Frame::PAGE, page_path, 0);
+    }
+    // Guides.
+    let guides = if fields { Vec::new() } else { set.guides.clone() };
+    for g in guides.iter().take(1000) {
+        w.next += 1;
+        guide_xml(&mut o, w.next, f64::from(g.pos), g.vertical, u);
+        w.rep.guides += 1;
+    }
+    if !fields {
+        w.rep.lines_dropped += set.clines.len() + set.crosses.len();
+    }
+    o.push_str("</Shapes>");
+    if !w.connects.is_empty() {
+        let _ = write!(o, "<Connects>{}</Connects>", w.connects);
+    }
+    o.push_str("</PageContents>");
+    let mut rels = String::from("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>");
+    for (i, (t, kind)) in w.rels.iter().enumerate() {
+        let _ = write!(rels, "<Relationship Id='rId{}' Type='{REL}/{kind}' Target='{}'/>", i + 1, esc(t));
+    }
+    rels.push_str("</Relationships>");
+    let has_rels = !w.rels.is_empty();
+    (o, if has_rels { rels } else { String::new() })
+}
+
+/// Write a Visio drawing. `to_png` turns pictures Visio cannot read (WebP, TIFF) into PNG.
+pub fn export_vsdx(pages: &[OutPage<'_>], backs: &[OutBack], to_png: &dyn Fn(&[u8]) -> Option<Vec<u8>>) -> Result<(Vec<u8>, ExportReport), String> {
+    if pages.is_empty() {
+        return Err("keine Seiten".into());
+    }
+    let mut rep = ExportReport::default();
+    let mut pkg = Pkg { parts: Vec::new(), items: HashMap::new(), exts: Vec::new(), to_png };
+    let mut pages_xml = format!("<?xml version='1.0' encoding='utf-8' ?>\n<Pages xmlns='{NS}' xmlns:r='{NS_R}' xml:space='preserve'>");
+    let mut pages_rels = String::from("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>");
+    let mut overrides = Vec::new();
+    // Foreground pages first (ids 0…), then the background pages.
+    let fore = pages.len();
+    let mut n = 0;
+    for (i, p) in pages.iter().enumerate() {
+        n += 1;
+        let path = format!("visio/pages/page{n}.xml");
+        let (content, rels) = page_xml(&mut pkg, &mut rep, p.settings, p.shapes, &path, false);
+        let (sheet, _) = page_sheet(p.settings);
+        let back = p.background.filter(|b| *b < backs.len()).map(|b| format!(" BackPage='{}'", fore + b)).unwrap_or_default();
+        let _ = write!(pages_xml, "<Page ID='{i}' NameU='{nm}' Name='{nm}'{back}>{sheet}<Rel r:id='rId{n}'/></Page>", nm = esc(p.name));
+        let _ = write!(pages_rels, "<Relationship Id='rId{n}' Type='{VREL}/page' Target='page{n}.xml'/>");
+        pkg.parts.push((path.clone(), content.into_bytes()));
+        if !rels.is_empty() {
+            pkg.parts.push((format!("visio/pages/_rels/page{n}.xml.rels"), rels.into_bytes()));
+        }
+        overrides.push((format!("/{path}"), "application/vnd.ms-visio.page+xml"));
+        rep.pages += 1;
+    }
+    for (b, bp) in backs.iter().enumerate() {
+        n += 1;
+        let path = format!("visio/pages/page{n}.xml");
+        let (content, rels) = page_xml(&mut pkg, &mut rep, &bp.settings, &bp.shapes, &path, true);
+        let (sheet, _) = page_sheet(&bp.settings);
+        let _ = write!(pages_xml, "<Page ID='{}' NameU='{nm}' Name='{nm}' Background='1'>{sheet}<Rel r:id='rId{n}'/></Page>", fore + b, nm = esc(&bp.name));
+        let _ = write!(pages_rels, "<Relationship Id='rId{n}' Type='{VREL}/page' Target='page{n}.xml'/>");
+        pkg.parts.push((path.clone(), content.into_bytes()));
+        if !rels.is_empty() {
+            pkg.parts.push((format!("visio/pages/_rels/page{n}.xml.rels"), rels.into_bytes()));
+        }
+        overrides.push((format!("/{path}"), "application/vnd.ms-visio.page+xml"));
+    }
+    pages_xml.push_str("</Pages>");
+    pages_rels.push_str("</Relationships>");
+    pkg.parts.push(("visio/pages/pages.xml".into(), pages_xml.into_bytes()));
+    pkg.parts.push(("visio/pages/_rels/pages.xml.rels".into(), pages_rels.into_bytes()));
+    overrides.push(("/visio/pages/pages.xml".into(), "application/vnd.ms-visio.pages+xml"));
+    pkg.parts.push(("visio/document.xml".into(), document_xml().into_bytes()));
+    overrides.push(("/visio/document.xml".into(), "application/vnd.ms-visio.drawing.main+xml"));
+    pkg.parts.push((
+        "visio/_rels/document.xml.rels".into(),
+        format!("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Type='{VREL}/pages' Target='pages/pages.xml'/></Relationships>").into_bytes(),
+    ));
+    pkg.parts.push((
+        "_rels/.rels".into(),
+        format!(
+            "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Type='{VREL}/document' Target='visio/document.xml'/><Relationship Id='rId2' Type='http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties' Target='docProps/core.xml'/><Relationship Id='rId3' Type='{REL}/extended-properties' Target='docProps/app.xml'/></Relationships>"
+        )
+        .into_bytes(),
+    ));
+    pkg.parts.push((
+        "docProps/core.xml".into(),
+        b"<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<cp:coreProperties xmlns:cp='http://schemas.openxmlformats.org/package/2006/metadata/core-properties' xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:creator>ShapePilot</dc:creator></cp:coreProperties>".to_vec(),
+    ));
+    overrides.push(("/docProps/core.xml".into(), "application/vnd.openxmlformats-package.core-properties+xml"));
+    pkg.parts.push((
+        "docProps/app.xml".into(),
+        b"<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Properties xmlns='http://schemas.openxmlformats.org/officeDocument/2006/extended-properties'><Application>ShapePilot</Application></Properties>".to_vec(),
+    ));
+    overrides.push(("/docProps/app.xml".into(), "application/vnd.openxmlformats-officedocument.extended-properties+xml"));
+    // Content types.
+    let mut ct = String::from(
+        "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'><Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/><Default Extension='xml' ContentType='application/xml'/>",
+    );
+    for e in &pkg.exts {
+        let t = match e.as_str() {
+            "png" => "image/png",
+            "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "bmp" => "image/bmp",
+            "emf" => "image/x-emf",
+            "wmf" => "image/x-wmf",
+            "bin" | "dat" => "application/vnd.openxmlformats-officedocument.oleObject",
+            "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "xlsm" => "application/vnd.ms-excel.sheet.macroEnabled.12",
+            "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "vsdx" => "application/vnd.ms-visio.drawing",
+            _ => "application/octet-stream",
+        };
+        let _ = write!(ct, "<Default Extension='{e}' ContentType='{t}'/>");
+    }
+    for (part, t) in &overrides {
+        let _ = write!(ct, "<Override PartName='{part}' ContentType='{t}'/>");
+    }
+    ct.push_str("</Types>");
+    // The package.
+    let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    z.start_file("[Content_Types].xml", opt).map_err(|e| e.to_string())?;
+    z.write_all(ct.as_bytes()).map_err(|e| e.to_string())?;
+    for (name, bytes) in &pkg.parts {
+        z.start_file(name.as_str(), opt).map_err(|e| e.to_string())?;
+        z.write_all(bytes).map_err(|e| e.to_string())?;
+    }
+    let cur = z.finish().map_err(|e| e.to_string())?;
+    Ok((cur.into_inner(), rep))
+}
+
+/// The document part: settings and the one style every shape uses (all values on the shapes).
+fn document_xml() -> String {
+    let mut o = format!(
+        "<?xml version='1.0' encoding='utf-8' ?>\n<VisioDocument xmlns='{NS}' xmlns:r='{NS_R}' xml:space='preserve'><DocumentSettings TopPage='0' DefaultTextStyle='0' DefaultLineStyle='0' DefaultFillStyle='0' DefaultGuideStyle='0'><GlueSettings>9</GlueSettings><SnapSettings>65847</SnapSettings><SnapExtensions>34</SnapExtensions><SnapAngles/><DynamicGridEnabled>1</DynamicGridEnabled><ProtectStyles>0</ProtectStyles><ProtectShapes>0</ProtectShapes><ProtectMasters>0</ProtectMasters><ProtectBkgnds>0</ProtectBkgnds></DocumentSettings><StyleSheets><StyleSheet ID='0' NameU='No Style' IsCustomNameU='1' Name='No Style' IsCustomName='1'>"
+    );
+    for pair in NO_STYLE.split(';') {
+        let Some((n, v)) = pair.split_once('=') else { continue };
+        if NO_FORMULA.contains(&n) {
+            cell_f(&mut o, n, v, "No Formula");
+        } else {
+            cell(&mut o, n, v);
+        }
+    }
+    o.push_str("<Section N='Character'><Row IX='0'>");
+    for (n, v) in [("Font", "Calibri"), ("Color", "#000000"), ("Style", "0"), ("Case", "0"), ("Pos", "0"), ("FontScale", "1"), ("Size", "0.1666666666666667"), ("DblUnderline", "0"), ("Overline", "0"), ("Strikethru", "0"), ("DoubleStrikethrough", "0"), ("Letterspace", "0"), ("ColorTrans", "0"), ("AsianFont", "0"), ("ComplexScriptFont", "0"), ("ComplexScriptSize", "-1"), ("LangID", "de-DE")] {
+        cell(&mut o, n, v);
+    }
+    o.push_str("</Row></Section><Section N='Paragraph'><Row IX='0'>");
+    for (n, v) in [("IndFirst", "0"), ("IndLeft", "0"), ("IndRight", "0"), ("SpLine", "-1.2"), ("SpBefore", "0"), ("SpAfter", "0"), ("HorzAlign", "1"), ("Bullet", "0"), ("BulletStr", ""), ("BulletFont", "0"), ("BulletFontSize", "-1"), ("TextPosAfterBullet", "0"), ("Flags", "0")] {
+        cell(&mut o, n, v);
+    }
+    o.push_str("</Row></Section><Section N='Tabs'><Row IX='0'/></Section></StyleSheet></StyleSheets></VisioDocument>");
+    o
+}
+
+/// Cells of the default style that hold "No Formula".
+const NO_FORMULA: [&str; 20] = [
+    "BegTrigger", "EndTrigger", "TheData", "TheText", "EventDblClick", "EventXFMod", "EventDrop", "EventMultiDrop", "PageWidth", "PageHeight", "ShdwOffsetX", "ShdwOffsetY",
+    "DrawingSizeType", "DrawingScaleType", "InhibitSnap", "UIVisibility", "ShdwType", "ShdwObliqueAngle", "ShdwScaleFactor", "DrawingResizeType",
+];
+
+/// Visio's own defaults for the base style (name=value;…).
+const NO_STYLE: &str = concat!(
+    "EnableLineProps=1;EnableFillProps=1;EnableTextProps=1;HideForApply=0;LineWeight=0.01041666666666667;LineColor=#000000;LinePattern=1;",
+    "Rounding=0;EndArrowSize=2;BeginArrow=0;EndArrow=0;LineCap=0;BeginArrowSize=2;LineColorTrans=0;CompoundType=0;FillForegnd=#FFFFFF;",
+    "FillBkgnd=#000000;FillPattern=1;ShdwForegnd=#000000;ShdwPattern=0;FillForegndTrans=0;FillBkgndTrans=0;ShdwForegndTrans=0;ShapeShdwType=0;",
+    "ShapeShdwOffsetX=0;ShapeShdwOffsetY=0;ShapeShdwObliqueAngle=0;ShapeShdwScaleFactor=1;ShapeShdwBlur=0;ShapeShdwShow=0;LeftMargin=0;",
+    "RightMargin=0;TopMargin=0;BottomMargin=0;VerticalAlign=1;TextBkgnd=0;DefaultTabStop=0.5905511811023622;TextDirection=0;TextBkgndTrans=0;",
+    "LockWidth=0;LockHeight=0;LockMoveX=0;LockMoveY=0;LockAspect=0;LockDelete=0;LockBegin=0;LockEnd=0;LockRotate=0;LockCrop=0;LockVtxEdit=0;",
+    "LockTextEdit=0;LockFormat=0;LockGroup=0;LockCalcWH=0;LockSelect=0;LockCustProp=0;LockFromGroupFormat=0;LockThemeColors=0;LockThemeEffects=0;",
+    "LockThemeConnectors=0;LockThemeFonts=0;LockThemeIndex=0;LockReplace=0;LockVariation=0;NoObjHandles=0;NonPrinting=0;NoCtlHandles=0;",
+    "NoAlignBox=0;UpdateAlignBox=0;HideText=0;DynFeedback=0;GlueType=0;WalkPreference=0;BegTrigger=0;EndTrigger=0;ObjType=0;Comment=;",
+    "IsDropSource=0;NoLiveDynamics=0;LocalizeMerge=0;NoProofing=0;Calendar=0;LangID=de-DE;ShapeKeywords=;DropOnPageScale=1;TheData=0;TheText=0;",
+    "EventDblClick=0;EventXFMod=0;EventDrop=0;EventMultiDrop=0;HelpTopic=;Copyright=;LayerMember=;XRulerDensity=32;YRulerDensity=32;",
+    "XRulerOrigin=0;YRulerOrigin=0;XGridDensity=8;YGridDensity=8;XGridSpacing=0;YGridSpacing=0;XGridOrigin=0;YGridOrigin=0;Gamma=1;Contrast=0.5;",
+    "Brightness=0.5;Sharpen=0;Blur=0;Denoise=0;Transparency=0;SelectMode=1;DisplayMode=2;IsDropTarget=0;IsSnapTarget=1;IsTextEditTarget=1;",
+    "DontMoveChildren=0;ShapePermeableX=0;ShapePermeableY=0;ShapePermeablePlace=0;Relationships=0;ShapeFixedCode=0;ShapePlowCode=0;",
+    "ShapeRouteStyle=0;ShapePlaceStyle=0;ConFixedCode=0;ConLineJumpCode=0;ConLineJumpStyle=0;ConLineJumpDirX=0;ConLineJumpDirY=0;",
+    "ShapePlaceFlip=0;ConLineRouteExt=0;ShapeSplit=0;ShapeSplittable=0;DisplayLevel=0;ResizePage=0;EnableGrid=0;DynamicsOff=0;CtrlAsInput=0;",
+    "AvoidPageBreaks=0;PlaceStyle=0;RouteStyle=0;PlaceDepth=0;PlowCode=0;LineJumpCode=1;LineJumpStyle=0;PageLineJumpDirX=0;PageLineJumpDirY=0;",
+    "LineToNodeX=0.09842519685039369;LineToNodeY=0.09842519685039369;BlockSizeX=0.1968503937007874;BlockSizeY=0.1968503937007874;",
+    "AvenueSizeX=0.2952755905511811;AvenueSizeY=0.2952755905511811;LineToLineX=0.09842519685039369;LineToLineY=0.09842519685039369;",
+    "LineJumpFactorX=0.66666666666667;LineJumpFactorY=0.66666666666667;LineAdjustFrom=0;LineAdjustTo=0;PlaceFlip=0;LineRouteExt=0;",
+    "PageShapeSplit=0;PageLeftMargin=0.25;PageRightMargin=0.25;PageTopMargin=0.25;PageBottomMargin=0.25;ScaleX=1;ScaleY=1;PagesX=1;PagesY=1;",
+    "CenterX=0;CenterY=0;OnPage=0;PrintGrid=0;PrintPageOrientation=1;PaperKind=9;PaperSource=7;QuickStyleLineColor=100;QuickStyleFillColor=100;",
+    "QuickStyleShadowColor=100;QuickStyleFontColor=100;QuickStyleLineMatrix=100;QuickStyleFillMatrix=100;QuickStyleEffectsMatrix=100;",
+    "QuickStyleFontMatrix=100;QuickStyleType=0;QuickStyleVariation=0;LineGradientDir=0;LineGradientAngle=1.5707963267949;FillGradientDir=0;",
+    "FillGradientAngle=1.5707963267949;LineGradientEnabled=0;FillGradientEnabled=0;RotateGradientWithShape=1;UseGroupGradient=0;BevelTopType=0;",
+    "BevelTopWidth=0;BevelTopHeight=0;BevelBottomType=0;BevelBottomWidth=0;BevelBottomHeight=0;BevelDepthColor=1;BevelDepthSize=0;",
+    "BevelContourColor=0;BevelContourSize=0;BevelMaterialType=0;BevelLightingType=0;BevelLightingAngle=0;RotationXAngle=0;RotationYAngle=0;",
+    "RotationZAngle=0;RotationType=0;Perspective=0;DistanceFromGround=0;KeepTextFlat=0;ReflectionTrans=0;ReflectionSize=0;ReflectionDist=0;",
+    "ReflectionBlur=0;GlowColor=1;GlowColorTrans=0;GlowSize=0;SoftEdgesSize=0;SketchSeed=0;SketchEnabled=0;SketchAmount=5;",
+    "SketchLineWeight=0.04166666666666666;SketchLineChange=0.14;SketchFillChange=0.1;ColorSchemeIndex=0;EffectSchemeIndex=0;",
+    "ConnectorSchemeIndex=0;FontSchemeIndex=0;ThemeIndex=0;VariationColorIndex=0;VariationStyleIndex=0;EmbellishmentIndex=0;",
+    "ReplaceLockShapeData=0;ReplaceLockText=0;ReplaceLockFormat=0;PageWidth=0;PageHeight=0;ShdwOffsetX=0;ShdwOffsetY=0;DrawingSizeType=0;",
+    "DrawingScaleType=0;InhibitSnap=0;UIVisibility=0;ShdwType=0;ShdwObliqueAngle=0;ShdwScaleFactor=0;DrawingResizeType=0",
+);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::glue::Link;
+    use crate::style::{Gradient, WHITE};
+
+    fn page_with_everything() -> Vec<Shape> {
+        let mut rect = Shape::from_drag(1, Kind::Rect, (20.0, 40.0), (60.0, 60.0));
+        rect.style.fill = Some([200, 220, 240]);
+        rect.style.gradient = Some(Gradient { balance: 0.7, ..Gradient::two(WHITE, [0, 0, 200]) });
+        rect.text = "Server & <Rack>".into();
+        rect.data = vec![crate::shapes::DataField { name: "Hostname".into(), label: "Host".into(), value: "srv01".into(), ..Default::default() }];
+        let ell = Shape::from_drag(2, Kind::Ellipse, (120.0, 40.0), (150.0, 60.0));
+        // A connector from the right of the box to the left of the ellipse.
+        let mut con = Shape::line(3, (60.0, 50.0), (120.0, 50.0));
+        con.style.end.kind = EndKind::Filled;
+        con.link = Some(Link { route: Route::Straight, begin: Some(Glue::point(1, 1)), end: Some(Glue::point(2, 3)), mid: None, bulge: None });
+        let mut png = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+        png.extend_from_slice(&[0, 0, 0, 40, 0, 0, 0, 20, 7, 7]);
+        let id = media::put(png).unwrap_or_default();
+        let mut pic = Shape::from_drag(4, Kind::Rect, (20.0, 100.0), (60.0, 120.0));
+        pic.image = Some(media::Picture { crop: [0.25, 0.0, 0.0, 0.0], ..media::Picture::new(&id, (40, 20)) });
+        pic.style.fill = None;
+        pic.style.line = None;
+        let a = Shape::from_drag(5, Kind::Rect, (100.0, 100.0), (110.0, 110.0));
+        let b = Shape::from_drag(6, Kind::Ellipse, (120.0, 100.0), (130.0, 110.0));
+        let g = Shape::group(7, vec![a, b]);
+        vec![rect, ell, con, pic, g]
+    }
+
+    #[test]
+    fn a_drawing_goes_to_visio_and_comes_back() {
+        let shapes = page_with_everything();
+        let mut set = PageSettings::default();
+        set.guides.push(crate::page::Guide { vertical: true, pos: 80.0 });
+        let back = OutBack { name: "Rahmen".into(), settings: set.clone(), shapes: vec![{
+            let mut t = Shape::from_drag(9, Kind::Text, (150.0, 10.0), (190.0, 20.0));
+            t.text = "Blatt {sheet}".into();
+            t
+        }] };
+        let pages = [OutPage { name: "Übersicht", settings: &set, shapes: &shapes, background: Some(0) }];
+        let Ok((bytes, rep)) = export_vsdx(&pages, &[back], &|_| None) else { panic!("exported") };
+        assert_eq!((rep.pages, rep.connectors, rep.pictures, rep.guides, rep.missing), (1, 1, 1, 1, 0));
+        // The parts Visio needs, and the glue.
+        let mut z = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap_or_else(|_| panic!("zip"));
+        let names: Vec<String> = z.file_names().filter_map(|n| n.ok().map(|c| c.to_string())).collect();
+        for n in ["[Content_Types].xml", "_rels/.rels", "visio/document.xml", "visio/pages/pages.xml", "visio/pages/page1.xml", "visio/pages/page2.xml", "visio/media/image1.png"] {
+            assert!(names.iter().any(|x| x == n), "{n} missing");
+        }
+        let mut page1 = String::new();
+        if let Ok(mut f) = z.by_name("visio/pages/page1.xml") {
+            let _ = std::io::Read::read_to_string(&mut f, &mut page1);
+        }
+        assert!(page1.contains("<Connect FromSheet='3' FromCell='BeginX' FromPart='9' ToSheet='1' ToCell='Connections.X2' ToPart='101'/>"), "{page1}");
+        assert!(page1.contains("Server &amp; &lt;Rack&gt;") && page1.contains("Type='Guide'"));
+        let mut page2 = String::new();
+        if let Ok(mut f) = z.by_name("visio/pages/page2.xml") {
+            let _ = std::io::Read::read_to_string(&mut f, &mut page2);
+        }
+        assert!(page2.contains("<fld IX='0'/>") && page2.contains("PAGENUMBER()"));
+        // Read back: same shapes in the same places, glue, gradient, picture with its crop.
+        let Ok((d, _)) = crate::visio::import_vsdx(&bytes, &PageSettings::default(), "Bild") else { panic!("imported") };
+        let got = &d.pages[0].shapes;
+        let near = |a: P, b: P| (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01;
+        let rect = got.iter().find(|s| s.text.contains("Server")).unwrap_or_else(|| panic!("box"));
+        assert!(near(rect.pin, (40.0, 50.0)) && (rect.w - 40.0).abs() < 0.01);
+        assert_eq!(rect.data.first().map(|f| f.value.as_str()), Some("srv01"));
+        let g = rect.style.gradient.clone().unwrap_or_default();
+        assert_eq!(g.stops.len(), 3);
+        assert!((g.stops[1].pos - 0.7).abs() < 1e-6);
+        let con = got.iter().find(|s| s.link.is_some()).unwrap_or_else(|| panic!("connector"));
+        let l = con.link.clone().unwrap_or_default();
+        assert!(l.begin.is_some() && l.end.is_some(), "{l:?}");
+        assert_eq!(con.style.end.kind, EndKind::Filled);
+        let pic = got.iter().find_map(|s| s.image.clone()).unwrap_or_default();
+        assert!((pic.crop[0] - 0.25).abs() < 1e-6);
+        assert!(got.iter().any(|s| s.kind == Kind::Group && s.children.len() == 2));
+        assert!(got.iter().any(|s| s.text.contains("Blatt")), "background shapes come along");
+    }
+
+    #[test]
+    fn balance_becomes_a_stop() {
+        let g = Gradient { balance: 0.25, ..Gradient::two(WHITE, [0, 0, 0]) };
+        let v = gradient_stops(&g, [255, 0, 0]);
+        assert_eq!(v.len(), 3);
+        assert_eq!((v[0].1, v[2].1), ([255, 0, 0], [0, 0, 0]));
+        assert!((v[1].0 - 0.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn paths_between_parts() {
+        assert_eq!(relative("visio/pages/page1.xml", "visio/media/image1.png"), "../media/image1.png");
+        assert_eq!(relative("visio/embeddings/oleObject1.bin", "visio/media/image2.emf"), "../media/image2.emf");
+        assert_eq!(num(0.5), "0.5");
+        assert_eq!(num(-0.0), "0");
+        assert_eq!(esc("a'b<"), "a&apos;b&lt;");
+    }
+}

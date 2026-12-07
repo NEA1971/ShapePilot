@@ -937,8 +937,26 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
         let fmt = foreign_format(el);
         let corners: Vec<P> = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].into_iter().map(page).collect();
         let ph = Style { fill: Some([230, 230, 230]), line: Some([128, 128, 128]), dash: Dash::Dashed, line_w: 0.25, ..Style::default() };
-        if let Some(mut s) = piece(cx, &[corners[0], corners[1], corners[2], corners[3], corners[0]], true, None, &ph, true, true) {
+        // A box over the shape, turned like it (so it keeps its size and turn for the export).
+        let dist = |a: P, b: P| (a.0 - b.0).hypot(a.1 - b.1);
+        let (bw, bh) = (dist(corners[0], corners[1]), dist(corners[0], corners[3]));
+        let c = ((corners[0].0 + corners[2].0) / 2.0, (corners[0].1 + corners[2].1) / 2.0);
+        let mut boxed = Shape::from_drag(cx.id(), Kind::Rect, (c.0 - bw / 2.0, c.1 - bh / 2.0), (c.0 + bw / 2.0, c.1 + bh / 2.0));
+        boxed.angle = crate::shapes::norm_angle(xf.angle());
+        boxed.style = ph.clone();
+        if bw > 1e-9 && bh > 1e-9 {
+            let mut s = boxed;
             s.text = if fmt.is_empty() { cx.picture.to_string() } else { format!("{} ({fmt})", cx.picture) };
+            // The data is kept for the export, with Visio's cropping as for pictures.
+            if let Some(mut f) = foreign_data(el) {
+                let (iw, ih) = (cell_num(el, "ImgWidth", w), cell_num(el, "ImgHeight", h));
+                let (ox, oy) = (cell_num(el, "ImgOffsetX", 0.0), cell_num(el, "ImgOffsetY", 0.0));
+                if iw > 1e-9 && ih > 1e-9 {
+                    f.crop = [(-ox / iw).max(0.0), (-oy / ih).max(0.0), ((ox + iw - w) / iw).max(0.0), ((oy + ih - h) / ih).max(0.0)];
+                }
+                f.label = s.text.clone();
+                s.foreign = Some(f);
+            }
             own.push(s);
         }
     }
@@ -1100,14 +1118,37 @@ fn part_pictures(z: &mut zip::ZipArchive<Cursor<&[u8]>>, part: &str) -> HashMap<
             continue;
         }
         let path = resolve_target(part, t);
-        if !path.contains("/media/") {
+        if !path.contains("/media/") && !path.contains("/embeddings/") {
             continue;
         }
-        if let Some(mid) = zip_bytes(z, &path).and_then(crate::media::put) {
-            out.insert(id.to_string(), mid);
+        let Some(mut mid) = keep_part(z, &path) else { continue };
+        // An embedded object: the picture it shows, from its own relationships.
+        if path.contains("/embeddings/")
+            && let Some(prev) = part_targets(z, &path).into_iter().find_map(|t| keep_part(z, &t))
+        {
+            mid = format!("{mid}|{prev}");
         }
+        out.insert(id.to_string(), mid);
     }
     out
+}
+
+/// Keep a package part in the store: a picture as a picture, anything else as raw data.
+fn keep_part(z: &mut zip::ZipArchive<Cursor<&[u8]>>, path: &str) -> Option<String> {
+    let bytes = zip_bytes(z, path)?;
+    if crate::media::sniff(&bytes).is_some() {
+        crate::media::put(bytes)
+    } else {
+        let ext = path.rsplit_once('.').map_or("", |(_, e)| e);
+        crate::media::put_raw(bytes, ext)
+    }
+}
+
+/// The internal targets of the relationships of part `part`, as package paths.
+fn part_targets(z: &mut zip::ZipArchive<Cursor<&[u8]>>, part: &str) -> Vec<String> {
+    let (dir, file) = part.rsplit_once('/').unwrap_or(("", part));
+    let Some(r) = zip_part(z, &format!("{dir}/_rels/{file}.rels")).and_then(|t| parse_xml(&t).ok()) else { return Vec::new() };
+    r.all("Relationship").filter(|x| x.attr("TargetMode") != Some("External")).filter_map(|x| x.attr("Target")).take(20).map(|t| resolve_target(part, t)).collect()
 }
 
 /// Point the pictures of a part's shapes at the picture store: the relationship id in each
@@ -1137,7 +1178,20 @@ fn link_pictures(n: &mut Node, map: &HashMap<String, String>, depth: usize) {
 /// The picture id a foreign shape shows, if it was found and kept.
 fn foreign_picture(el: &Node) -> Option<String> {
     let id = el.first("ForeignData")?.first("Rel")?.attr("id")?.strip_prefix("media:")?;
-    crate::media::get(id).map(|_| id.to_string())
+    (crate::media::is_picture(id) && !id.contains('|') && crate::media::get(id).is_some()).then(|| id.to_string())
+}
+
+/// The data a foreign shape that cannot be shown keeps (EMF, an embedded object …).
+fn foreign_data(el: &Node) -> Option<crate::media::Foreign> {
+    let fd = el.first("ForeignData")?;
+    let link = fd.first("Rel")?.attr("id")?.strip_prefix("media:")?;
+    let (data, preview) = match link.split_once('|') {
+        Some((d, p)) => (d, Some(p.to_string())),
+        None => (link, None),
+    };
+    crate::media::get(data)?;
+    let attrs = fd.attrs.iter().filter(|(k, _)| !k.contains(':') && k != "xmlns").map(|(k, v)| (k.clone(), v.clone())).collect();
+    Some(crate::media::Foreign { attrs, data: data.to_string(), preview, crop: [0.0; 4], label: String::new() })
 }
 
 fn zip_part(z: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<String> {
@@ -1178,7 +1232,7 @@ pub fn import_vssx(bytes: &[u8], name: &str, picture: &str) -> Result<(Stencil, 
         let mut cx = Ctx { doc: &doc, next: 0, picture };
         let mut found = Vec::new();
         x.find_all("ForeignData", &mut found);
-        let pictures = found.iter().filter(|f| f.first("Rel").and_then(|r| r.attr("id")).is_none_or(|v| !v.starts_with("media:"))).count();
+        let pictures = found.iter().filter(|f| f.first("Rel").and_then(|r| r.attr("id")).is_none_or(|v| v.strip_prefix("media:").is_none_or(|id| id.contains('|') || !crate::media::is_picture(id)))).count();
         let mut shapes: Vec<Shape> = Vec::new();
         if let Some(list) = x.first("Shapes") {
             for s in list.all("Shape") {
@@ -1377,12 +1431,22 @@ fn data_of(el: &Node) -> Vec<crate::shapes::DataField> {
         .collect()
 }
 
+/// Drawing units per paper unit of a page (DrawingScale / PageScale), 1 when unknown.
+fn drawing_scale(sheet: Option<&Node>) -> f64 {
+    let Some(sh) = sheet else { return 1.0 };
+    let (ps, ds) = (cell_num(sh, "PageScale", 1.0), cell_num(sh, "DrawingScale", 1.0));
+    let k = ds / ps;
+    if k.is_finite() && k > 1e-6 && k < 1e6 { k } else { 1.0 }
+}
+
 /// A page's settings from its page sheet: size, orientation and scale.
 fn page_settings(sheet: Option<&Node>, base: &crate::page::PageSettings) -> crate::page::PageSettings {
     use crate::page::PaperFormat;
     let mut p = base.clone();
     let Some(sh) = sheet else { return p };
-    let (w, h) = ((cell_num(sh, "PageWidth", 0.0) * IN) as f32, (cell_num(sh, "PageHeight", 0.0) * IN) as f32);
+    // Visio measures a scaled page in drawing units; the paper is that divided by the scale.
+    let k = drawing_scale(Some(sh));
+    let (w, h) = ((cell_num(sh, "PageWidth", 0.0) * IN / k) as f32, (cell_num(sh, "PageHeight", 0.0) * IN / k) as f32);
     if w > 1.0 && h > 1.0 {
         let found = PaperFormat::ALL.iter().copied().find(|f| f.portrait_mm().is_some_and(|(a, b)| ((a - w.min(h)).abs() < 1.5) && ((b - w.max(h)).abs() < 1.5)));
         match found {
@@ -1416,7 +1480,7 @@ fn page_shapes(cx: &mut Ctx, content: &Node, masters: &Masters, rep: &mut Drawin
         let mut found = Vec::new();
         eff.find_all("ForeignData", &mut found);
         let Some(mut s) = convert(cx, &eff, &Xf::ID, 0) else { continue };
-        rep.pictures += found.iter().filter(|f| f.first("Rel").and_then(|r| r.attr("id")).is_none_or(|v| !v.starts_with("media:"))).count();
+        rep.pictures += found.iter().filter(|f| f.first("Rel").and_then(|r| r.attr("id")).is_none_or(|v| v.strip_prefix("media:").is_none_or(|id| id.contains('|') || !crate::media::is_picture(id)))).count();
         if let Some(m) = el.attr("Master") {
             s.master = Some(format!("vsdx:{m}"));
         }
@@ -1585,6 +1649,13 @@ pub fn import_vsdx(bytes: &[u8], page: &crate::page::PageSettings, picture: &str
         link_pictures(&mut content, &pics, 0);
         let (mut shapes, ids) = page_shapes(&mut cx, &content, &masters, &mut rep);
         link_connectors(&mut shapes, &ids, content.first("Connects"), &mut rep);
+        // Shapes of a scaled page from drawing units to paper.
+        let k = drawing_scale(p.first("PageSheet"));
+        if (k - 1.0).abs() > 1e-9 {
+            for s in &mut shapes {
+                s.scale_from_origin(1.0 / k);
+            }
+        }
         list.push(Pg {
             id: p.attr("ID").unwrap_or("").to_string(),
             name: p.attr("Name").or_else(|| p.attr("NameU")).unwrap_or("Seite").chars().take(200).collect(),
@@ -1851,6 +1922,10 @@ mod tests {
         assert!((pic.crop[0] - 0.25).abs() < 1e-9 && (pic.crop[2] - 0.25).abs() < 1e-9, "{:?}", pic.crop);
         assert!((shapes[0].w - 50.8).abs() < 1e-6);
         assert!(shapes.get(1).is_some_and(|s| s.image.is_none()));
+        // The EMF is kept for the export.
+        let f = shapes.get(1).and_then(|s| s.foreign.clone()).unwrap_or_default();
+        assert_eq!(f.kind(), "EnhMetaFile");
+        assert_eq!(crate::media::get(&f.data).map(|b| b.len()), Some(8));
         // The drawing file keeps the picture.
         let file = crate::doc::write(&d).unwrap_or_default();
         let back = crate::doc::read(&file).map(|r| r.0).unwrap_or_default();

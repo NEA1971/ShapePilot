@@ -736,6 +736,10 @@ impl ShapeApp {
                 self.backstage = false;
                 self.open_pdf_dialog();
             }
+            "file.export_visio" => {
+                self.backstage = false;
+                self.export_visio();
+            }
             "file.print" => {
                 self.backstage = false;
                 self.open_print_dialog();

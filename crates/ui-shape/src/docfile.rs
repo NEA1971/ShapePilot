@@ -1178,3 +1178,73 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 }
+
+impl ShapeApp {
+    /// Datei › Als Visio-Zeichnung exportieren: all pages as a .vsdx; page frames become
+    /// background pages.
+    pub(crate) fn export_visio(&mut self) {
+        let d = self.drawing();
+        let dir = self.files.path.as_ref().or(self.files.imported.as_ref()).and_then(|p| p.parent().map(Path::to_path_buf));
+        let stem = self.files.path.as_ref().or(self.files.imported.as_ref()).and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| self.t("file.untitled"));
+        let ask = FileAsk { save: true, title: self.t("file.export_visio"), dir, name: format!("{stem}.vsdx"), filters: vec![(self.t("file.filter_visio"), vec!["vsdx".into()])] };
+        let Some(path) = self.ask_file(&ask) else { return };
+        let path = with_ext(path, "vsdx");
+        // Background pages: one per frame (and paper size) the pages use.
+        let lang = self.doc_lang();
+        let mut backs: Vec<cadcraft_shapes::visio_out::OutBack> = Vec::new();
+        let mut keys: Vec<(String, (i64, i64))> = Vec::new();
+        let mut page_back: Vec<Option<usize>> = Vec::new();
+        for (i, p) in d.pages.iter().enumerate() {
+            let Some(t) = p.frame.as_ref().and_then(|n| d.frames.iter().find(|f| &f.name == n)) else {
+                page_back.push(None);
+                continue;
+            };
+            let size = p.settings.size_mm();
+            let key = (t.name.clone(), ((size.0 * 10.0).round() as i64, (size.1 * 10.0).round() as i64));
+            if let Some(k) = keys.iter().position(|x| *x == key) {
+                page_back.push(Some(k));
+                continue;
+            }
+            // Values of the page in front become Visio fields.
+            let mut info = self.page_info_for(i, &p.settings);
+            info.page = "{page}".into();
+            info.sheet = "{sheet}".into();
+            info.pageno = "{pageno}".into();
+            info.pages = "{pages}".into();
+            let shapes = crate::frames::frame_shapes(t, size, &d.meta.props, &info, &|id| crate::tr(lang, id).to_string());
+            let name = if keys.iter().any(|k| k.0 == t.name) { format!("{} ({})", t.name, keys.len() + 1) } else { t.name.clone() };
+            backs.push(cadcraft_shapes::visio_out::OutBack { name, settings: p.settings.clone(), shapes });
+            keys.push(key);
+            page_back.push(Some(keys.len() - 1));
+        }
+        let pages: Vec<cadcraft_shapes::visio_out::OutPage<'_>> = d
+            .pages
+            .iter()
+            .zip(&page_back)
+            .map(|(p, b)| cadcraft_shapes::visio_out::OutPage { name: &p.name, settings: &p.settings, shapes: &p.shapes, background: *b })
+            .collect();
+        let to_png = |b: &[u8]| crate::pictures::rgba(b).and_then(|(px, (w, h))| crate::pictures::png_of(&egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px)));
+        match cadcraft_shapes::visio_out::export_vsdx(&pages, &backs, &to_png) {
+            Ok((bytes, rep)) => match std::fs::write(&path, bytes) {
+                Ok(()) => {
+                    let mut msg = self
+                        .t("visio.exported")
+                        .replace("{p}", &rep.pages.to_string())
+                        .replace("{s}", &rep.shapes.to_string())
+                        .replace("{c}", &rep.connectors.to_string())
+                        .replace("{b}", &rep.pictures.to_string())
+                        .replace("{f}", &rep.foreign.to_string());
+                    for (n, id) in [(rep.lines_dropped, "visio.lines_dropped"), (rep.loose, "visio.loose"), (rep.converted, "visio.converted"), (rep.missing, "visio.missing")] {
+                        if n > 0 {
+                            msg.push_str(" · ");
+                            msg.push_str(&self.t(id).replace("{n}", &n.to_string()));
+                        }
+                    }
+                    self.status = Some(msg);
+                }
+                Err(e) => self.files.error = Some(format!("{}\n{}\n{e}", self.t("visio.export_failed"), path.display())),
+            },
+            Err(e) => self.files.error = Some(format!("{}\n{e}", self.t("visio.export_failed"))),
+        }
+    }
+}

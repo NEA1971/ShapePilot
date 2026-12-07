@@ -65,6 +65,66 @@ impl Picture {
     }
 }
 
+/// Something from another program that this one keeps but cannot show (an EMF picture, an
+/// embedded Excel table …): shown as a placeholder, written back unchanged on export to Visio.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Foreign {
+    /// The attributes of Visio's ForeignData element (ForeignType, ObjectType …), as they were.
+    pub attrs: Vec<(String, String)>,
+    /// The data in the store ([`get`]).
+    pub data: String,
+    /// The picture an embedded object shows (in the store), if it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+    /// Parts cut away at the left, bottom, right and top, as for a [`Picture`].
+    pub crop: [f64; 4],
+    /// The placeholder's own label (not written back as text).
+    pub label: String,
+}
+
+impl Foreign {
+    /// Bring values into safe ranges (they may come from a file).
+    pub fn sanitize(&mut self) {
+        self.attrs.truncate(50);
+        for (k, v) in &mut self.attrs {
+            k.truncate(100);
+            v.truncate(1000);
+        }
+        self.data.truncate(64);
+        let mut p = Picture { crop: self.crop, ..Picture::default() };
+        p.sanitize();
+        self.crop = p.crop;
+        self.label.truncate(200);
+    }
+
+    /// The Visio foreign type (EnhMetaFile, Object …).
+    pub fn kind(&self) -> &str {
+        self.attrs.iter().find(|(k, _)| k == "ForeignType").map_or("", |(_, v)| v.as_str())
+    }
+}
+
+/// Formats kept without being shown (see [`Foreign`]).
+pub const RAW_EXTS: [&str; 9] = ["emf", "wmf", "bin", "xlsx", "xlsm", "docx", "pptx", "vsdx", "dat"];
+
+/// Keep data of another program (format `ext` from [`RAW_EXTS`], else "dat"); its id, or `None`
+/// if too large.
+pub fn put_raw(bytes: Vec<u8>, ext: &str) -> Option<String> {
+    if bytes.len() > MAX_BYTES || bytes.is_empty() {
+        return None;
+    }
+    let ext = ext.to_ascii_lowercase();
+    let ext = if RAW_EXTS.contains(&ext.as_str()) { ext } else { "dat".to_string() };
+    let id = format!("{:016x}.{ext}", hash(&bytes));
+    store().entry(id.clone()).or_insert_with(|| Arc::new(bytes));
+    Some(id)
+}
+
+/// Whether a stored item is a picture this program can show (not [`RAW_EXTS`] data).
+pub fn is_picture(id: &str) -> bool {
+    !RAW_EXTS.contains(&format_of(id))
+}
+
 /// The format of picture bytes by their first bytes, as a file extension.
 pub fn sniff(b: &[u8]) -> Option<&'static str> {
     if b.starts_with(&[0x89, b'P', b'N', b'G']) {
@@ -126,7 +186,7 @@ pub fn dims(b: &[u8]) -> Option<(u32, u32)> {
 /// Whether an id is one this program gives out (hex hash, dot, format): safe as a file name.
 pub fn valid_id(id: &str) -> bool {
     let Some((hash, ext)) = id.split_once('.') else { return false };
-    hash.len() == 16 && hash.bytes().all(|c| c.is_ascii_hexdigit()) && matches!(ext, "png" | "jpg" | "gif" | "bmp" | "webp" | "tif")
+    hash.len() == 16 && hash.bytes().all(|c| c.is_ascii_hexdigit()) && (matches!(ext, "png" | "jpg" | "gif" | "bmp" | "webp" | "tif") || RAW_EXTS.contains(&ext))
 }
 
 /// The format of a stored picture (its id's extension).
@@ -171,6 +231,10 @@ pub fn used<'a>(shapes: impl IntoIterator<Item = &'a Shape>) -> BTreeSet<String>
         if let Some(p) = &s.image {
             out.insert(p.id.clone());
         }
+        if let Some(f) = &s.foreign {
+            out.insert(f.data.clone());
+            out.extend(f.preview.clone());
+        }
         if depth < crate::shapes::MAX_DEPTH {
             for c in &s.children {
                 walk(c, depth + 1, out);
@@ -209,7 +273,7 @@ pub fn read_zip<R: Read + std::io::Seek>(z: &mut zip::ZipArchive<R>) -> usize {
         }
         let Ok(f) = z.by_name(name) else { continue };
         let mut bytes = Vec::new();
-        if f.take(MAX_BYTES as u64).read_to_end(&mut bytes).is_err() || sniff(&bytes).is_none() {
+        if f.take(MAX_BYTES as u64).read_to_end(&mut bytes).is_err() || (is_picture(id) && sniff(&bytes).is_none()) {
             continue;
         }
         store().insert(id.to_string(), Arc::new(bytes));
