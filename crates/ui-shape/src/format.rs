@@ -351,14 +351,12 @@ fn stroke_path(painter: &egui::Painter, pts: Vec<Pos2>, closed: bool, stroke: St
 fn cap_at(painter: &egui::Painter, p: Pos2, dir: egui::Vec2, stroke: Stroke, cap: LineCap) {
     let r = stroke.width / 2.0;
     match cap {
-        LineCap::Flat => {}
+        // "Eckig" lengthens the line itself (see the callers).
+        LineCap::Flat | LineCap::Square => {
+            let _ = dir;
+        }
         LineCap::Round => {
             painter.circle_filled(p, r, stroke.color);
-        }
-        LineCap::Square => {
-            let n = egui::vec2(-dir.y, dir.x) * r;
-            let f = dir * r;
-            painter.add(EShape::convex_polygon(vec![p + n, p + n + f, p - n + f, p - n], stroke.color, Stroke::NONE));
         }
     }
 }
@@ -368,8 +366,20 @@ fn stroke_path_plain(painter: &egui::Painter, pts: Vec<Pos2>, closed: bool, stro
         return;
     }
     if look.segs.is_empty() {
+        let mut pts = pts;
         let (first, second) = (pts[0], pts[1]);
-        let (last, before) = (pts[pts.len() - 1], pts[pts.len() - 2]);
+        let n = pts.len();
+        let (last, before) = (pts[n - 1], pts[n - 2]);
+        // "Eckig": the line itself goes on by half its width (no seam at the end).
+        if look.cap == LineCap::Square {
+            let r = stroke.width / 2.0;
+            if ends[0] {
+                pts[0] = first + (first - second).normalized() * r;
+            }
+            if ends[1] {
+                pts[n - 1] = last + (last - before).normalized() * r;
+            }
+        }
         painter.add(if closed { EShape::closed_line(pts, stroke) } else { EShape::line(pts, stroke) });
         if ends[0] {
             cap_at(painter, first, (first - second).normalized(), stroke, look.cap);
@@ -389,8 +399,15 @@ fn stroke_path_plain(painter: &egui::Painter, pts: Vec<Pos2>, closed: bool, stro
     for (a, b) in dashes {
         let (pa, da) = point_at(&path, &cum, a);
         let (pb, db) = point_at(&path, &cum, b);
-        if b - a > 0.05 {
-            let d = sub_path(&path, &cum, a, b);
+        if b - a > 0.05 || look.cap == LineCap::Square {
+            let mut d = sub_path(&path, &cum, a, b);
+            // "Eckig": the dash itself is half a width longer at both ends.
+            if look.cap == LineCap::Square {
+                let r = stroke.width / 2.0;
+                let n = d.len();
+                d[0] = pa - da * r;
+                d[n - 1] = pb + db * r;
+            }
             if d.len() == 2 {
                 painter.line_segment([d[0], d[1]], stroke);
             } else {

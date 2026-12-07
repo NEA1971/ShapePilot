@@ -186,15 +186,15 @@ pub struct Shadow {
 
 impl Default for Shadow {
     fn default() -> Self {
-        Shadow { color: [128, 128, 128], dx: 2.0, dy: -2.0, transparency: 0 }
+        Shadow { color: [128, 128, 128], dx: 0.2, dy: -0.2, transparency: 0 }
     }
 }
 
 impl Shadow {
     pub fn sanitize(&mut self) {
         let fin = |v: f64, d: f64| if v.is_finite() { v.clamp(-1000.0, 1000.0) } else { d };
-        self.dx = fin(self.dx, 2.0);
-        self.dy = fin(self.dy, -2.0);
+        self.dx = fin(self.dx, 0.2);
+        self.dy = fin(self.dy, -0.2);
         self.transparency = self.transparency.min(100);
     }
 
@@ -777,7 +777,7 @@ mod tests {
         let mut st = Style { dash_scale: 9000.0, shadow: Some(Shadow { transparency: 200, dx: f64::NAN, ..Shadow::default() }), ..Style::default() };
         st.sanitize();
         assert_eq!(st.dash_scale, 400.0);
-        assert_eq!(st.shadow.as_ref().map(|s| (s.transparency, s.dx)), Some((100, 2.0)));
+        assert_eq!(st.shadow.as_ref().map(|s| (s.transparency, s.dx)), Some((100, 0.2)));
         assert_eq!(Shadow { transparency: 50, ..Shadow::default() }.alpha(), 127);
     }
 }
