@@ -16,6 +16,8 @@ cadcraft-shapes = { workspace = true }
 craft-pdf = { workspace = true, features = ["write"] }
 # Update check: GitHub requests through the system proxy and checked downloads.
 craft-update = { workspace = true }
+# Printing under Windows (the one crate with unsafe code).
+shapepilot-winprint = { workspace = true }
 egui = { workspace = true }
 # Pictures: PNG, JPEG, BMP, TIFF through image; GIF and WebP with their own decoders (both are
 # already used by the PDF writer).

@@ -89,6 +89,19 @@ pub fn of_pdf_key(t: TextureId) -> Option<String> {
     }
 }
 
+/// The picture shown with texture `t` (a screen texture or a [`pdf_key`]).
+pub fn of_texture(t: TextureId) -> Option<String> {
+    if let Some(id) = of_pdf_key(t) {
+        return Some(id);
+    }
+    cache().slots.iter().find(|(_, s)| matches!(s, Slot::Ready(h) if h.id() == t)).map(|(k, _)| k.clone())
+}
+
+/// Whether a picture is still being read.
+pub fn loading() -> bool {
+    cache().slots.values().any(|s| matches!(s, Slot::Loading))
+}
+
 /// RGBA pixels of a picture (first frame), and its size.
 pub fn rgba(bytes: &[u8]) -> Option<(Vec<u8>, (u32, u32))> {
     let (w, h, px) = match media::sniff(bytes)? {

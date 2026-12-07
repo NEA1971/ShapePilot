@@ -170,6 +170,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("view.whole_page", "maximize"),
     c("view.page_width", "move-horizontal"),
     c("view.zoom_100", "scan"),
+    c("view.preview", "eye"),
     c("window.stencils", "shapes"),
     c("window.doc_stencil", "book-open"),
     c("window.size_position", "move"),
@@ -276,6 +277,7 @@ pub fn is_active(id: &str) -> bool {
                 | "view.zoom_100"
                 | "view.whole_page"
                 | "view.page_width"
+                | "view.preview"
                 | "file.page_setup"
                 | "edit.undo"
                 | "edit.copy"
@@ -613,7 +615,7 @@ pub const TABS: &[Tab] = &[
             },
             Group {
                 title: "grp.zoom",
-                items: &[Large("view.zoom_100"), IconRows(&[&["view.zoom_in", "view.zoom_out"], &["view.whole_page", "view.page_width"]])],
+                items: &[Large("view.zoom_100"), IconRows(&[&["view.zoom_in", "view.zoom_out"], &["view.whole_page", "view.page_width"]]), Large("view.preview")],
             },
             Group {
                 title: "grp.window",
@@ -664,6 +666,7 @@ pub const BACKSTAGE: &[Option<&str>] = &[
     Some("file.close"),
     None,
     Some("file.page_setup"),
+    Some("view.preview"),
     Some("file.print"),
     Some("file.properties"),
     None,
@@ -702,6 +705,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("file.close"),
             S,
             M("file.page_setup"),
+            M("view.preview"),
             M("file.print"),
             S,
             M("file.properties"),
@@ -745,6 +749,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("view.zoom_out"),
             M("view.whole_page"),
             M("view.page_width"),
+            M("view.preview"),
             S,
             M("window.size_position"),
             M("window.pan_zoom"),

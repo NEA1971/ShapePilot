@@ -6,6 +6,8 @@ and order; requirements per version live outside this repository.
 
 ## Rules that still apply from CADCraft
 - **Never crash.** No `unwrap`/`expect`/`panic!`/`unreachable!`/`todo!` in non-test code, no `unsafe`.
+  Exception (decided by the owner, 07.12.2026): `crates/winprint` (`shapepilot-winprint`) may use `unsafe`
+  for the Windows print calls (PrintDlgW, GDI), each block with a `SAFETY:` comment; no other crate.
 - **Layering:** nothing below the UI crate depends on egui/eframe/winit/wgpu/rfd. The UI is swappable.
 - **Assets:** every file asset is original or openly licensed and listed in `ATTRIBUTION.md`.
 - **Licences:** dependencies stay within MIT, Apache-2.0, BSD, ISC, OFL, CC0/CC-BY(-SA) and similar permissive licences.

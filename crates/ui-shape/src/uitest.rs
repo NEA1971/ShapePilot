@@ -615,3 +615,39 @@ fn a_device_snaps_into_a_cabinet_and_moves_with_it() {
     assert_eq!(d.conn_points()[0], c.conn_points()[1], "the device moved with the cabinet");
     assert!((c.pin.0 - 75.0).abs() < 0.6, "the cabinet moved: {:?}", c.pin);
 }
+
+#[test]
+fn page_view_opens_turns_pages_and_closes() {
+    let mut h = H::new();
+    crate::keys::set_overrides(&std::collections::BTreeMap::new());
+    h.add(Shape::from_drag(0, Kind::Rect, (20.0, 20.0), (40.0, 40.0)));
+    h.app.add_page();
+    h.app.switch_page(0);
+    key(&mut h, egui::Key::F2, egui::Key::F2, Modifiers::COMMAND);
+    let pv = |h: &H| h.app.output.preview.as_ref().map(|p| (p.at, p.zoom));
+    assert!(pv(&h).is_some_and(|(at, z)| at == 0 && z > 0.0), "Ctrl+F2 opens the page view on the whole page: {:?}", pv(&h));
+    key(&mut h, egui::Key::PageDown, egui::Key::PageDown, Modifiers::NONE);
+    assert_eq!(pv(&h).map(|p| p.0), Some(1), "Page Down: next page");
+    key(&mut h, egui::Key::PageDown, egui::Key::PageDown, Modifiers::NONE);
+    assert_eq!(pv(&h).map(|p| p.0), Some(1), "stays on the last page");
+    assert_eq!(h.app.current, 0, "the drawing stays on its page");
+    // The wheel zooms.
+    let z = pv(&h).map_or(0.0, |p| p.1);
+    h.frame(vec![Event::PointerMoved(pos2(700.0, 500.0))]);
+    h.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, 120.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown }]);
+    for _ in 0..10 {
+        h.frame(vec![]);
+    }
+    assert!(pv(&h).is_some_and(|p| p.1 > z), "the wheel zooms in");
+    h.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+    assert!(h.app.output.preview.is_none(), "Esc closes");
+    // From the print window: back there when closed.
+    h.app.run("file.print");
+    h.frame(vec![]);
+    assert!(h.app.output.print.is_some());
+    let d = h.app.output.print.take().unwrap_or_else(|| unreachable!());
+    h.app.preview_from_print(d, vec![0, 1]);
+    h.frame(vec![]);
+    h.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+    assert!(h.app.output.preview.is_none() && h.app.output.print.is_some(), "closing goes back to the print window");
+}

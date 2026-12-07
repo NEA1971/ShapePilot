@@ -23,6 +23,8 @@ mod arrange;
 mod stencils;
 mod fonts;
 pub mod output;
+mod preview;
+mod raster;
 mod format;
 mod framedlg;
 pub use cadcraft_shapes::doc;
@@ -520,6 +522,16 @@ impl ShapeApp {
         self.files_frame(ui.ctx());
         self.dropped_files(ui.ctx());
         self.crop_frame(ui.ctx());
+        if self.output.preview.is_some() {
+            // The page view takes the window: no menus, sidebars or drawing area.
+            self.preview_screen(ui);
+            self.about(ui.ctx());
+            self.dialogs(ui.ctx());
+            self.system_frame(ui.ctx());
+            self.file_windows(ui.ctx());
+            self.output_windows(ui.ctx());
+            return;
+        }
         self.keys(ui.ctx());
         if self.mode == Mode::ClassicMenu {
             self.classic_menu(ui, &mut clicked);
@@ -899,6 +911,7 @@ impl ShapeApp {
             "view.zoom_out" => self.zoom_center(0.8),
             "view.zoom_100" => self.canvas.view.zoom = page::ZOOM_100,
             "view.whole_page" => self.canvas.fit = Some(canvas::Fit::WholePage),
+            "view.preview" => self.open_preview(),
             "view.page_width" => self.canvas.fit = Some(canvas::Fit::PageWidth),
             "page.orientation" => self.page.landscape = !self.page.landscape,
             "file.page_setup" | "page.size" | "page.scale" | "page.units" => self.open_dialog("file.page_setup"),
@@ -1587,6 +1600,9 @@ impl ShapeApp {
     /// Zoom slider with percent and the fit buttons, right in the status bar (right to left).
     fn zoom_control(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
         let lang = self.lang;
+        if widgets::icon_button(ui, commands::icon("view.preview"), true).on_hover_text(tr(lang, "view.preview")).clicked() {
+            *clicked = Some("view.preview".to_string());
+        }
         if widgets::icon_button(ui, commands::icon("view.whole_page"), true).on_hover_text(tr(lang, "view.whole_page")).clicked() {
             *clicked = Some("view.whole_page".to_string());
         }

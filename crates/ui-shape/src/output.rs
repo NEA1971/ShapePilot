@@ -5,8 +5,8 @@
 //! embedded font glyphs at the places egui laid them out. The PDF page is the sheet itself (1:1,
 //! no margins); for printing the sheet is put on the paper (1:1 or fitted into the printable area).
 //!
-//! Printing goes through CUPS (`lpstat`, `lp`); on Windows the PDF opens in the default PDF program
-//! for now.
+//! Printing goes through CUPS (`lpstat`, `lp`). On Windows the Windows print dialog chooses the
+//! printer, and each page goes to it as a picture ([`crate::raster`], `shapepilot-winprint`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -110,6 +110,40 @@ enum Goal {
     Print { printer: String, paper: String, copies: u32, paper_mm: (f32, f32), fit: bool, margins: [f32; 4] },
     /// Windows: open the PDF in the default program.
     Open,
+    /// Windows: the pages as pictures to the printer chosen in the Windows print dialog (kept in
+    /// [`WIN_PRINTER`]).
+    WinPrint { device: shapepilot_winprint::Device, fit: bool },
+}
+
+thread_local! {
+    /// The printer of a Windows print job waiting for its fonts.
+    static WIN_PRINTER: std::cell::RefCell<Option<shapepilot_winprint::Printer>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Highest resolution of a page picture for the printer, dots per inch.
+const WIN_DPI: f32 = 300.0;
+
+/// How a page lies on the printer's paper.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WinPage {
+    /// Picture pixels per mm of the sheet.
+    pub z: f32,
+    /// Turned a quarter (landscape sheet on portrait paper or the other way round).
+    pub turn: bool,
+    /// Where the picture goes, device pixels from the printable area's corner: x, y, width, height.
+    pub dest: (i32, i32, i32, i32),
+}
+
+/// Place a sheet (mm) on the printer's paper: originally (centred) or fitted into the printable part.
+pub fn win_page(sheet: (f32, f32), d: &shapepilot_winprint::Device, fit: bool) -> WinPage {
+    let paper = d.paper_mm();
+    let turn = (sheet.0 > sheet.1 && paper.0 < paper.1) || (sheet.0 < sheet.1 && paper.0 > paper.1);
+    let placed = if turn { (sheet.1, sheet.0) } else { sheet };
+    let (s, (x, y), _) = place(placed, paper, d.margins_mm(), fit);
+    let (kx, ky) = (d.dpi.0.max(1) as f32 / 25.4, d.dpi.1.max(1) as f32 / 25.4);
+    let z = s * (d.dpi.0.max(1) as f32).min(WIN_DPI) / 25.4;
+    let dest = ((x * kx).round() as i32 - d.offset.0, (y * ky).round() as i32 - d.offset.1, (placed.0 * s * kx).round() as i32, (placed.1 * s * ky).round() as i32);
+    WinPage { z, turn, dest }
 }
 
 /// An output waiting for fonts.
@@ -129,10 +163,12 @@ pub struct Output {
     pub print: Option<PrintDlg>,
     pub job: Option<Job>,
     pub prefs: PrintPrefs,
+    /// The page view (Seitenansicht).
+    pub preview: Option<crate::preview::Preview>,
 }
 
 /// A colour in the output.
-fn map_color(c: Color32, mode: ColorMode, fill: bool) -> (Rgb, f32) {
+pub(crate) fn map_color(c: Color32, mode: ColorMode, fill: bool) -> (Rgb, f32) {
     let [r, g, b, a] = c.to_srgba_unmultiplied();
     let alpha = f32::from(a) / 255.0;
     let lum = || (0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b)).round().clamp(0.0, 255.0) as u8;
@@ -686,18 +722,24 @@ impl ShapeApp {
     /// Paint page `i` into shapes that are not shown, at [`Z`] units per mm, y down from the top
     /// left corner of the sheet.
     pub(crate) fn capture_page(&self, ctx: &egui::Context, i: usize, mode: ColorMode, salt: u64) -> ((f32, f32), Vec<EShape>) {
+        self.capture_page_at(ctx, i, mode, salt, Z, true)
+    }
+
+    /// Paint page `i` at `z` units per mm; `exact` as for PDF (concave fills as one path, pictures
+    /// as keys), otherwise as on the screen.
+    pub(crate) fn capture_page_at(&self, ctx: &egui::Context, i: usize, mode: ColorMode, salt: u64, z: f32, exact: bool) -> ((f32, f32), Vec<EShape>) {
         let Some((settings, frame, shapes)) = self.page_data(i) else { return ((0.0, 0.0), Vec::new()) };
         let (w, h) = settings.size_mm();
         let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new(("sp_capture", i, salt)));
         let painter = egui::Painter::new(ctx.clone(), layer, egui::Rect::NOTHING);
-        let to = |p: (f32, f32)| pos2(p.0 * Z, (h - p.1) * Z);
+        let to = |p: (f32, f32)| pos2(p.0 * z, (h - p.1) * z);
         if let Some(t) = &frame {
             let info = self.page_info_for(i, &settings);
-            crate::pages::paint_frame_on(&painter, t, (w, h), &self.doc, &info, Z, to, self.doc_lang());
+            crate::pages::paint_frame_on(&painter, t, (w, h), &self.doc, &info, z, to, self.doc_lang());
         }
         let to64 = |p: crate::shapes::P| to((p.0 as f32, p.1 as f32));
         for s in &shapes {
-            crate::format::paint_shape_as(&painter, &styled(s, mode), &to64, Z, &self.fonts, false, true);
+            crate::format::paint_shape_as(&painter, &styled(s, mode), &to64, z, &self.fonts, false, exact);
         }
         let out = ctx.graphics(|g| g.get(layer).map(|l| l.all_entries().map(|c| c.shape.clone()).collect()).unwrap_or_default());
         ((w, h), out)
@@ -798,7 +840,7 @@ impl ShapeApp {
         let n = self.pages.len();
         let sheet = self.page.size_mm();
         let mut open = true;
-        let (mut ok, mut cancel) = (false, false);
+        let (mut ok, mut cancel, mut look) = (false, false, false);
         egui::Window::new(tr(lang, "out.print_title")).id(egui::Id::new("sp_print_dlg")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
@@ -833,12 +875,10 @@ impl ShapeApp {
                     }
                     pages_ui(ui, lang, &mut d.pages, &mut d.from, &mut d.to, n);
                     ui.add_space(6.0);
-                    if !cfg!(windows) {
-                        ui.strong(tr(lang, "out.size"));
-                        ui.radio_value(&mut d.prefs.fit, false, tr(lang, "out.original"));
-                        ui.radio_value(&mut d.prefs.fit, true, tr(lang, "out.fit"));
-                        ui.add_space(6.0);
-                    }
+                    ui.strong(tr(lang, "out.size"));
+                    ui.radio_value(&mut d.prefs.fit, false, tr(lang, "out.original"));
+                    ui.radio_value(&mut d.prefs.fit, true, tr(lang, "out.fit"));
+                    ui.add_space(6.0);
                     color_ui(ui, lang, &mut d.prefs.color);
                     if !cfg!(windows) {
                         ui.add_space(6.0);
@@ -870,22 +910,60 @@ impl ShapeApp {
             });
             ui.separator();
             ui.horizontal(|ui| {
-                ok = ui.add_enabled(cfg!(windows) || !d.printers.is_empty(), egui::Button::new(tr(lang, "out.print"))).clicked();
+                let print = if cfg!(windows) { tr(lang, "file.print") } else { tr(lang, "out.print") };
+                ok = ui.add_enabled(cfg!(windows) || !d.printers.is_empty(), egui::Button::new(print)).clicked();
+                look = ui.button(tr(lang, "out.preview")).on_hover_text(tr(lang, "out.preview_tip")).clicked();
                 cancel = ui.button(tr(lang, "dlg.cancel")).clicked();
             });
         });
         if (d.found_for.0 != d.prefs.printer || d.found_for.1 != d.prefs.paper) && !cfg!(windows) {
             refresh_margins(&mut d);
         }
+        if look {
+            self.output.prefs = d.prefs.clone();
+            let pages = self.chosen(d.pages, d.from, d.to);
+            self.output.print = None;
+            self.preview_from_print(d, pages);
+            return;
+        }
         if ok {
             let pages = self.chosen(d.pages, d.from, d.to);
             let goal = if cfg!(windows) {
-                Goal::Open
+                // The Windows print dialog: printer, paper, orientation and copies.
+                match shapepilot_winprint::Printer::choose() {
+                    Ok(Some(p)) => {
+                        let device = p.device();
+                        if device.dpi.0 <= 0 || device.dpi.1 <= 0 || device.paper.0 <= 0 || device.paper.1 <= 0 {
+                            self.files.error = Some(format!("{}\n{}", tr(lang, "out.print_failed"), tr(lang, "out.no_device")));
+                            None
+                        } else {
+                            WIN_PRINTER.with(|c| *c.borrow_mut() = Some(p));
+                            Some(Goal::WinPrint { device, fit: d.prefs.fit })
+                        }
+                    }
+                    // Cancelled: back to our window.
+                    Ok(None) => None,
+                    Err(shapepilot_winprint::PrintError::NoPrinter) => {
+                        self.files.error = Some(tr(lang, "out.no_printer_win").to_string());
+                        None
+                    }
+                    Err(e) => {
+                        self.files.error = Some(format!("{}\n{e}", tr(lang, "out.print_failed")));
+                        None
+                    }
+                }
             } else {
-                Goal::Print { printer: d.prefs.printer.clone(), paper: d.prefs.paper.clone(), copies: d.copies, paper_mm: paper_mm(&d.prefs.paper), fit: d.prefs.fit, margins: effective_margins(&d) }
+                Some(Goal::Print { printer: d.prefs.printer.clone(), paper: d.prefs.paper.clone(), copies: d.copies, paper_mm: paper_mm(&d.prefs.paper), fit: d.prefs.fit, margins: effective_margins(&d) })
             };
-            self.output.job = Some(Job { goal, pages, color: d.prefs.color, tries: 0, loads: u64::MAX });
             self.output.prefs = d.prefs.clone();
+            match goal {
+                Some(goal) => self.output.job = Some(Job { goal, pages, color: d.prefs.color, tries: 0, loads: u64::MAX }),
+                None if cfg!(windows) && self.files.error.is_none() => {
+                    self.output.print = Some(d);
+                    return;
+                }
+                None => {}
+            }
         }
         self.output.print = if ok || cancel || !open { None } else { Some(d) };
     }
@@ -896,14 +974,34 @@ impl ShapeApp {
         let loads = self.fonts.loads();
         let mut captured = Vec::new();
         for (k, i) in job.pages.iter().enumerate() {
-            captured.push(self.capture_page(ctx, *i, job.color, k as u64));
+            captured.push(match &job.goal {
+                Goal::WinPrint { device, fit } => {
+                    let sheet = self.page_data(*i).map(|d| d.0.size_mm()).unwrap_or((210.0, 297.0));
+                    let wp = win_page(sheet, device, *fit);
+                    self.capture_page_at(ctx, *i, job.color, k as u64, wp.z, false)
+                }
+                _ => self.capture_page(ctx, *i, job.color, k as u64),
+            });
         }
-        if (loads != job.loads || self.fonts.loads() != loads) && job.tries < MAX_TRIES {
+        let pictures = matches!(job.goal, Goal::WinPrint { .. }) && crate::pictures::loading();
+        if (loads != job.loads || self.fonts.loads() != loads || pictures) && job.tries < MAX_TRIES {
             // Fonts were asked for: they are there from a later frame.
             job.tries += 1;
             job.loads = self.fonts.loads();
             self.output.job = Some(job);
             ctx.request_repaint();
+            return;
+        }
+        if let Goal::WinPrint { device, fit } = job.goal {
+            let title = self.doc_name();
+            let lang = self.lang;
+            match WIN_PRINTER.with(|c| c.borrow_mut().take()) {
+                Some(p) => match win_print(ctx, p, &title, captured, &device, fit, job.color) {
+                    Ok(()) => self.set_status(tr(lang, "out.printed_win").to_string()),
+                    Err(e) => self.files.error = Some(format!("{}\n{e}", tr(lang, "out.print_failed"))),
+                },
+                None => self.files.error = Some(tr(lang, "out.print_failed").to_string()),
+            }
             return;
         }
         let defs = ctx.fonts(|f| f.definitions().clone());
@@ -928,6 +1026,7 @@ impl ShapeApp {
             }
         };
         match job.goal {
+            Goal::WinPrint { .. } => {}
             Goal::File(f) => match crate::doc::save_file(&f, &bytes, &crate::doc::Backup::None) {
                 Ok(_) => self.set_status(tr(lang, "out.pdf_done").replace("{}", &crate::docfile::file_name(&f))),
                 Err(e) => self.files.error = Some(format!("{}\n{}\n{e}", tr(lang, "out.failed"), f.display())),
@@ -953,6 +1052,51 @@ impl ShapeApp {
     }
 }
 
+/// Print captured pages (painted at their [`win_page`] size) as pictures, band by band.
+fn win_print(ctx: &egui::Context, mut p: shapepilot_winprint::Printer, title: &str, pages: Vec<((f32, f32), Vec<EShape>)>, d: &shapepilot_winprint::Device, fit: bool, mode: ColorMode) -> Result<(), String> {
+    p.start(title)?;
+    let ppp = ctx.pixels_per_point();
+    for (sheet, mut shapes) in pages {
+        let wp = win_page(sheet, d, fit);
+        let (w, h) = (((sheet.0 * wp.z).ceil() as usize).max(1), ((sheet.1 * wp.z).ceil() as usize).max(1));
+        crate::raster::map_shapes(&mut shapes, mode);
+        let clipped = shapes.into_iter().map(|shape| egui::epaint::ClippedShape { clip_rect: egui::Rect::EVERYTHING, shape }).collect();
+        let prims = ctx.tessellate(clipped, ppp);
+        // The font atlas after the tessellation (it holds every glyph of the page by now).
+        let mut atlas = Some(crate::raster::Tex::new(&ctx.fonts(|f| f.image())));
+        let mut pictures: HashMap<egui::TextureId, Option<crate::raster::Tex>> = HashMap::new();
+        let mut texture = |t: egui::TextureId| -> Option<crate::raster::Tex> {
+            if t == egui::TextureId::default() {
+                return atlas.take();
+            }
+            pictures
+                .entry(t)
+                .or_insert_with(|| {
+                    let id = crate::pictures::of_texture(t)?;
+                    let bytes = crate::media::get(&id)?;
+                    crate::pictures::decode(&bytes, 4096).map(|(img, _)| crate::raster::Tex::new(&img))
+                })
+                .take()
+        };
+        let scene = crate::raster::Scene::new(prims, (w, h), wp.turn, &mut texture);
+        p.start_page()?;
+        let (pw, ph) = (scene.width, scene.height);
+        let rows = (8_000_000 / pw.max(1)).clamp(16, 1024);
+        let (x, y, dw, dh) = wp.dest;
+        let mut y0 = 0;
+        while y0 < ph {
+            let y1 = (y0 + rows).min(ph);
+            let band = scene.band(y0, y1);
+            let top = y + (y0 as f64 * f64::from(dh) / ph as f64).round() as i32;
+            let bottom = y + (y1 as f64 * f64::from(dh) / ph as f64).round() as i32;
+            p.picture(&band, pw as i32, (y1 - y0) as i32, (x, top, dw, (bottom - top).max(1)))?;
+            y0 = y1;
+        }
+        p.end_page()?;
+    }
+    p.finish()
+}
+
 /// Send a PDF to a CUPS printer.
 fn lp(printer: &str, paper: &str, copies: u32, title: &str, f: &Path) -> Result<(), String> {
     let out = std::process::Command::new("lp")
@@ -976,7 +1120,7 @@ fn open_with_system(f: &Path) -> Result<(), String> {
     r.map(|_| ()).map_err(|e| e.to_string())
 }
 
-fn paper_mm(name: &str) -> (f32, f32) {
+pub(crate) fn paper_mm(name: &str) -> (f32, f32) {
     PAPERS.iter().find(|p| p.0 == name).map(|p| (p.1, p.2)).unwrap_or((210.0, 297.0))
 }
 
@@ -990,7 +1134,7 @@ fn refresh_margins(d: &mut PrintDlg) {
 }
 
 /// The margins in use: the printer's, or the ones set by hand.
-fn effective_margins(d: &PrintDlg) -> [f32; 4] {
+pub(crate) fn effective_margins(d: &PrintDlg) -> [f32; 4] {
     match d.found {
         Some(m) if !d.prefs.manual => m,
         _ => d.prefs.margins,

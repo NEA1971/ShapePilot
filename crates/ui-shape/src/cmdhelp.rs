@@ -151,6 +151,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("view.zoom_in", "Vergrößert die Ansicht.", "Zooms in."),
     ("view.zoom_out", "Verkleinert die Ansicht.", "Zooms out."),
     ("view.whole_page", "Zeigt die ganze Seite im Fenster.", "Fits the whole page in the window."),
+    ("view.preview", "Seitenansicht: zeigt die Seiten so, wie sie gedruckt werden – ohne Raster, Hilfslinien und Markierungen; Mausrad zoomt, Ziehen verschiebt, Bild↑/↓ blättert, Esc schließt.", "Print preview: shows the pages as they are printed – without grid, guides and selection; the wheel zooms, dragging moves, Page Up/Down turns pages, Esc closes."),
     ("view.page_width", "Zeigt die Seite in voller Fensterbreite.", "Fits the page width in the window."),
     ("view.zoom_100", "Zeigt die Zeichnung in Originalgröße.", "Shows the drawing at actual size."),
     ("window.stencils", "Blendet die Schablonen ein oder aus.", "Shows or hides the stencils."),
