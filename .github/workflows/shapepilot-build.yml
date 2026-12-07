@@ -108,9 +108,11 @@ jobs:
             ShapePilot-*-setup.exe
           retention-days: 30
 
-  # Bei einem Versions-Tag: GitHub-Release mit AppImage, Setup, ZIP und Prüfsummen.
+  # GitHub-Release mit AppImage, Setup, ZIP und Prüfsummen (wie bei PanePilot): bei einem Push
+  # auf main, sobald packaging/release-notes/<Version>.md da ist und es das Release v<Version>
+  # noch nicht gibt; außerdem bei einem Versions-Tag oder von Hand mit dem Haken "release".
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]
     runs-on: ubuntu-22.04
     permissions:
@@ -132,12 +134,22 @@ jobs:
           esac
           if [ "$VER" != "$CARGO_VER" ]; then echo "Tag $VER passt nicht zu Cargo.toml $CARGO_VER"; exit 1; fi
           TAG=v$VER
+          NOTES=packaging/release-notes/$VER.md
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG gibt es schon – nichts zu tun."; exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ] && [ ! -f "$NOTES" ]; then
+            echo "Keine Release-Beschreibung $NOTES – kein Release."; exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${{ inputs.release }}" != "true" ]; then
+            echo "Ohne Haken release – kein Release."; exit 0
+          fi
           cd dist
           ls -l
           sha256sum ShapePilot-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          NOTES=../packaging/release-notes/$VER.md
+          NOTES=../$NOTES
           [ -f "$NOTES" ] || NOTES=/dev/null
           PRE=""
-          case "$VER" in 0.*) PRE="--prerelease";; esac
+          case "$VER" in 0.*) PRE="--prerelease";; *) PRE="--latest";; esac
           gh release create "$TAG" --target "$GITHUB_SHA" --title "ShapePilot $VER" --notes-file "$NOTES" $PRE ShapePilot-* SHA256SUMS.txt
