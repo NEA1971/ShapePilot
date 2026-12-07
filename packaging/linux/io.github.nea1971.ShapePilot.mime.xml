@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type="image/vnd.dxf">
-    <comment>DXF drawing</comment>
-    <glob pattern="*.dxf"/>
+  <mime-type type="application/x-shapepilot-drawing">
+    <comment>ShapePilot drawing</comment>
+    <comment xml:lang="de">ShapePilot-Zeichnung</comment>
+    <icon name="io.github.nea1971.ShapePilot"/>
+    <glob pattern="*.spdx"/>
   </mime-type>
-  <mime-type type="image/vnd.dwg">
-    <comment>DWG drawing</comment>
-    <magic priority="50"><match type="string" value="AC10" offset="0"/></magic>
-    <glob pattern="*.dwg"/>
+  <mime-type type="application/x-shapepilot-template">
+    <comment>ShapePilot template</comment>
+    <comment xml:lang="de">ShapePilot-Vorlage</comment>
+    <icon name="io.github.nea1971.ShapePilot"/>
+    <glob pattern="*.sptx"/>
+  </mime-type>
+  <mime-type type="application/x-shapepilot-stencil">
+    <comment>ShapePilot stencil</comment>
+    <comment xml:lang="de">ShapePilot-Schablone</comment>
+    <icon name="io.github.nea1971.ShapePilot"/>
+    <glob pattern="*.spss"/>
   </mime-type>
 </mime-info>

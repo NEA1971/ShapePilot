@@ -42,6 +42,10 @@ mod pages;
 mod pictures;
 mod sidebar;
 mod widgets;
+mod cmdhelp;
+pub mod filetypes;
+mod system;
+pub mod updates;
 #[cfg(test)]
 mod uitest;
 
@@ -81,6 +85,8 @@ pub struct Requests {
     pub open_cad: bool,
     /// Open new ShapePilot windows: with a drawing or template, or blank (`None`).
     pub spawn: Vec<Option<std::path::PathBuf>>,
+    /// With `quit`: start this program (a new AppImage, the setup of an update) as the window closes.
+    pub launch: Option<std::path::PathBuf>,
 }
 
 /// How commands are offered.
@@ -238,6 +244,8 @@ pub struct ShapeApp {
     doc_masters: Vec<stencil::Master>,
     /// The Shapes window.
     stencils: stencils::Stencils,
+    /// File types, update check and command reference.
+    sys: system::Sys,
     /// A master dragged over the canvas.
     drop_hover: Option<stencil::Master>,
     /// Master bearbeiten: the master on its own page, and the question about its copies.
@@ -341,6 +349,7 @@ impl ShapeApp {
             click_pts: Vec::new(),
             doc_masters: Vec::new(),
             stencils: stencils::Stencils::default(),
+            sys: system::Sys::default(),
             drop_hover: None,
             master_edit: None,
             master_ask: None,
@@ -418,7 +427,8 @@ impl ShapeApp {
             self.snap_px.round(),
             self.rot_step,
             keys::to_setting(&keys::overrides())
-        )
+        ) + ";"
+            + &self.sys.settings()
     }
 
     /// Apply stored [`Self::settings`]; unknown parts and commands are ignored.
@@ -469,7 +479,9 @@ impl ShapeApp {
                         self.snap_px = px.clamp(2.0, 50.0);
                     }
                 }
-                _ => {}
+                other => {
+                    self.sys.apply(other, v.trim());
+                }
             }
         }
         // The drawing open at start is a new one.
@@ -535,6 +547,7 @@ impl ShapeApp {
         }
         self.about(ui.ctx());
         self.dialogs(ui.ctx());
+        self.system_frame(ui.ctx());
         self.frame_manager(ui.ctx());
         self.props_dialog(ui.ctx());
         self.color_dialog(ui.ctx());
@@ -751,6 +764,14 @@ impl ShapeApp {
             "help.about" => {
                 self.backstage = false;
                 self.show_about = true;
+            }
+            "help.commands" => {
+                self.backstage = false;
+                self.sys.cmdref = true;
+            }
+            "help.updates" => {
+                self.backstage = false;
+                self.sys.upd_request = true;
             }
             "tools.open_cad" => self.requests.open_cad = true,
             "view.ribbon_full" => self.mode = Mode::RibbonFull,
@@ -1055,7 +1076,7 @@ impl ShapeApp {
                         let help = ui.add(egui::Button::new("?").frame(false)).on_hover_text(self.t("help.button"));
                         let lang = self.lang;
                         egui::Popup::menu(&help).show(|ui| {
-                            for id in ["help.commands", "help.about"] {
+                            for id in ["help.commands", "help.updates", "help.about"] {
                                 let r = cmd_button(ui, lang, id, Look::Menu, commands::is_active(id), false);
                                 if r.clicked() {
                                     *clicked = Some(id.to_string());

@@ -234,6 +234,7 @@ pub const COMMANDS: &[Cmd] = &[
     // Help
     c("help.about", "circle-question-mark"),
     c("help.commands", "book-open"),
+    c("help.updates", "refresh-cw"),
 ];
 
 /// Switches that are kept as on/off state (Snap & Glue, grid, ortho, polar, stencil window).
@@ -262,6 +263,8 @@ pub fn is_active(id: &str) -> bool {
                 | "file.export_visio"
                 | "file.print"
                 | "help.about"
+                | "help.commands"
+                | "help.updates"
                 | "tools.language"
                 | "tools.open_cad"
                 | "view.ribbon_full"
@@ -664,6 +667,7 @@ pub const BACKSTAGE: &[Option<&str>] = &[
     Some("file.properties"),
     None,
     Some("tools.options"),
+    Some("help.updates"),
     Some("help.about"),
     Some("file.exit"),
 ];
@@ -905,7 +909,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("window.float_home"),
         ],
     ),
-    ("menu.help", &[M("help.commands"), S, M("help.about")]),
+    ("menu.help", &[M("help.commands"), M("help.updates"), S, M("help.about")]),
 ];
 
 /// Every command id in `entries`, including submenus.

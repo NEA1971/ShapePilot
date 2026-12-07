@@ -14,6 +14,8 @@ workspace = true
 cadcraft-shapes = { workspace = true }
 # PDF export and printing (krilla, pure Rust), the same writer the CAD interface plots with.
 craft-pdf = { workspace = true, features = ["write"] }
+# Update check: GitHub requests through the system proxy and checked downloads.
+craft-update = { workspace = true }
 egui = { workspace = true }
 # Pictures: PNG, JPEG, BMP, TIFF through image; GIF and WebP with their own decoders (both are
 # already used by the PDF writer).

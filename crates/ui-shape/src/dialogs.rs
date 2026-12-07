@@ -73,13 +73,16 @@ pub struct Settings {
     pub key_note: Option<String>,
     pub key_filter: String,
     pub only_bound: bool,
+    /// How often to look for updates, and what happens to the old AppImage.
+    pub upd_mode: crate::updates::Mode,
+    pub upd_old: crate::updates::OldFile,
 }
 
 impl Tab {
     /// The sections of the tab, in order, as shown in the list on the left.
     pub fn sections(self) -> &'static [&'static str] {
         match self {
-            Tab::General => &["ui", "mouse"],
+            Tab::General => &["ui", "mouse", "files", "updates"],
             Tab::Tools => &["turn", "snap", "glue", "ext"],
             Tab::Drawing => &["page", "grid", "rulers", "guides", "clines", "lang"],
             Tab::Saving => &["save", "folders"],
@@ -93,6 +96,8 @@ fn section_title(lang: Lang, id: &str) -> String {
     let key = match id {
         "ui" => "set.sec_ui",
         "mouse" => "set.sec_mouse",
+        "files" => "set.sec_files",
+        "updates" => "set.sec_updates",
         "turn" => "set.sec_turn",
         "snap" => "sg.snap",
         "glue" => "sg.glue",
@@ -519,6 +524,8 @@ impl ShapeApp {
             key_note: None,
             key_filter: String::new(),
             only_bound: false,
+            upd_mode: self.sys.upd_mode,
+            upd_old: self.sys.upd_old,
         })));
     }
 
@@ -644,6 +651,33 @@ impl ShapeApp {
                         ui.radio_value(&mut st.wheel, Wheel::Cad, tr(lang, "dlg.wheel_cad"));
                         ui.radio_value(&mut st.wheel, Wheel::Visio, tr(lang, "dlg.wheel_visio"));
                         ui.label(RichText::new(tr(lang, "dlg.wheel_hint")).weak().small().color(Color32::from_gray(90)));
+                        head(ui, "files");
+                        self.assoc_settings_ui(ui);
+                        head(ui, "updates");
+                        ui.label(tr(lang, "upd.mode"));
+                        for m in [crate::updates::Mode::Off, crate::updates::Mode::Daily, crate::updates::Mode::Start] {
+                            ui.radio_value(&mut st.upd_mode, m, tr(lang, match m {
+                                crate::updates::Mode::Off => "upd.mode_off",
+                                crate::updates::Mode::Daily => "upd.mode_daily",
+                                crate::updates::Mode::Start => "upd.mode_start",
+                            }));
+                        }
+                        if matches!(crate::filetypes::install(), crate::filetypes::Install::AppImage(_)) {
+                            ui.add_space(6.0);
+                            ui.label(tr(lang, "upd.old"));
+                            for o in [crate::updates::OldFile::Ask, crate::updates::OldFile::Trash, crate::updates::OldFile::Keep] {
+                                ui.radio_value(&mut st.upd_old, o, tr(lang, match o {
+                                    crate::updates::OldFile::Ask => "upd.old_ask",
+                                    crate::updates::OldFile::Trash => "upd.old_trash_opt",
+                                    crate::updates::OldFile::Keep => "upd.old_keep_opt",
+                                }));
+                            }
+                        }
+                        ui.add_space(6.0);
+                        if ui.button(tr(lang, "help.updates")).clicked() {
+                            self.sys.upd_request = true;
+                        }
+                        ui.label(RichText::new(tr(lang, "upd.privacy")).weak().small());
                     }
                     Tab::Tools => {
                         head(ui, "turn");
@@ -749,6 +783,8 @@ impl ShapeApp {
         }
         self.files.opts = st.save.clone();
         crate::keys::set_overrides(&st.keys);
+        self.sys.upd_mode = st.upd_mode;
+        self.sys.upd_old = st.upd_old;
     }
 
     /// While a command waits for its new key: take the next key press.

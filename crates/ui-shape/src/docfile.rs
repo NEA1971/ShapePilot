@@ -465,6 +465,7 @@ impl ShapeApp {
                 self.remove_recovery();
                 self.release_lock();
                 self.files.allow_close = true;
+                self.requests.launch = self.sys.launch.take();
                 self.requests.quit = true;
             }
         }
@@ -654,7 +655,24 @@ impl ShapeApp {
 
     /// Open a drawing or template given at start.
     pub fn open_file(&mut self, p: &Path) {
-        self.open_path(p, false);
+        // A stencil (double-click in the file manager) opens in the Shapes window.
+        let ext = p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+        let r = match ext.as_deref() {
+            Some(e) if e == crate::stencil::EXT => self.open_stencil(crate::stencils::Source::File(p.to_path_buf())),
+            Some("vssx") => self.import_visio(p),
+            _ => {
+                self.open_path(p, false);
+                return;
+            }
+        };
+        match r {
+            Ok(()) => {
+                if !self.bars.shown(crate::sidebar::Content::Stencils) {
+                    self.bars.toggle(crate::sidebar::Content::Stencils);
+                }
+            }
+            Err(e) => self.files.error = Some(format!("{}\n{}\n{e}", self.t("file.open_failed"), p.display())),
+        }
     }
 
     /// Delete this window's recovery file.

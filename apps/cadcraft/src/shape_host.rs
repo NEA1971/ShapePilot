@@ -40,6 +40,8 @@ impl ShapeHost {
             app.open_file(&f);
         }
         app.start_fonts();
+        // File types (question at the first start, a moved AppImage) and the update check.
+        app.start_system();
         Self { app }
     }
 }
@@ -71,6 +73,12 @@ impl eframe::App for ShapeHost {
             }
         }
         if requests.quit {
+            // An update: the new AppImage or the setup starts as this window closes.
+            if let Some(program) = &requests.launch
+                && let Err(e) = launch(program)
+            {
+                log::warn!("could not start {}: {e}", program.display());
+            }
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
@@ -99,6 +107,18 @@ fn file_dialog(ask: &FileAsk) -> Option<PathBuf> {
     } else {
         d.pick_file()
     }
+}
+
+/// Start a downloaded program (a new AppImage, an update setup), outside this AppImage's
+/// environment.
+fn launch(program: &std::path::Path) -> std::io::Result<()> {
+    std::process::Command::new(program)
+        .env_remove("APPIMAGE")
+        .env_remove("APPDIR")
+        .env_remove("ARGV0")
+        .env_remove("OWD")
+        .spawn()
+        .map(|_| ())
 }
 
 /// Start this program again with `--cad`.

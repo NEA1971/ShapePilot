@@ -299,8 +299,8 @@ fn main() -> eframe::Result {
     let (control_port, sample, files) = (launch.control, launch.sample, launch.files);
     // ShapePilot: the new interface is the default. The CAD interface opens with `--cad`, and for
     // what only it can do yet: files to open, the sample drawing and the control port.
-    // ShapePilot drawings (.spdx, .sptx) open in the ShapePilot interface.
-    let drawing_files = !files.is_empty() && files.iter().all(|f| shapepilot_ui::doc::is_drawing(f));
+    // ShapePilot drawings, templates and stencils, and Visio files open in the ShapePilot interface.
+    let drawing_files = !files.is_empty() && files.iter().all(|f| shapepilot_ui::filetypes::opens_here(f));
     let cad_interface = launch.cad || sample || control_port.is_some() || (!files.is_empty() && !drawing_files);
     let shape_file = if drawing_files { files.first().cloned() } else { None };
     // The log file lives under the settings directory; opened after the arguments, so `--version`
