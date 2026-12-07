@@ -8,7 +8,14 @@ on:
     branches: [main]
     # Ein Versions-Tag (v0.8.7, v1.0.0) baut dazu ein GitHub-Release.
     tags: ['v*']
+  # Von Hand (Actions › ShapePilot Build › Run workflow): mit "release" wird aus dem Stand von
+  # main ein GitHub-Release mit der Version aus Cargo.toml (Tag v<Version>).
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'GitHub-Release anlegen (Version aus Cargo.toml)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -99,7 +106,7 @@ jobs:
 
   # Bei einem Versions-Tag: GitHub-Release mit AppImage, Setup, ZIP und Prüfsummen.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
     needs: [linux, windows]
     runs-on: ubuntu-22.04
     permissions:
@@ -114,9 +121,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VER=${GITHUB_REF_NAME#v}
           CARGO_VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          case "$GITHUB_REF" in
+            refs/tags/v*) VER=${GITHUB_REF_NAME#v} ;;
+            *) VER=$CARGO_VER ;;
+          esac
           if [ "$VER" != "$CARGO_VER" ]; then echo "Tag $VER passt nicht zu Cargo.toml $CARGO_VER"; exit 1; fi
+          TAG=v$VER
           cd dist
           ls -l
           sha256sum ShapePilot-* > SHA256SUMS.txt
@@ -125,4 +136,4 @@ jobs:
           [ -f "$NOTES" ] || NOTES=/dev/null
           PRE=""
           case "$VER" in 0.*) PRE="--prerelease";; esac
-          gh release create "$GITHUB_REF_NAME" --title "ShapePilot $VER" --notes-file "$NOTES" $PRE ShapePilot-* SHA256SUMS.txt
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "ShapePilot $VER" --notes-file "$NOTES" $PRE ShapePilot-* SHA256SUMS.txt
