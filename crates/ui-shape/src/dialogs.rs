@@ -792,10 +792,15 @@ impl ShapeApp {
         let Some(id) = st.recording else { return };
         let press = ui.input(|i| {
             i.events.iter().find_map(|e| match e {
-                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => Some((*key, *physical_key, *modifiers)),
+                // Windows reports Ctrl, Shift, Alt alone as keys too: wait for the real key.
+                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } if !crate::keys::is_modifier(*key) && !physical_key.is_some_and(crate::keys::is_modifier) => {
+                    Some((*key, *physical_key, *modifiers))
+                }
                 _ => None,
             })
         });
+        // Drop the presses of modifiers alone, so they do not act elsewhere either.
+        ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key, .. } if crate::keys::is_modifier(*key))));
         let Some((key, physical, m)) = press else { return };
         ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_))));
         if key == egui::Key::Escape && !m.any() {
@@ -851,7 +856,20 @@ impl ShapeApp {
                             st.keys.insert(other.to_string(), String::new());
                         }
                     }
-                    let text = if st.recording == Some(id) { tr(lang, "keys.press").to_string() } else { k.map_or_else(|| "—".to_string(), |k| k.display(lang)) };
+                    let text = if st.recording == Some(id) {
+                        // The modifiers held so far, as "Strg+…".
+                        let m = ui.input(|i| i.modifiers);
+                        let mut held = String::new();
+                        for (on, name) in [(m.command || m.ctrl, if lang == Lang::De { "Strg" } else { "Ctrl" }), (m.shift, if lang == Lang::De { "Umschalt" } else { "Shift" }), (m.alt, "Alt")] {
+                            if on {
+                                held.push_str(name);
+                                held.push('+');
+                            }
+                        }
+                        if held.is_empty() { tr(lang, "keys.press").to_string() } else { format!("{held}…") }
+                    } else {
+                        k.map_or_else(|| "—".to_string(), |k| k.display(lang))
+                    };
                     let b = ui.add_enabled(can, egui::Button::new(text).min_size(egui::vec2(150.0, 0.0)).selected(st.recording == Some(id)));
                     if b.on_hover_text(tr(lang, "keys.click")).clicked() {
                         st.recording = Some(id);

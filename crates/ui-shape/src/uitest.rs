@@ -319,6 +319,14 @@ fn a_new_key_is_recorded_and_conflicts_are_asked() {
     key(&mut h, egui::Key::Q, egui::Key::Q, Modifiers::NONE);
     let s = st(&h);
     assert!(s.as_ref().is_some_and(|s| s.recording == Some("shape.group") && s.key_note.is_some()));
+    // Windows reports Ctrl alone as a key: recording waits for the real key (Ctrl+W).
+    set(&mut h, "view.whole_page");
+    key(&mut h, egui::Key::ControlLeft, egui::Key::ControlLeft, Modifiers::COMMAND);
+    let s = st(&h);
+    assert!(s.as_ref().is_some_and(|s| s.recording == Some("view.whole_page")), "still waiting after Ctrl alone");
+    key(&mut h, egui::Key::W, egui::Key::W, Modifiers::COMMAND);
+    let s = st(&h);
+    assert_eq!(s.as_ref().and_then(|s| s.keys.get("view.whole_page").cloned()), Some("Ctrl+W".into()));
 }
 
 impl H {

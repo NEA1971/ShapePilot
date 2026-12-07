@@ -97,7 +97,7 @@ impl Combo {
         );
         let clip = self.ctrl && !self.shift && !self.alt && matches!(self.key, Key::C | Key::X | Key::V);
         let redo = self.ctrl && self.shift && !self.alt && self.key == Key::Z;
-        !fixed && !clip && !redo && (f_key || self.ctrl || self.alt)
+        !fixed && !clip && !redo && !is_modifier(self.key) && (f_key || self.ctrl || self.alt)
     }
 }
 
@@ -203,6 +203,12 @@ pub fn key_for(id: &str) -> Option<Combo> {
 pub fn pressed_key(key: Key, physical: Option<Key>, shift: bool) -> Key {
     let letter = key.name().len() == 1 && key.name().chars().all(|c| c.is_ascii_uppercase());
     if shift && !letter { physical.unwrap_or(key) } else { key }
+}
+
+/// Shift, Ctrl, Alt or the Windows/Super key on their own (Windows reports them as key presses).
+pub fn is_modifier(k: egui::Key) -> bool {
+    use egui::Key::{AltLeft, AltRight, ControlLeft, ControlRight, ShiftLeft, ShiftRight, SuperLeft, SuperRight};
+    matches!(k, ShiftLeft | ShiftRight | ControlLeft | ControlRight | AltLeft | AltRight | SuperLeft | SuperRight)
 }
 
 /// Take a press of `c` out of this frame's input; whether there was one.
