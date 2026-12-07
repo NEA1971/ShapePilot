@@ -13,6 +13,7 @@ pub fn opens_here(p: &Path) -> bool {
 /// The desktop id and icon name.
 pub const APP_ID: &str = "io.github.nea1971.ShapePilot";
 /// The app icon written next to the file types.
+#[cfg(target_os = "linux")]
 const ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/shapepilot-256.png");
 
 /// ShapePilot's own file types: extension, Linux MIME type, Windows ProgID, German and English name.
