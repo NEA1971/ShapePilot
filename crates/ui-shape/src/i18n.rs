@@ -568,6 +568,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("edit.series", "In Serie kopieren…", "Copy in Series…"),
     ("ops.nothing", "Die Operation ergibt keine Fläche.", "The operation leaves no area."),
     ("ops.need_one", "Bitte zuerst ein Shape markieren.", "Please select a shape first."),
+    ("ops.lines_open", "Markierte Linien bilden keine geschlossene Fläche (Enden mehr als 0,5 mm auseinander) und wurden nicht verwendet.", "Selected lines do not form a closed area (ends more than 0.5 mm apart) and were not used."),
     ("ops.need_two", "Bitte mindestens zwei Flächen markieren (das zuerst markierte bestimmt das Format).", "Please select at least two areas (the first one selected gives the format)."),
     ("ops.need_two_lines", "Bitte mindestens zwei Linien markieren.", "Please select at least two lines."),
     ("ops.offset_title", "Versatz", "Offset"),

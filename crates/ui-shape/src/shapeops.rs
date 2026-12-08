@@ -113,13 +113,17 @@ fn area_shape(a: &Area, from: &Shape) -> Shape {
     s
 }
 
+/// A new line with the look of `from`. An open line keeps the fill of `from`: it is not
+/// painted while the line is open, but comes back when the pieces are closed again.
 fn line_shape(pts: &[P], closed: bool, from: &Shape) -> Shape {
     let mut s = Shape::poly(0, pts, closed);
     s.style = from.style.clone();
-    if !closed {
-        s.style.fill = None;
-    }
     s
+}
+
+/// An open line that can take part in an area operation.
+fn open_line(s: &Shape) -> bool {
+    s.is_open() && s.link.is_none() && s.kind != Kind::Group && s.kind != Kind::Text && s.outline().len() >= 2
 }
 
 impl ShapeApp {
@@ -215,26 +219,52 @@ impl ShapeApp {
 
     /// Union, combine, intersect, subtract (`Some`) or fragment (`None`) the selected areas.
     fn area_op(&mut self, op: Option<Op>) {
-        let ops_in: Vec<Shape> = operands(self).into_iter().filter(|s| rings(s).is_some()).collect();
-        if ops_in.len() < 2 {
-            self.set_status(self.t("ops.need_two"));
-            return;
+        let all = operands(self);
+        // Open lines whose ends meet (up to 0.5 mm) are joined into areas first, e.g. the
+        // pieces left by a trim. If any of them stays open, the lines are left out entirely.
+        let lines: Vec<&Shape> = all.iter().filter(|s| open_line(s)).collect();
+        let pts: Vec<Vec<P>> = lines.iter().map(|s| s.outline()).collect();
+        let joined = ops::join(&pts, 0.5);
+        let lines_open = joined.iter().any(|(p, closed)| !*closed || p.len() < 3);
+        let use_lines = !lines.is_empty() && !lines_open;
+        let line_rings: Vec<Vec<Ring>> = if use_lines { joined.into_iter().map(|(p, _)| vec![p]).collect() } else { Vec::new() };
+        let ops_in: Vec<&Shape> = all.iter().filter(|s| rings(s).is_some()).collect();
+        // The first picked operand gives the look; joined lines stand where their first line was.
+        let line_at = all.iter().position(|s| open_line(s));
+        let area_at = all.iter().position(|s| rings(s).is_some());
+        let lines_first = use_lines && line_at.is_some_and(|l| area_at.is_none_or(|a| l < a));
+        let mut rs: Vec<Vec<Ring>> = ops_in.iter().filter_map(|s| rings(s)).collect();
+        let from_lines = line_rings.len();
+        if lines_first {
+            rs.splice(0..0, line_rings);
+        } else {
+            rs.extend(line_rings);
         }
-        let rs: Vec<Vec<Ring>> = ops_in.iter().filter_map(rings).collect();
+        // Pieces of one area may be united on their own.
+        let enough = rs.len() >= 2 || (from_lines > 0 && op.is_some() && !rs.is_empty());
+        let line_look = lines.iter().find(|s| s.style.fill.is_some()).or(lines.first()).copied();
+        let first = if lines_first { line_look } else { ops_in.first().copied() };
+        let (true, Some(first)) = (enough, first) else {
+            self.set_status(self.t(if lines_open { "ops.lines_open" } else { "ops.need_two" }));
+            return;
+        };
+        let first = first.clone();
         let areas = match op {
             Some(op) => ops::boolean(op, &rs),
             None => ops::fragment(&rs),
         };
-        let first = &ops_in[0];
-        let mut out: Vec<Shape> = areas.iter().map(|a| area_shape(a, first)).collect();
+        let mut out: Vec<Shape> = areas.iter().map(|a| area_shape(a, &first)).collect();
         // The text goes with the first result (the largest for a fragment), as in Visio.
         if let Some(s) = out.iter_mut().max_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h))) {
             s.text = first.text.clone();
         }
-        // Only shapes that took part go: lines, connectors and texts in the selection stay.
-        let used: Vec<u64> = self.sel.iter().copied().filter(|id| self.shapes.iter().any(|s| s.id == *id && (s.kind == Kind::Group || rings(s).is_some()))).collect();
+        // Only shapes that took part go: connectors, texts and lines left out stay.
+        let used: Vec<u64> = self.sel.iter().copied().filter(|id| self.shapes.iter().any(|s| s.id == *id && (s.kind == Kind::Group || rings(s).is_some() || (use_lines && open_line(s))))).collect();
         self.sel = used;
         self.replace_selection(out, false);
+        if lines_open {
+            self.set_status(self.t("ops.lines_open"));
+        }
     }
 
     fn join_op(&mut self) {
@@ -672,6 +702,36 @@ mod tests {
         a.sel = ids;
         a.run("ops.fragment");
         assert_eq!(a.sel.len(), 2, "the ring and the circle");
+    }
+
+    #[test]
+    fn trimmed_pieces_unite_again() {
+        let mut circle = Shape::from_drag(0, Kind::Ellipse, (0.0, 0.0), (20.0, 20.0));
+        circle.style.fill = Some([200, 30, 30]);
+        let (mut a, ids) = app_with(vec![circle, Shape::line(0, (-5.0, 12.0), (25.0, 12.0))]);
+        a.sel = ids;
+        a.run("ops.trim");
+        let pieces: Vec<Shape> = a.shapes.iter().filter(|s| a.sel.contains(&s.id)).cloned().collect();
+        assert!(pieces.iter().filter(|s| s.style.fill.is_some()).count() >= 2, "the arcs keep the fill");
+        // Delete the overhangs of the line and the lower half of the circle.
+        let gone: Vec<u64> = pieces.iter().filter(|s| s.bounds().0 < -1.0 || s.bounds().2 > 21.0 || s.bounds().1 > 9.0).map(|s| s.id).collect();
+        assert_eq!(gone.len(), 3, "two overhangs and the lower arc");
+        a.shapes.retain(|s| !gone.contains(&s.id));
+        // The upper arc and the chord, the chord picked first: one filled half disc.
+        let mut rest: Vec<u64> = a.sel.iter().copied().filter(|id| !gone.contains(id)).collect();
+        rest.reverse();
+        assert_eq!(rest.len(), 2);
+        a.sel = rest;
+        a.run("ops.union");
+        assert_eq!(a.sel.len(), 1, "one area");
+        let s = a.shapes.iter().find(|s| s.id == a.sel[0]).cloned().unwrap_or_default();
+        assert!(!s.is_open() && s.style.fill == Some([200, 30, 30]));
+        assert!(s.hit((10.0, 5.0), 0.1) && !s.hit((10.0, 15.0), 0.1));
+        // A line that does not close is reported and left alone.
+        let (mut a, ids) = app_with(vec![Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (10.0, 10.0)), Shape::from_drag(0, Kind::Rect, (5.0, 5.0), (15.0, 15.0)), Shape::line(0, (30.0, 0.0), (40.0, 0.0))]);
+        a.sel = ids;
+        a.run("ops.union");
+        assert_eq!(a.shapes.len(), 2, "union plus the line");
     }
 
     #[test]
