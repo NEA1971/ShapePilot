@@ -547,7 +547,7 @@ pub(crate) fn paint_shape_jumping(painter: &egui::Painter, s: &Shape, to: &impl 
                     fill_polygon(painter, &one, color(c, st.fill_alpha()), exact);
                 }
                 if let Some(c) = st.line {
-                    stroke_path(painter, pts, true, Stroke::new(w_px, color(c, 255)), &look, [false; 2]);
+                    stroke_path(painter, pts.clone(), true, Stroke::new(w_px, color(c, 255)), &look, [false; 2]);
                     for h in &holes {
                         stroke_path(painter, h.iter().map(|p| to(*p)).collect(), true, Stroke::new(w_px, color(c, 255)), &look, [false; 2]);
                     }

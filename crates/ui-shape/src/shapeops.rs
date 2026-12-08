@@ -288,7 +288,7 @@ impl ShapeApp {
         self.replace_selection(out, true);
     }
 
-    fn turn_selection(&mut self, deg: f64, about: P) {
+    fn turn_selection_about(&mut self, deg: f64, about: P) {
         let sel = self.sel.clone();
         for s in self.shapes.iter_mut().filter(|s| sel.contains(&s.id)) {
             s.turn_about(deg, about);
@@ -401,7 +401,7 @@ impl ShapeApp {
             if ok && d.angle.is_finite() && d.angle.abs() > 1e-9 {
                 self.remember();
                 let about = if d.around_point { d.point } else { self.sel_center().unwrap_or(d.point) };
-                self.turn_selection(d.angle, about);
+                self.turn_selection_about(d.angle, about);
             }
             self.opsui.rotate = if ok || cancel || !open { None } else { Some(d) };
         }
