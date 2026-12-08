@@ -7,6 +7,7 @@ pub mod frames;
 pub mod glue;
 pub mod media;
 pub mod page;
+pub mod pictos;
 pub mod route;
 pub mod shapes;
 pub mod stencil;

@@ -5,7 +5,8 @@
 //! the drawing's document stencil. A stencil file (.spss) is a ZIP with indented JSON:
 //! `stencil.json` (format, name, master files in order) and `masters/master-N.json`.
 //!
-//! The built-in stencils (basic shapes, flowchart) are drawn here, so they carry no licence.
+//! The built-in stencils (basic shapes, flowchart; network, SCADA, communication, architecture
+//! from [`crate::pictos`]) are drawn here, so they carry no licence.
 
 use std::io::{Cursor, Read, Write};
 
@@ -213,7 +214,17 @@ pub fn builtin(english: bool) -> Vec<Stencil> {
             master("sp.flow.database", t("Datenbank", "Database"), db),
         ],
     };
-    vec![basic, flow]
+    let tiles = |prefix: &str, list: &[crate::pictos::Picto]| -> Vec<Master> {
+        list.iter().map(|(id, de, en, d)| master(&format!("sp.{prefix}.{id}"), t(de, en), crate::pictos::tile(d, t(de, en)))).collect()
+    };
+    let net = Stencil { name: t("Netzwerk", "Network").into(), masters: tiles("net", crate::pictos::NETWORK) };
+    let scada = Stencil { name: t("SCADA und Leittechnik", "SCADA and control").into(), masters: tiles("scada", crate::pictos::SCADA) };
+    let comm = Stencil { name: t("Kommunikation und Sicherheit", "Communication and security").into(), masters: tiles("comm", crate::pictos::COMMUNICATION) };
+    let arch = Stencil {
+        name: t("Architektur und Blöcke", "Architecture and blocks").into(),
+        masters: crate::pictos::architecture(english).into_iter().map(|(id, name, s)| master(&format!("sp.arch.{id}"), name, s)).collect(),
+    };
+    vec![basic, flow, net, scada, comm, arch]
 }
 
 // ---- Updating copies after a master changed ----
@@ -365,7 +376,7 @@ mod tests {
     fn builtin_stencils_are_sound() {
         for english in [false, true] {
             let b = builtin(english);
-            assert_eq!(b.len(), 2);
+            assert_eq!(b.len(), 6);
             let mut ids = Vec::new();
             for st in &b {
                 for m in &st.masters {

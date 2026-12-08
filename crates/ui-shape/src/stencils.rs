@@ -121,11 +121,13 @@ pub struct StencilPrefs {
     pub open: Vec<Source>,
     pub view: View,
     pub show_doc: bool,
+    /// How many built-in stencils there were: ones added since open once by themselves.
+    pub builtins: usize,
 }
 
 impl Default for StencilPrefs {
     fn default() -> Self {
-        StencilPrefs { open: vec![Source::Builtin(0), Source::Builtin(1)], view: View::IconsNames, show_doc: false }
+        StencilPrefs { open: vec![Source::Builtin(0), Source::Builtin(1)], view: View::IconsNames, show_doc: false, builtins: 2 }
     }
 }
 
@@ -208,7 +210,12 @@ impl ShapeApp {
 
     /// The settings of the Shapes window to keep (new, unsaved stencils are not kept).
     pub(crate) fn stencil_prefs(&self) -> StencilPrefs {
-        StencilPrefs { open: self.stencils.open.iter().map(|o| o.source.clone()).filter(|s| !matches!(s, Source::New(_))).collect(), view: self.stencils.view, show_doc: self.stencils.show_doc }
+        StencilPrefs {
+            open: self.stencils.open.iter().map(|o| o.source.clone()).filter(|s| !matches!(s, Source::New(_))).collect(),
+            view: self.stencils.view,
+            show_doc: self.stencils.show_doc,
+            builtins: stencil::builtin(false).len(),
+        }
     }
 
     /// Use kept settings: open the stencils again.
@@ -216,7 +223,14 @@ impl ShapeApp {
         self.stencils.view = p.view;
         self.stencils.show_doc = p.show_doc;
         self.stencils.open.clear();
-        for s in p.open.into_iter().take(50) {
+        let mut list: Vec<Source> = p.open.into_iter().take(50).collect();
+        // Built-in stencils that came with a newer version show up once.
+        for i in p.builtins..stencil::builtin(false).len() {
+            if !list.contains(&Source::Builtin(i)) {
+                list.push(Source::Builtin(i));
+            }
+        }
+        for s in list {
             let _ = self.open_stencil(s);
         }
     }
@@ -976,7 +990,8 @@ mod tests {
     #[test]
     fn stencils_open_close_and_keep() {
         let mut a = ShapeApp::new("t", crate::Lang::De);
-        assert_eq!(a.stencils.open.len(), 2, "built-in ones open at first");
+        let n = stencil::builtin(false).len();
+        assert_eq!(a.stencils.open.len(), n, "built-in ones open at first");
         let dir = std::env::temp_dir().join(format!("sp-stencil-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let f = dir.join("Meine.spss");
@@ -987,10 +1002,14 @@ mod tests {
         assert_eq!(a.stencils.open.last().map(|o| o.stencil.name.as_str()), Some("Meine"), "named after the file");
         a.new_stencil();
         let prefs = a.stencil_prefs();
-        assert_eq!(prefs.open.len(), 3, "a new, unsaved stencil is not kept");
+        assert_eq!(prefs.open.len(), n + 1, "a new, unsaved stencil is not kept");
         let mut b = ShapeApp::new("t", crate::Lang::De);
         b.apply_stencil_prefs(prefs);
-        assert_eq!(b.stencils.open.len(), 3);
+        assert_eq!(b.stencils.open.len(), n + 1);
+        // Settings from before the subject stencils: those open once by themselves.
+        let old = StencilPrefs { open: vec![Source::Builtin(0)], builtins: 2, ..StencilPrefs::default() };
+        b.apply_stencil_prefs(old);
+        assert_eq!(b.stencils.open.len(), n - 1, "basic shapes and the new ones, not the flowchart");
         assert!(b.open_stencil(Source::File(dir.join("missing.spss"))).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
