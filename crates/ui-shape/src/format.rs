@@ -1530,7 +1530,19 @@ impl ShapeApp {
         }
         // A group shows what its members have (it has no fill or line of its own).
         let parts: Vec<Shape> = sel.iter().flat_map(|s| if s.kind == Kind::Group { s.leaves() } else { vec![s.clone()] }).collect();
-        let parts = if parts.is_empty() { sel.clone() } else { parts };
+        let mut parts = if parts.is_empty() { sel.clone() } else { parts };
+        // While a text is edited, the text values are those of the selected characters.
+        if let Some(t) = self.edit_text_style()
+            && let Some((id, _, _)) = &self.text_edit
+        {
+            parts = parts.into_iter().filter(|s| s.id == *id).collect();
+            for s in &mut parts {
+                s.style.text = t.clone();
+            }
+            if parts.is_empty() {
+                parts = sel.clone();
+            }
+        }
         let st: Vec<&Style> = parts.iter().map(|s| &s.style).collect();
         let first = st[0].clone();
         let any_box = parts.iter().any(|s| !s.is_open());

@@ -194,6 +194,7 @@ impl ShapeApp {
             {
                 self.text_editor(ui, center);
             }
+            self.paint_link_hover(ui);
         });
     }
 
@@ -646,7 +647,24 @@ impl ShapeApp {
         }
     }
 
+    /// Over a link: a chain beside the pointer, over everything; with Ctrl the hand pointer.
+    fn paint_link_hover(&self, ui: &Ui) {
+        let Some((p, ctrl)) = self.tui.link_hover else { return };
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("sp_link_hover")));
+        let at = Rect::from_min_size(p + vec2(12.0, 14.0), vec2(14.0, 14.0));
+        painter.circle_filled(at.center(), 10.0, Color32::from_white_alpha(235));
+        painter.circle_stroke(at.center(), 10.0, Stroke::new(1.0, crate::richtext::LINK_BLUE));
+        crate::icons::paint(&painter, "link", at.shrink(1.0), crate::richtext::LINK_BLUE);
+        if ctrl {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+    }
+
     fn paint_cursor(&self, painter: &egui::Painter, center: (f32, f32)) {
+        // With Ctrl over a link the hand shows instead of the snap cross.
+        if self.tui.link_hover.is_some_and(|(_, ctrl)| ctrl) {
+            return;
+        }
         let Some(c) = self.canvas.cursor else { return };
         if !(self.canvas.snapped.0 || self.canvas.snapped.1) {
             return;

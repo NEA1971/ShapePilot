@@ -713,3 +713,39 @@ fn ctrl_click_follows_a_link_to_a_page() {
     h.click_mod(p, Modifiers::CTRL);
     assert_eq!(h.app.current, 1, "Ctrl+click goes to the linked page");
 }
+
+#[test]
+fn ctrl_click_on_a_linked_word_along_a_circle() {
+    let mut h = H::new();
+    h.app.add_page();
+    h.app.switch_page(0);
+    for _ in 0..3 {
+        h.frame(vec![]);
+    }
+    let target = h.app.pages.get(1).map(|p| p.name.clone()).unwrap_or_default();
+    let mut s = Shape::from_drag(0, Kind::Ellipse, (20.0, 20.0), (60.0, 60.0));
+    s.text = "Blablabla".into();
+    let id = h.add(s);
+    if let Some(s) = h.app.shapes.iter_mut().find(|s| s.id == id) {
+        s.style.fill = None;
+        s.style.text.size_pt = 20.0;
+        s.rich.path = Some(crate::rich::PathText { offset: 1.0, ..Default::default() });
+        let link = crate::rich::Hyperlink { text: "Detail".into(), address: String::new(), page: target };
+        s.rich.runs = vec![crate::rich::Span { a: 0, b: 9, f: crate::rich::CharFmt { link: Some(link), ..Default::default() } }];
+    }
+    // The middle of the text, above the circle (outside the shape's box).
+    let p = h.at((40.0, 63.0));
+    h.click_mod(p, Modifiers::CTRL);
+    assert_eq!(h.app.current, 1, "Ctrl+click on the linked word goes to the page");
+}
+
+#[test]
+fn esc_ends_the_stamp_and_clears_its_hint() {
+    let mut h = H::new();
+    h.app.run("tool.stamp");
+    h.frame(vec![]);
+    assert!(h.app.opsui.tool.is_some() && h.app.status.is_some());
+    key(&mut h, egui::Key::Escape, egui::Key::Escape, Modifiers::NONE);
+    assert!(h.app.opsui.tool.is_none(), "Esc ends the stamp");
+    assert!(h.app.status.is_none(), "and its hint goes");
+}

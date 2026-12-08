@@ -279,10 +279,33 @@ impl Placed {
 
 /// The links on words of a shape's text, with where they are on screen.
 pub(crate) fn word_links(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore) -> Vec<([Pos2; 4], Hyperlink)> {
-    if s.text.is_empty() || s.rich.path.is_some() || !s.rich.runs.iter().any(|r| r.f.link.is_some()) {
+    if s.text.is_empty() || !s.rich.runs.iter().any(|r| r.f.link.is_some()) {
         return Vec::new();
     }
+    if s.rich.path.is_some() {
+        return along_quads(painter, s, to, zoom, fonts).into_iter().filter_map(|(i, q)| s.rich.fmt_at(i).link.map(|l| (q, l))).collect();
+    }
     place(painter, s, to, zoom, fonts).map(|p| p.link_quads()).unwrap_or_default()
+}
+
+/// Each placed character of text along an outline: its number and its corners on screen.
+fn along_quads(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore) -> Vec<(usize, [Pos2; 4])> {
+    let Some(pt) = s.rich.path else { return Vec::new() };
+    let gl = glyphs(painter, s, zoom, fonts);
+    let widths: Vec<f64> = gl.iter().map(|g| g.2).collect();
+    let ascent = s.style.text.size_mm() * 0.75;
+    let at = crate::rich::along(&s.outline(), !s.is_open(), &widths, ascent, &pt);
+    let mut v = Vec::new();
+    for (i, ((g, _, w), place)) in gl.into_iter().zip(at).enumerate() {
+        let Some((p, deg)) = place else { continue };
+        let ang = -(deg as f32).to_radians();
+        let r = Rot(ang.sin(), ang.cos());
+        let base = g.rows.first().and_then(|row| row.row.glyphs.first().map(|q| row.pos.y + q.pos.y)).unwrap_or(g.size().y * 0.8);
+        let tl = to(p) + r.call(vec2(-(w as f32) * zoom / 2.0, -base));
+        let q = Rect::from_min_size(Pos2::ZERO, vec2((w as f32) * zoom, g.size().y));
+        v.push((i, [q.left_top(), q.right_top(), q.right_bottom(), q.left_bottom()].map(|c| tl + r.call(c.to_vec2()))));
+    }
+    v
 }
 
 /// Whether screen point `p` is inside the four corners `q` (in either turning direction).

@@ -20,6 +20,8 @@ pub(crate) struct TextUi {
     pub typing: Option<CharFmt>,
     /// Give the editor the keyboard again (after a button took it).
     pub refocus: bool,
+    /// A link under the pointer this frame: where the pointer is and whether Ctrl is held.
+    pub link_hover: Option<(egui::Pos2, bool)>,
     links: Option<LinkDlg>,
     find: Option<FindDlg>,
     path: Option<PathDlg>,

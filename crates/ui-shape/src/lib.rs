@@ -625,6 +625,16 @@ impl ShapeApp {
         if self.canvas.tool.is_some() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.end_cline_tool();
         }
+        // Esc ends a drawing tool even when a field (stencil search …) still has the keyboard.
+        let tool_on = self.draw_tool.is_some() || self.conn_tool || self.tb_tool || self.pts_tool || self.link_tool || self.opsui.tool.is_some();
+        if typing && tool_on && self.text_edit.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.set_draw_tool(None);
+            ctx.memory_mut(|m| {
+                if let Some(id) = m.focused() {
+                    m.surrender_focus(id);
+                }
+            });
+        }
         if typing {
             return;
         }

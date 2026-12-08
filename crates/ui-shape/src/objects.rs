@@ -137,6 +137,11 @@ impl ShapeApp {
 
     /// Choose a drawing tool (`None` = pointer).
     pub(crate) fn set_draw_tool(&mut self, kind: Option<Kind>) {
+        // Ending a tool also takes its hint out of the status bar.
+        let was = self.draw_tool.is_some() || self.link_tool || self.conn_tool || self.tb_tool || self.pts_tool || self.opsui.tool.is_some();
+        if was && kind.is_none() {
+            self.status = None;
+        }
         self.end_cline_tool();
         self.draw_tool = kind;
         self.link_tool = false;
@@ -445,9 +450,10 @@ impl ShapeApp {
         self.shapes.iter().rev().filter(|s| s.hit(p, tol)).map(|s| s.id).collect()
     }
 
-    /// The link under screen point `p`: a linked word, else the first link of the topmost shape
-    /// with links whose box holds the point.
-    pub(crate) fn link_under(&self, painter: &egui::Painter, center: (f32, f32), p: Pos2) -> Option<crate::rich::Hyperlink> {
+    /// The link under screen point `p` and its shape: a linked word (also of text along an
+    /// outline, wherever it runs), else the first link of the topmost shape with links whose box
+    /// holds the point (its own links first, then those on its words).
+    pub(crate) fn link_under(&self, painter: &egui::Painter, center: (f32, f32), p: Pos2) -> Option<(u64, crate::rich::Hyperlink)> {
         let v = self.canvas.view;
         let to = |q: shapes::P| {
             let s = v.to_screen(center, p32(q));
@@ -456,18 +462,19 @@ impl ShapeApp {
         let raw = p64(v.to_page(center, (p.x, p.y)));
         let tol = f64::from(PICK_PX / v.zoom.max(page::ZOOM_MIN));
         for s in self.shapes.iter().rev() {
+            let parts: Vec<Shape> = std::iter::once(s.clone()).chain(if s.kind == Kind::Group { s.leaves() } else { Vec::new() }).collect();
+            for part in &parts {
+                if let Some((_, l)) = crate::richtext::word_links(painter, part, &to, v.zoom, &self.fonts).into_iter().find(|(q, _)| crate::richtext::inside_quad(q, p)) {
+                    return Some((s.id, l));
+                }
+            }
             let (x0, y0, x1, y1) = s.bounds();
             let in_box = raw.0 >= x0 - tol && raw.0 <= x1 + tol && raw.1 >= y0 - tol && raw.1 <= y1 + tol;
             if !in_box && !s.hit(raw, tol) {
                 continue;
             }
-            for part in std::iter::once(s.clone()).chain(if s.kind == Kind::Group { s.leaves() } else { Vec::new() }) {
-                if let Some((_, l)) = crate::richtext::word_links(painter, &part, &to, v.zoom, &self.fonts).into_iter().find(|(q, _)| crate::richtext::inside_quad(q, p)) {
-                    return Some(l);
-                }
-            }
-            if let Some(l) = s.rich.links.first().cloned().or_else(|| s.leaves().iter().find_map(|m| m.rich.links.first().cloned())) {
-                return Some(l);
+            if let Some(l) = self.shape_links(s.id).into_iter().next() {
+                return Some((s.id, l));
             }
         }
         None
@@ -502,20 +509,22 @@ impl ShapeApp {
         let cursor = self.canvas.cursor.map(p64);
         let ctx = ui.ctx().clone();
 
-        // The name of the shape under the pointer as tooltip.
-        if self.draw_tool.is_none()
-            && self.obj_drag.is_none()
-            && resp.hovered()
-            && let Some(id) = raw.and_then(|p| self.shape_at(p))
+        // A link under the pointer (a linked word, also of text along an outline outside the
+        // shape, else the shape's first link).
+        let free = self.draw_tool.is_none() && self.obj_drag.is_none() && self.text_edit.is_none() && resp.hovered();
+        let link = if free { pointer.and_then(|p| self.link_under(ui.painter(), center, p)) } else { None };
+        // The name of the shape under the pointer (and its links) as tooltip, at the pointer.
+        let tip = link.as_ref().map(|(id, _)| *id).or_else(|| if free { raw.and_then(|p| self.shape_at(p)) } else { None });
+        if let Some(id) = tip
             && let Some(s) = self.shapes.iter().find(|s| s.id == id)
         {
             let name = self.shape_name(s);
             let links = self.shape_links(id);
             if links.is_empty() {
-                resp.clone().on_hover_text(name);
+                resp.clone().on_hover_text_at_pointer(name);
             } else {
                 let lang = self.lang;
-                resp.clone().on_hover_ui(|ui| {
+                resp.clone().on_hover_ui_at_pointer(|ui| {
                     ui.label(name);
                     for l in &links {
                         ui.label(egui::RichText::new(format!("🔗 {}", l.label())).color(crate::richtext::LINK_BLUE));
@@ -528,24 +537,15 @@ impl ShapeApp {
                 });
             }
         }
-        // A link under the pointer: a chain beside the pointer; with Ctrl a hand, and a click
-        // opens it (the word's own link, else the shape's first).
-        if self.draw_tool.is_none()
-            && self.obj_drag.is_none()
-            && self.text_edit.is_none()
-            && resp.hovered()
-            && let Some(p) = pointer
-            && let Some(l) = self.link_under(ui.painter(), center, p)
-        {
-            let at = Rect::from_min_size(p + vec2(12.0, 14.0), vec2(14.0, 14.0));
-            ui.painter().circle_filled(at.center(), 9.0, Color32::from_white_alpha(230));
-            crate::icons::paint(ui.painter(), "link", at, crate::richtext::LINK_BLUE);
-            if mods.command || mods.ctrl {
-                ctx.set_cursor_icon(CursorIcon::PointingHand);
-                if resp.clicked() || ui.input(|i| i.pointer.primary_clicked()) {
-                    self.follow_link(&l);
-                    return true;
-                }
+        // Over a link: a chain beside the pointer, with Ctrl a hand (both painted at the end of
+        // the frame, over everything); Ctrl+click opens it.
+        self.tui.link_hover = None;
+        if let (Some((_, l)), Some(p)) = (link, pointer) {
+            let ctrl = mods.command || mods.ctrl;
+            self.tui.link_hover = Some((p, ctrl));
+            if ctrl && (resp.clicked() || ui.input(|i| i.pointer.primary_clicked())) {
+                self.follow_link(&l);
+                return true;
             }
         }
 

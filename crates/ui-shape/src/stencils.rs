@@ -134,6 +134,8 @@ impl Default for StencilPrefs {
 /// What a click in the window asks for.
 enum Act {
     Place(Master),
+    /// A master clicked once (the stamp takes it).
+    Pick(Master),
     Close(usize),
     Open(Source),
     Browse,
@@ -660,10 +662,11 @@ impl ShapeApp {
         });
         self.stencils.zones = zones;
         match act {
-            Some(Act::Place(m)) if self.opsui.tool == Some(crate::shapeops::OpTool::Stamp) => {
-                self.set_status(format!("{}: {}", self.t("ops.stamp_on"), m.name));
+            Some(Act::Place(m) | Act::Pick(m)) if self.opsui.tool == Some(crate::shapeops::OpTool::Stamp) => {
+                self.set_status(self.t("ops.stamp_on").replace("{}", &m.name));
                 self.opsui.stamp = Some(m);
             }
+            Some(Act::Pick(_)) => {}
             Some(Act::Place(m)) => {
                 let c = self.canvas.view.center;
                 self.place_master(&m, (f64::from(c.0), f64::from(c.1)));
@@ -915,6 +918,8 @@ fn masters_ui(ui: &mut Ui, stencil: Option<(usize, bool)>, masters: &[Master], v
         resp.dnd_set_drag_payload(MasterDrop { master: m.clone(), from: stencil.map(|s| (s.0, k)) });
         if resp.double_clicked() {
             act = Some(Act::Place(m.clone()));
+        } else if resp.clicked() {
+            act = Some(Act::Pick(m.clone()));
         }
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
