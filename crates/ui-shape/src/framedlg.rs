@@ -30,7 +30,6 @@ enum MgrAct {
     Props,
     SaveDefault,
     LoadDefault,
-    PageSettings,
 }
 
 fn mm(ui: &mut Ui, v: &mut f32, lo: f32, hi: f32) {
@@ -253,11 +252,15 @@ impl ShapeApp {
             egui::Frame::group(&ctx.global_style()).stroke(stroke)
         };
         let mut page_edit = self.page.clone();
+        // Opens as large as the program window (a little margin), so templates, fields and the
+        // preview are all in view; no folding up.
+        let screen = ctx.content_rect().shrink(24.0);
         egui::Window::new(tr(lang, "setup.title"))
-            .id(egui::Id::new("sp_frame_mgr"))
+            .id(egui::Id::new("sp_frame_mgr_v2"))
             .open(&mut open)
+            .collapsible(false)
             .resizable(true)
-            .default_size([880.0, 560.0])
+            .default_rect(screen)
             .min_size([480.0, 280.0])
             .show(ctx, |ui| {
             // The content scrolls, so the window can be made smaller than it; the buttons stay below.
@@ -266,14 +269,6 @@ impl ShapeApp {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(300.0);
-                    mark(m.mark_page).show(ui, |ui| {
-                        ui.strong(tr(lang, "setup.page"));
-                        ui.label(RichText::new(self.paper_text()).small());
-                        if ui.button(tr(lang, "set.open_page")).on_hover_text(tr(lang, "set.open_page_tip")).clicked() {
-                            acts.push(MgrAct::PageSettings);
-                        }
-                    });
-                    ui.add_space(6.0);
                     mark(!m.mark_page).show(ui, |ui| {
                     ui.strong(tr(lang, "frame.library"));
                     egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
@@ -383,7 +378,6 @@ impl ShapeApp {
                 }
                 MgrAct::NoneHere => self.clear_frame(false),
                 MgrAct::Props => self.props_dlg = Some(self.doc.clone()),
-                MgrAct::PageSettings => self.open_dialog("file.page_setup"),
                 MgrAct::SaveDefault => {
                     let mut d = self.page.clone();
                     d.guides.clear();
@@ -413,7 +407,7 @@ impl ShapeApp {
         let mut open = true;
         let mut apply = false;
         let mut close = false;
-        egui::Window::new(tr(lang, "file.properties").trim_end_matches('…')).id(egui::Id::new("sp_props")).open(&mut open).resizable(false).show(ctx, |ui| {
+        egui::Window::new(tr(lang, "file.properties").trim_end_matches('…')).id(egui::Id::new("sp_props")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             egui::Grid::new("sp_props_grid").num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| {
                 ui.label(tr(lang, "prop.lang"));
                 ui.horizontal(|ui| {

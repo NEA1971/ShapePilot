@@ -327,7 +327,8 @@ pub(crate) fn routing_ui(ui: &mut Ui, lang: Lang, r: &mut crate::route::Routing)
 }
 
 /// Returns whether "delete all" was pressed for guides and for construction lines.
-fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings, guides: usize, clines: usize, head: &mut dyn FnMut(&mut Ui, &'static str)) -> (bool, bool) {
+fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings, guides: usize, clines: usize, head: &mut dyn FnMut(&mut Ui, &'static str), recent: &[[u8; 3]], ask: &mut crate::format::ColorAsk) -> (bool, bool) {
+    use crate::format::{Target, page_color};
     let mut clear = (false, false);
     let t = |id: &str| tr(lang, id).to_string();
     let unit = p.unit;
@@ -374,11 +375,7 @@ fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings, guides: usize, c
         ui.add(egui::Slider::new(&mut g.width, 0.5..=4.0).step_by(0.25).suffix(" pt"));
         ui.end_row();
         ui.label(t("dlg.color"));
-        ui.horizontal(|ui| {
-            ui.color_edit_button_srgba_unmultiplied(&mut g.color);
-            ui.label(t("dlg.opacity"));
-            ui.add(egui::Slider::new(&mut g.color[3], 0..=255));
-        });
+        ui.horizontal(|ui| page_color(ui, lang, Target::Grid, &mut g.color, recent, ask));
         ui.end_row();
         ui.label(t("dlg.major_every"));
         ui.horizontal(|ui| {
@@ -387,11 +384,7 @@ fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings, guides: usize, c
         });
         ui.end_row();
         ui.label(t("dlg.major_color"));
-        ui.horizontal(|ui| {
-            ui.color_edit_button_srgba_unmultiplied(&mut g.major_color);
-            ui.label(t("dlg.opacity"));
-            ui.add(egui::Slider::new(&mut g.major_color[3], 0..=255));
-        });
+        ui.horizontal(|ui| page_color(ui, lang, Target::GridMajor, &mut g.major_color, recent, ask));
         ui.end_row();
         ui.label(t("dlg.grid_origin"));
         ui.horizontal(|ui| {
@@ -430,9 +423,7 @@ fn ruler_grid_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings, guides: usize, c
     head(ui, "clines");
     ui.horizontal(|ui| {
         ui.label(t("dlg.color"));
-        ui.color_edit_button_srgba_unmultiplied(&mut p.cline_color);
-        ui.label(t("dlg.opacity"));
-        ui.add(egui::Slider::new(&mut p.cline_color[3], 0..=255));
+        page_color(ui, lang, Target::CLines, &mut p.cline_color, recent, ask);
     });
     ui.horizontal(|ui| {
         ui.label(format!("{}: {}", t("dlg.guide_count"), clines));
@@ -736,7 +727,15 @@ impl ShapeApp {
                         ui.label(RichText::new(tr(lang, "set.drawing_hint")).weak().small());
                         head(ui, "page");
                         page_setup_ui(ui, lang, &mut st.page);
-                        clear = ruler_grid_ui(ui, lang, &mut st.page, guides, clines, &mut head);
+                        let recent = self.fmt.recent.clone();
+                        let mut ask = crate::format::ColorAsk::default();
+                        clear = ruler_grid_ui(ui, lang, &mut st.page, guides, clines, &mut head, &recent, &mut ask);
+                        if let Some(c) = ask.picked {
+                            self.add_recent(c);
+                        }
+                        if let Some((target, c)) = ask.custom {
+                            self.fmt.color_dlg = Some(crate::format::ColorDlg::new(target, c));
+                        }
                         head(ui, "routing");
                         routing_ui(ui, lang, &mut st.page.routing);
                         head(ui, "lang");

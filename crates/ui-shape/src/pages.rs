@@ -365,7 +365,7 @@ impl ShapeApp {
                                     ui.close();
                                 }
                                 ui.separator();
-                                ui.menu_button(tr(lang, "setup.title"), |ui| {
+                                ui.menu_button(tr(lang, "setup.menu"), |ui| {
                                     if ui.button(tr(lang, "setup.format")).clicked() {
                                         acts.push(TabAct::Switch(i));
                                         acts.push(TabAct::Setup(true));

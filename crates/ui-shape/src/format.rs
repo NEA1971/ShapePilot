@@ -26,6 +26,11 @@ pub enum Target {
     Gradient,
     /// The shadow colour.
     Shadow,
+    /// Colours of the page settings (Einstellungen › Zeichnung): grid, major grid lines,
+    /// construction lines.
+    Grid,
+    GridMajor,
+    CLines,
 }
 
 impl Target {
@@ -38,6 +43,22 @@ impl Target {
             Target::TextBg => s.text.bg,
             Target::Gradient => s.gradient.as_ref().map(style::Gradient::end_color),
             Target::Shadow => s.shadow.as_ref().map(|x| x.color),
+            Target::Grid | Target::GridMajor | Target::CLines => None,
+        }
+    }
+
+    /// Whether this colours the page settings rather than shapes.
+    pub fn is_setting(self) -> bool {
+        matches!(self, Target::Grid | Target::GridMajor | Target::CLines)
+    }
+
+    /// The colour of a page setting, RGBA.
+    pub fn of_page(self, p: &mut crate::page::PageSettings) -> Option<&mut [u8; 4]> {
+        match self {
+            Target::Grid => Some(&mut p.grid.color),
+            Target::GridMajor => Some(&mut p.grid.major_color),
+            Target::CLines => Some(&mut p.cline_color),
+            _ => None,
         }
     }
 
@@ -60,6 +81,7 @@ impl Target {
                     sh.color = c;
                 }
             }
+            Target::Grid | Target::GridMajor | Target::CLines => {}
         }
     }
 }
@@ -1135,6 +1157,7 @@ impl ShapeApp {
                 Target::Line => 1,
                 Target::Text | Target::TextBg => 2,
                 Target::Shadow => 3,
+                Target::Grid | Target::GridMajor | Target::CLines => 0,
             });
             ui.close();
         }
@@ -1929,7 +1952,16 @@ impl ShapeApp {
                 }
             });
         });
-        if take {
+        if take && d.target.is_setting() {
+            // A colour of the settings window: into its page settings, keeping the transparency.
+            let c = d.rgb();
+            if let Some(crate::dialogs::Dialog::Settings(st)) = &mut self.dialog
+                && let Some(px) = d.target.of_page(&mut st.page)
+            {
+                px[..3].copy_from_slice(&c);
+            }
+            self.add_recent(c);
+        } else if take {
             let c = d.rgb();
             let t = d.target;
             let now = ctx.input(|i| i.time);
@@ -1938,6 +1970,69 @@ impl ShapeApp {
             self.add_recent(c);
         }
         self.fmt.color_dlg = if take || cancel || !open { None } else { Some(d) };
+    }
+}
+
+/// What a page colour button asked for: a colour picked from the palette, or the custom colour
+/// window.
+#[derive(Default)]
+pub(crate) struct ColorAsk {
+    pub picked: Option<Rgb>,
+    pub custom: Option<(Target, Rgb)>,
+}
+
+/// A page colour (RGBA) as in the Format window: the palette button with "Benutzerdefiniert …",
+/// and the transparency 0–100 % beside it.
+pub(crate) fn page_color(ui: &mut Ui, lang: crate::Lang, target: Target, c: &mut [u8; 4], recent: &[Rgb], ask: &mut ColorAsk) {
+    let cur: Rgb = [c[0], c[1], c[2]];
+    let resp = swatch(ui, vec2(46.0, 18.0), Some(Some(cur)), false).on_hover_text(style::to_hex(cur));
+    let mut picked = None;
+    let mut custom = false;
+    egui::Popup::menu(&resp).id(ui.id().with(("page_color", target as u8))).show(|ui| {
+        ui.set_min_width(214.0);
+        let mut pick = |ui: &mut Ui, x: Rgb, sel: bool| {
+            if swatch(ui, vec2(18.0, 18.0), Some(Some(x)), sel).on_hover_text(style::to_hex(x)).clicked() {
+                picked = Some(x);
+                ui.close();
+            }
+        };
+        for (r, row) in style::PALETTE.chunks(10).enumerate() {
+            if r == 1 || r == 7 {
+                ui.add_space(4.0);
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                for x in row {
+                    pick(ui, *x, *x == cur);
+                }
+            });
+        }
+        if !recent.is_empty() {
+            ui.label(RichText::new(tr(lang, "fmt.recent")).small().weak());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                for x in recent {
+                    pick(ui, *x, false);
+                }
+            });
+        }
+        ui.separator();
+        if ui.button(tr(lang, "fmt.custom")).clicked() {
+            custom = true;
+            ui.close();
+        }
+    });
+    if let Some(x) = picked {
+        c[..3].copy_from_slice(&x);
+        ask.picked = Some(x);
+    }
+    if custom {
+        ask.custom = Some((target, cur));
+    }
+    ui.label(tr(lang, "fmt.transp"));
+    let mut t = ((255.0 - f32::from(c[3])) / 255.0 * 100.0).round();
+    if ui.add(egui::Slider::new(&mut t, 0.0..=100.0).step_by(1.0).suffix(" %")).changed() {
+        c[3] = (255.0 * (100.0 - t) / 100.0).round().clamp(0.0, 255.0) as u8;
     }
 }
 

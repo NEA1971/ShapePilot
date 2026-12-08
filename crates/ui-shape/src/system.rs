@@ -407,7 +407,7 @@ impl ShapeApp {
         let lang = self.lang;
         let mut open = true;
         let mut q = std::mem::take(&mut self.sys.cmdref_q);
-        egui::Window::new(tr(lang, "help.commands")).id(egui::Id::new("sp_cmdref")).open(&mut open).default_size([760.0, 560.0]).resizable(true).show(ctx, |ui| {
+        egui::Window::new(tr(lang, "help.commands")).id(egui::Id::new("sp_cmdref")).open(&mut open).collapsible(false).default_size([760.0, 560.0]).resizable(true).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(tr(lang, "cmdref.search"));
                 ui.add(egui::TextEdit::singleline(&mut q).desired_width(260.0));
