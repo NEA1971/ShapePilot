@@ -22,7 +22,7 @@ impl H {
     }
 
     fn frame(&mut self, events: Vec<Event>) {
-        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 900.0))), time: Some(self.t), events, ..Default::default() };
+        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 900.0))), time: Some(self.t), events, modifiers: self.mods, ..Default::default() };
         self.t += 0.03;
         let app = &mut self.app;
         let _ = self.ctx.run_ui(raw, |ui| app.ui(ui));
