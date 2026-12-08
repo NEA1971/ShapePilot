@@ -874,7 +874,7 @@ impl ShapeApp {
             let mut open = true;
             let title = tr(lang, if page == FilePage::New { "file.new" } else { "file.recent" });
             let mut act = None;
-            egui::Window::new(title).id(egui::Id::new("sp_files_window")).collapsible(false).open(&mut open).default_width(460.0).show(ctx, |ui| {
+            egui::Window::new(title).id(egui::Id::new("sp_files_window")).collapsible(false).open(&mut open).default_width(640.0).show(ctx, |ui| {
                 act = self.file_page_ui(ui, page);
             });
             if act.is_some() || !open {
@@ -927,26 +927,40 @@ impl ShapeApp {
                 }
                 let mut order: Vec<(usize, RecentFile)> = self.files.recent.iter().cloned().enumerate().collect();
                 order.sort_by_key(|(i, r)| (!r.pinned, *i));
-                egui::Grid::new("sp_recent").num_columns(3).spacing([10.0, 4.0]).show(ui, |ui| {
-                    for (_, r) in order {
+                // One file per row over the whole width: pin, name with its folder below (cut off
+                // with "…" when too long, whole path as a tooltip), remove at the right edge;
+                // a scroll bar at the right when the list is longer than the window.
+                egui::ScrollArea::vertical().id_salt("sp_recent").auto_shrink([false, true]).show(ui, |ui| {
+                    for (k, (_, r)) in order.into_iter().enumerate() {
+                        if k > 0 {
+                            ui.separator();
+                        }
                         let exists = r.path.is_file();
-                        let pin = crate::widgets::icon_button(ui, if r.pinned { "pin" } else { "pin-off" }, true).on_hover_text(tr(lang, if r.pinned { "file.unpin" } else { "file.pin" }));
-                        if pin.clicked() {
-                            act = Some(FileAct::Pin(r.path.clone()));
-                        }
-                        ui.vertical(|ui| {
-                            let name = RichText::new(file_name(&r.path));
-                            let name = if exists { name } else { name.strikethrough().color(Color32::from_gray(140)) };
-                            if ui.link(name).clicked() && exists {
-                                act = Some(FileAct::Run(After::Open(Some(r.path.clone()))));
+                        ui.horizontal(|ui| {
+                            let pin = crate::widgets::icon_button(ui, if r.pinned { "pin" } else { "pin-off" }, true).on_hover_text(tr(lang, if r.pinned { "file.unpin" } else { "file.pin" }));
+                            if pin.clicked() {
+                                act = Some(FileAct::Pin(r.path.clone()));
                             }
-                            let parent = r.path.parent().map(|p| p.display().to_string()).unwrap_or_default();
-                            ui.label(RichText::new(if exists { parent } else { format!("{parent} – {}", tr(lang, "file.missing")) }).small().weak());
+                            ui.add_space(6.0);
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.add_space(8.0);
+                                if crate::widgets::icon_button(ui, "x", true).on_hover_text(tr(lang, "file.remove_recent")).clicked() {
+                                    act = Some(FileAct::Forget(r.path.clone()));
+                                }
+                                ui.add_space(12.0);
+                                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                                    let name = RichText::new(file_name(&r.path)).size(14.5);
+                                    let name = if exists { name } else { name.strikethrough().color(Color32::from_gray(140)) };
+                                    let link = ui.add(egui::Link::new(name)).on_hover_text(r.path.display().to_string());
+                                    if link.clicked() && exists {
+                                        act = Some(FileAct::Run(After::Open(Some(r.path.clone()))));
+                                    }
+                                    let parent = r.path.parent().map(|p| p.display().to_string()).unwrap_or_default();
+                                    let folder = if exists { parent } else { format!("{parent} – {}", tr(lang, "file.missing")) };
+                                    ui.add(egui::Label::new(RichText::new(folder).small().weak()).truncate());
+                                });
+                            });
                         });
-                        if crate::widgets::icon_button(ui, "x", true).on_hover_text(tr(lang, "file.remove_recent")).clicked() {
-                            act = Some(FileAct::Forget(r.path.clone()));
-                        }
-                        ui.end_row();
                     }
                 });
             }
