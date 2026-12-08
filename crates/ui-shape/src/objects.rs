@@ -445,6 +445,34 @@ impl ShapeApp {
         self.shapes.iter().rev().filter(|s| s.hit(p, tol)).map(|s| s.id).collect()
     }
 
+    /// The link under screen point `p`: a linked word, else the first link of the topmost shape
+    /// with links whose box holds the point.
+    pub(crate) fn link_under(&self, painter: &egui::Painter, center: (f32, f32), p: Pos2) -> Option<crate::rich::Hyperlink> {
+        let v = self.canvas.view;
+        let to = |q: shapes::P| {
+            let s = v.to_screen(center, p32(q));
+            pos2(s.0, s.1)
+        };
+        let raw = p64(v.to_page(center, (p.x, p.y)));
+        let tol = f64::from(PICK_PX / v.zoom.max(page::ZOOM_MIN));
+        for s in self.shapes.iter().rev() {
+            let (x0, y0, x1, y1) = s.bounds();
+            let in_box = raw.0 >= x0 - tol && raw.0 <= x1 + tol && raw.1 >= y0 - tol && raw.1 <= y1 + tol;
+            if !in_box && !s.hit(raw, tol) {
+                continue;
+            }
+            for part in std::iter::once(s.clone()).chain(if s.kind == Kind::Group { s.leaves() } else { Vec::new() }) {
+                if let Some((_, l)) = crate::richtext::word_links(painter, &part, &to, v.zoom, &self.fonts).into_iter().find(|(q, _)| crate::richtext::inside_quad(q, p)) {
+                    return Some(l);
+                }
+            }
+            if let Some(l) = s.rich.links.first().cloned().or_else(|| s.leaves().iter().find_map(|m| m.rich.links.first().cloned())) {
+                return Some(l);
+            }
+        }
+        None
+    }
+
     fn shape_at(&self, p: shapes::P) -> Option<u64> {
         let tol = f64::from(PICK_PX / self.canvas.view.zoom.max(page::ZOOM_MIN));
         self.shapes.iter().rev().find(|s| s.hit(p, tol)).map(|s| s.id)
@@ -500,15 +528,25 @@ impl ShapeApp {
                 });
             }
         }
-        // Ctrl+click follows the shape's (first) link.
+        // A link under the pointer: a chain beside the pointer; with Ctrl a hand, and a click
+        // opens it (the word's own link, else the shape's first).
         if self.draw_tool.is_none()
-            && resp.clicked()
-            && mods.command
-            && let Some(id) = raw.and_then(|p| self.shape_at(p))
-            && let Some(l) = self.shape_links(id).into_iter().next()
+            && self.obj_drag.is_none()
+            && self.text_edit.is_none()
+            && resp.hovered()
+            && let Some(p) = pointer
+            && let Some(l) = self.link_under(ui.painter(), center, p)
         {
-            self.follow_link(&l);
-            return true;
+            let at = Rect::from_min_size(p + vec2(12.0, 14.0), vec2(14.0, 14.0));
+            ui.painter().circle_filled(at.center(), 9.0, Color32::from_white_alpha(230));
+            crate::icons::paint(ui.painter(), "link", at, crate::richtext::LINK_BLUE);
+            if mods.command {
+                ctx.set_cursor_icon(CursorIcon::PointingHand);
+                if resp.clicked() || ui.input(|i| i.pointer.primary_clicked()) {
+                    self.follow_link(&l);
+                    return true;
+                }
+            }
         }
 
         // Eyedropper and Format Painter take the clicks while they are on.

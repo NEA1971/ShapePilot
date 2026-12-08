@@ -217,7 +217,7 @@ impl ShapeApp {
         let mut whole = s.style.clone();
         f(&mut whole);
         let keep = &s.style.text;
-        whole.text = TextStyle { font: keep.font.clone(), size_pt: keep.size_pt, color: keep.color, bold: keep.bold, italic: keep.italic, underline: keep.underline, strike: keep.strike, halign: keep.halign, ..whole.text.clone() };
+        whole.text = TextStyle { font: keep.font.clone(), size_pt: keep.size_pt, color: keep.color, bold: keep.bold, italic: keep.italic, underline: keep.underline, strike: keep.strike, spacing: keep.spacing, halign: keep.halign, ..whole.text.clone() };
         whole.sanitize();
         if whole != s.style {
             self.remember();

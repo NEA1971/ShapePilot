@@ -689,3 +689,27 @@ fn connectors_run_around_shapes_and_jump() {
     let j = crate::route::jumps(&h.app.shapes, &h.app.page.routing);
     assert_eq!(j.get(&lid).map(Vec::len), Some(1), "{j:?}");
 }
+
+#[test]
+fn ctrl_click_follows_a_link_to_a_page() {
+    let mut h = H::new();
+    h.app.add_page();
+    h.app.switch_page(0);
+    for _ in 0..3 {
+        h.frame(vec![]);
+    }
+    let target = h.app.pages.get(1).map(|p| p.name.clone()).unwrap_or_default();
+    // A shape without fill: a click inside counts for its link, too.
+    let mut s = Shape::from_drag(0, Kind::Rect, (20.0, 20.0), (60.0, 40.0));
+    s.text = "Weiter".into();
+    let id = h.add(s);
+    if let Some(s) = h.app.shapes.iter_mut().find(|s| s.id == id) {
+        s.style.fill = None;
+        s.rich.links = vec![crate::rich::Hyperlink { text: "Detail".into(), address: String::new(), page: target }];
+    }
+    let p = h.at((35.0, 33.0));
+    h.click(p);
+    assert_eq!(h.app.current, 0, "a plain click does not follow the link");
+    h.click_mod(p, Modifiers::CTRL);
+    assert_eq!(h.app.current, 1, "Ctrl+click goes to the linked page");
+}

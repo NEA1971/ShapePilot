@@ -512,6 +512,7 @@ fn char_row(o: &mut String, ix: usize, t: &crate::style::TextStyle, script: crat
     let style = i32::from(t.bold) | i32::from(t.italic) << 1 | i32::from(t.underline) << 2;
     cell(o, "Style", &style.to_string());
     cell(o, "Strikethru", if t.strike { "1" } else { "0" });
+    let _ = write!(o, "<Cell N='Letterspace' V='{}' U='PT'/>", num(t.size_pt * t.spacing / 100.0 / 72.0));
     cell(o, "Pos", match script {
         crate::rich::Script::Normal => "0",
         crate::rich::Script::Super => "1",
@@ -1436,7 +1437,7 @@ mod tests {
         let mut s = Shape::from_drag(1, crate::shapes::Kind::Rect, (10.0, 10.0), (60.0, 30.0));
         s.text = "Fläche 12 m2\nzweite {page}".into();
         s.rich.runs = vec![
-            Span { a: 7, b: 9, f: CharFmt { bold: Some(true), color: Some([200, 0, 0]), ..Default::default() } },
+            Span { a: 7, b: 9, f: CharFmt { bold: Some(true), color: Some([200, 0, 0]), spacing: Some(25.0), ..Default::default() } },
             Span { a: 11, b: 12, f: CharFmt { script: Some(Script::Super), ..Default::default() } },
         ];
         s.rich.paras = vec![Default::default(), crate::rich::ParaFmt { halign: Some(HAlign::Left), bullet: true }];
@@ -1452,6 +1453,7 @@ mod tests {
         assert_eq!((got.rich.runs[0].a, got.rich.runs[0].b), (7, 9));
         assert_eq!(got.rich.runs[0].f.bold, Some(true));
         assert_eq!(got.rich.runs[0].f.color, Some([200, 0, 0]));
+        assert!(got.rich.runs[0].f.spacing.is_some_and(|v| (v - 25.0).abs() < 0.01), "{:?}", got.rich.runs[0].f.spacing);
         assert_eq!(got.rich.runs[1].f.script, Some(Script::Super));
         assert!(got.rich.para(1).bullet && got.rich.para(1).halign == Some(HAlign::Left) && !got.rich.para(0).bullet);
         assert_eq!(got.rich.links.first().map(|l| l.text.as_str()), Some("Datenblatt"));

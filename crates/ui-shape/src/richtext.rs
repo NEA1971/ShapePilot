@@ -36,7 +36,7 @@ pub(crate) fn text_format(painter: &egui::Painter, fonts: &FontStore, base: &Tex
     let (font, italic, fake_bold) = crate::format::text_font(painter.ctx(), fonts, &t, px);
     let col = if f.link.is_some() { LINK_BLUE } else { crate::format::color(t.color, 255) };
     let deco = Stroke::new((px / small * 0.06).max(1.0), col);
-    let mut fmt = TextFormat { font_id: font, color: col, italics: italic, ..Default::default() };
+    let mut fmt = TextFormat { font_id: font, color: col, italics: italic, extra_letter_spacing: px * (t.spacing as f32) / 100.0, ..Default::default() };
     if t.underline || f.link.is_some() {
         fmt.underline = deco;
     }
@@ -214,6 +214,86 @@ pub(crate) fn paint_text(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes
         paint_along(painter, s, to, zoom, fonts);
         return;
     }
+    let Some(pl) = place(painter, s, to, zoom, fonts) else { return };
+    let quads = pl.link_quads();
+    let (laid, pos, ang) = (pl.laid, pl.pos, pl.ang);
+    let r0 = pl.rot;
+    let rot = |v: egui::Vec2| r0.call(v);
+    let (m, flat, gw, gh) = (pl.m, pl.flat, pl.gw, pl.gh);
+    let f = s.text_frame();
+    let galley = laid.galley.clone();
+    // Background: the whole block, or around the text when the block has no height.
+    if let Some(bg) = t.bg
+        && !s.text.trim().is_empty()
+    {
+        let pts: Vec<Pos2> = if flat {
+            let r = Rect::from_min_max(pos2(0.0, 0.0), pos2(gw, gh)).expand((m as f32 * zoom).max(1.0));
+            [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].iter().map(|q| pos + rot(q.to_vec2())).collect()
+        } else {
+            [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| to(f.to_page((x * f.w / 2.0, y * f.h / 2.0)))).collect()
+        };
+        painter.add(egui::Shape::convex_polygon(pts, crate::format::color(bg, 255), Stroke::NONE));
+    }
+    for (at, b) in &laid.bullets {
+        painter.add(egui::epaint::TextShape::new(pos + rot(*at), b.clone(), Color32::BLACK).with_angle(ang));
+    }
+    if let Some(o) = &laid.overlay {
+        let d = rot(vec2((laid.base_px * 0.045).max(0.6), 0.0));
+        painter.add(egui::epaint::TextShape::new(pos + d, o.clone(), Color32::TRANSPARENT).with_angle(ang));
+    }
+    painter.add(egui::epaint::TextShape::new(pos, galley, crate::format::color(t.color, 255)).with_angle(ang));
+    for (q, l) in quads {
+        mark(painter, q, &l);
+    }
+}
+
+/// A shape's text laid out and placed: the galley's top left corner and turn on screen.
+struct Placed {
+    laid: Laid,
+    pos: Pos2,
+    ang: f32,
+    rot: Rot,
+    m: f64,
+    flat: bool,
+    gw: f32,
+    gh: f32,
+}
+
+/// Turning by an angle (its sine and cosine).
+#[derive(Clone, Copy)]
+struct Rot(f32, f32);
+
+impl Rot {
+    fn call(&self, v: egui::Vec2) -> egui::Vec2 {
+        vec2(v.x * self.1 - v.y * self.0, v.x * self.0 + v.y * self.1)
+    }
+}
+
+impl Placed {
+    /// The links on parts of the text as corners on screen.
+    fn link_quads(&self) -> Vec<([Pos2; 4], Hyperlink)> {
+        let r = self.rot;
+        self.laid.links.iter().map(|(q, l)| ([q.left_top(), q.right_top(), q.right_bottom(), q.left_bottom()].map(|p| self.pos + r.call(p.to_vec2())), l.clone())).collect()
+    }
+}
+
+/// The links on words of a shape's text, with where they are on screen.
+pub(crate) fn word_links(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore) -> Vec<([Pos2; 4], Hyperlink)> {
+    if s.text.is_empty() || s.rich.path.is_some() || !s.rich.runs.iter().any(|r| r.f.link.is_some()) {
+        return Vec::new();
+    }
+    place(painter, s, to, zoom, fonts).map(|p| p.link_quads()).unwrap_or_default()
+}
+
+/// Whether screen point `p` is inside the four corners `q` (in either turning direction).
+pub(crate) fn inside_quad(q: &[Pos2; 4], p: Pos2) -> bool {
+    let side = |a: Pos2, b: Pos2| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    let s: Vec<f32> = (0..4).map(|i| side(q[i], q[(i + 1) % 4])).collect();
+    s.iter().all(|v| *v >= 0.0) || s.iter().all(|v| *v <= 0.0)
+}
+
+fn place(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore) -> Option<Placed> {
+    let t = &s.style.text;
     let f = s.text_frame();
     // A block without height (a line) holds the text on its middle; only a set block wraps.
     let flat = f.h <= 1e-9;
@@ -240,33 +320,9 @@ pub(crate) fn paint_text(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes
     };
     let anchor = to(f.to_page((ax, ay)));
     let ang = -(f.angle as f32).to_radians();
-    let (sn, cs) = ang.sin_cos();
-    let rot = |v: egui::Vec2| vec2(v.x * cs - v.y * sn, v.x * sn + v.y * cs);
-    let pos = anchor + rot(vec2(dx, off));
-    // Background: the whole block, or around the text when the block has no height.
-    if let Some(bg) = t.bg
-        && !s.text.trim().is_empty()
-    {
-        let pts: Vec<Pos2> = if flat {
-            let r = Rect::from_min_max(pos2(0.0, 0.0), pos2(gw, gh)).expand((m as f32 * zoom).max(1.0));
-            [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].iter().map(|q| pos + rot(q.to_vec2())).collect()
-        } else {
-            [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| to(f.to_page((x * f.w / 2.0, y * f.h / 2.0)))).collect()
-        };
-        painter.add(egui::Shape::convex_polygon(pts, crate::format::color(bg, 255), Stroke::NONE));
-    }
-    for (at, b) in &laid.bullets {
-        painter.add(egui::epaint::TextShape::new(pos + rot(*at), b.clone(), Color32::BLACK).with_angle(ang));
-    }
-    if let Some(o) = &laid.overlay {
-        let d = rot(vec2((laid.base_px * 0.045).max(0.6), 0.0));
-        painter.add(egui::epaint::TextShape::new(pos + d, o.clone(), Color32::TRANSPARENT).with_angle(ang));
-    }
-    painter.add(egui::epaint::TextShape::new(pos, galley, crate::format::color(t.color, 255)).with_angle(ang));
-    for (r, l) in &laid.links {
-        let q = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].map(|p| pos + rot(p.to_vec2()));
-        mark(painter, q, l);
-    }
+    let rot = Rot(ang.sin(), ang.cos());
+    let pos = anchor + rot.call(vec2(dx, off));
+    Some(Placed { laid, pos, ang, rot, m, flat, gw, gh })
 }
 
 /// Each character of a shape's text alone: its galley, whether bold is faked, and its advance in mm.
@@ -278,7 +334,8 @@ fn glyphs(painter: &egui::Painter, s: &Shape, zoom: f32, fonts: &FontStore) -> V
             let c = if c == '\n' { ' ' } else { c };
             let (fmt, fake) = text_format(painter, fonts, &s.style.text, &s.rich.fmt_at(i), zoom);
             let g = painter.layout_job(LayoutJob::simple_format(c.to_string(), fmt));
-            let w = f64::from(g.size().x / zoom.max(1e-6));
+            let sp = s.rich.fmt_at(i).apply(&s.style.text).spacing;
+            let w = f64::from(g.size().x / zoom.max(1e-6)) + s.style.text.size_mm() * sp / 100.0;
             (g, fake, w)
         })
         .collect()

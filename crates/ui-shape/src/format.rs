@@ -1775,6 +1775,15 @@ impl ShapeApp {
                     });
                 });
                 ui.end_row();
+                ui.label(tr(lang, "fmt.spacing"));
+                ui.horizontal(|ui| {
+                    let cs = common(&st, |s| s.text.spacing);
+                    let mut v = cs.unwrap_or(first.text.spacing);
+                    if ui.add(num(&mut v, cs.is_none(), " %", 1.0, -20.0..=100.0)).on_hover_text(tr(lang, "fmt.spacing_tip")).changed() {
+                        ch.push(Box::new(move |s: &mut Style| s.text.spacing = v));
+                    }
+                });
+                ui.end_row();
                 ui.label(tr(lang, "fmt.color"));
                 if let Some(Some(c)) = self.color_button(ui, Target::Text, common(&st, |s| Some(s.text.color)), false) {
                     ch.push(Box::new(move |s: &mut Style| s.text.color = c));

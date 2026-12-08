@@ -333,11 +333,18 @@ pub struct TextStyle {
     pub bg: Option<Rgb>,
     /// Wrap the text at the width of the text block (on by default); off keeps each line as typed.
     pub wrap: bool,
+    /// Extra space between the characters, % of the text size (negative: closer).
+    #[serde(skip_serializing_if = "is_zero_f")]
+    pub spacing: f64,
+}
+
+fn is_zero_f(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl Default for TextStyle {
     fn default() -> Self {
-        TextStyle { font: String::new(), size_pt: 10.0, color: BLACK, bold: false, italic: false, underline: false, strike: false, halign: HAlign::Center, valign: VAlign::Middle, margin: 1.0, bg: None, wrap: true }
+        TextStyle { font: String::new(), size_pt: 10.0, color: BLACK, bold: false, italic: false, underline: false, strike: false, halign: HAlign::Center, valign: VAlign::Middle, margin: 1.0, bg: None, wrap: true, spacing: 0.0 }
     }
 }
 
@@ -423,6 +430,7 @@ impl Style {
         self.radius = fin(self.radius, 0.0, 1e6, 0.0);
         self.text.size_pt = fin(self.text.size_pt, 1.0, 400.0, 10.0);
         self.text.margin = fin(self.text.margin, 0.0, 100.0, 1.0);
+        self.text.spacing = fin(self.text.spacing, -20.0, 100.0, 0.0);
         self.text.font.truncate(200);
         if let Some(g) = &mut self.gradient {
             g.sanitize();

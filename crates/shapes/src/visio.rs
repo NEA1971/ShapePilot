@@ -831,6 +831,9 @@ fn style_of(doc: &Doc, el: &Node) -> Style {
     s.text.underline = st & 4 != 0;
     s.text.strike = num(ch("Strikethru"), 0.0) > 0.5;
     s.text.font = doc.font_name(ch("Font").unwrap_or("Themed"));
+    if let Some(v) = ch("Letterspace").and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()) {
+        s.text.spacing = (v * 72.0 / s.text.size_pt.max(1.0) * 100.0).clamp(-20.0, 100.0);
+    }
     s.text.halign = match num(doc.row_cell(el, "Paragraph", 0, "HorzAlign", "TextStyle"), 1.0) as i64 {
         0 => HAlign::Left,
         2 => HAlign::Right,
@@ -866,6 +869,10 @@ fn char_style(doc: &Doc, el: &Node, row: i64, base: &crate::style::TextStyle) ->
     }
     if let Some(f) = ch("Font") {
         t.font = doc.font_name(f);
+    }
+    // Letter spacing (stored in inches, shown in pt) as % of the text size.
+    if let Some(v) = ch("Letterspace").and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()) {
+        t.spacing = (v * 72.0 / t.size_pt.max(1.0) * 100.0).clamp(-20.0, 100.0);
     }
     t
 }
@@ -930,6 +937,9 @@ fn rich_of(doc: &Doc, el: &Node, text: &str, base: &crate::style::TextStyle) -> 
         }
         if t.color != base.color {
             f.color = Some(t.color);
+        }
+        if (t.spacing - base.spacing).abs() > 1e-6 {
+            f.spacing = Some(t.spacing);
         }
         for (v, a, b) in [(&mut f.bold, t.bold, base.bold), (&mut f.italic, t.italic, base.italic), (&mut f.underline, t.underline, base.underline), (&mut f.strike, t.strike, base.strike)] {
             if a != b {

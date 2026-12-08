@@ -70,6 +70,9 @@ pub struct CharFmt {
     pub strike: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script: Option<Script>,
+    /// Extra space between the characters, % of the text size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
     /// These characters are a link (shown blue and underlined).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<Hyperlink>,
@@ -104,6 +107,9 @@ impl CharFmt {
         if let Some(v) = self.strike {
             t.strike = v;
         }
+        if let Some(v) = self.spacing {
+            t.spacing = v;
+        }
         t
     }
 
@@ -126,6 +132,9 @@ impl CharFmt {
             if *v == Some(b) {
                 *v = None;
             }
+        }
+        if self.spacing.is_some_and(|v| (v - base.spacing).abs() < 1e-9) {
+            self.spacing = None;
         }
         if self.script == Some(Script::Normal) {
             self.script = None;
@@ -298,6 +307,9 @@ impl Rich {
             if before.strike != after.strike {
                 s.f.strike = None;
             }
+            if (before.spacing - after.spacing).abs() > 1e-9 {
+                s.f.spacing = None;
+            }
             s.f.tidy(after);
         }
         self.runs.retain(|s| !s.f.is_empty() && s.a < s.b);
@@ -458,11 +470,14 @@ pub fn take_change(c: &mut CharFmt, before: &TextStyle, after: &TextStyle) {
     if before.strike != after.strike {
         c.strike = Some(after.strike);
     }
+    if (before.spacing - after.spacing).abs() > 1e-9 {
+        c.spacing = Some(after.spacing);
+    }
 }
 
 /// Whether a change of a text format touches the character properties.
 pub fn chars_changed(before: &TextStyle, after: &TextStyle) -> bool {
-    before.font != after.font || (before.size_pt - after.size_pt).abs() > 1e-9 || before.color != after.color || before.bold != after.bold || before.italic != after.italic || before.underline != after.underline || before.strike != after.strike
+    before.font != after.font || (before.size_pt - after.size_pt).abs() > 1e-9 || before.color != after.color || before.bold != after.bold || before.italic != after.italic || before.underline != after.underline || before.strike != after.strike || (before.spacing - after.spacing).abs() > 1e-9
 }
 
 /// The paragraphs of `text` as character ranges (without their line breaks).

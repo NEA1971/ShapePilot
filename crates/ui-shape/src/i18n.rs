@@ -947,6 +947,8 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("path.full", "Ganze Länge", "Whole length"),
     ("path.offset", "Abstand:", "Distance:"),
     ("path.hint", "„Ganze Länge“ verteilt die Zeichen über den ganzen Umriss, nur der Abstand zwischen ihnen ändert sich. Kreise und Rechtecke: Text oben, im Uhrzeigersinn.", "“Whole length” spreads the characters over the whole outline, only the space between them changes. Circles and rectangles: text at the top, clockwise."),
+    ("fmt.spacing", "Zeichenabstand:", "Character spacing:"),
+    ("fmt.spacing_tip", "Zusätzlicher Abstand zwischen den Zeichen in % der Schriftgröße; negativ rückt enger. Beim Bearbeiten nur für die markierten Zeichen.", "Extra space between the characters in % of the text size; negative moves them closer. While editing only for the selected characters."),
     ("dlg.ok", "OK", "OK"),
     ("dlg.apply", "Übernehmen", "Apply"),
     ("dlg.cancel", "Abbrechen", "Cancel"),
