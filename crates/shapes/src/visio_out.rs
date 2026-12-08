@@ -1431,6 +1431,33 @@ mod tests {
     }
 
     #[test]
+    fn formatted_text_and_links_survive_visio() {
+        use crate::rich::{CharFmt, Hyperlink, Script, Span};
+        let mut s = Shape::from_drag(1, crate::shapes::Kind::Rect, (10.0, 10.0), (60.0, 30.0));
+        s.text = "Fläche 12 m2\nzweite {page}".into();
+        s.rich.runs = vec![
+            Span { a: 7, b: 9, f: CharFmt { bold: Some(true), color: Some([200, 0, 0]), ..Default::default() } },
+            Span { a: 11, b: 12, f: CharFmt { script: Some(Script::Super), ..Default::default() } },
+        ];
+        s.rich.paras = vec![Default::default(), crate::rich::ParaFmt { halign: Some(HAlign::Left), bullet: true }];
+        s.rich.links = vec![Hyperlink { text: "Datenblatt".into(), address: "https://example.org/a.pdf".into(), page: String::new() }];
+        let shapes = vec![s];
+        let set = PageSettings::default();
+        let pages = [OutPage { name: "Seite-1", settings: &set, shapes: &shapes, background: None }];
+        let Ok((bytes, _)) = export_vsdx(&pages, &[], &|_| None) else { panic!("exported") };
+        let Ok((d, _)) = crate::visio::import_vsdx(&bytes, &PageSettings::default(), "Bild") else { panic!("imported") };
+        let got = d.pages[0].shapes.iter().find(|x| x.text.starts_with("Fläche")).cloned().unwrap_or_default();
+        assert_eq!(got.text, "Fläche 12 m2\nzweite {page}".replace("{page}", &got.text.chars().skip(20).collect::<String>()));
+        assert_eq!(got.rich.runs.len(), 2, "{:?}", got.rich.runs);
+        assert_eq!((got.rich.runs[0].a, got.rich.runs[0].b), (7, 9));
+        assert_eq!(got.rich.runs[0].f.bold, Some(true));
+        assert_eq!(got.rich.runs[0].f.color, Some([200, 0, 0]));
+        assert_eq!(got.rich.runs[1].f.script, Some(Script::Super));
+        assert!(got.rich.para(1).bullet && got.rich.para(1).halign == Some(HAlign::Left) && !got.rich.para(0).bullet);
+        assert_eq!(got.rich.links.first().map(|l| l.text.as_str()), Some("Datenblatt"));
+    }
+
+    #[test]
     fn paths_between_parts() {
         assert_eq!(relative("visio/pages/page1.xml", "visio/media/image1.png"), "../media/image1.png");
         assert_eq!(relative("visio/embeddings/oleObject1.bin", "visio/media/image2.emf"), "../media/image2.emf");
