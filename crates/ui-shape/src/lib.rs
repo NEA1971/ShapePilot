@@ -26,6 +26,8 @@ pub mod output;
 mod preview;
 mod shapeops;
 mod raster;
+mod richtext;
+mod textui;
 mod format;
 mod framedlg;
 pub use cadcraft_shapes::doc;
@@ -38,6 +40,7 @@ mod objects;
 pub mod i18n;
 pub mod icons;
 pub use cadcraft_shapes::page;
+pub use cadcraft_shapes::rich;
 pub use cadcraft_shapes::route;
 pub use cadcraft_shapes::shapes;
 pub use cadcraft_shapes::stencil;
@@ -269,6 +272,10 @@ pub struct ShapeApp {
     route_seen: Option<connect::RouteSeen>,
     /// Shape operations, the rotate, freehand, pencil and stamp tools, copying in series.
     opsui: shapeops::OpsUi,
+    /// Text work: formats in the editor, hyperlinks, Find and Replace, text along outlines.
+    tui: textui::TextUi,
+    /// The window's context, for work outside a frame (text sizes).
+    last_ctx: Option<egui::Context>,
 }
 
 /// The colour a colour button sets (its menu shows the palette).
@@ -369,6 +376,8 @@ impl ShapeApp {
             glue_page: (usize::MAX, false),
             route_seen: None,
             opsui: shapeops::OpsUi::default(),
+            tui: textui::TextUi::default(),
+            last_ctx: None,
         }
     }
 
@@ -524,6 +533,7 @@ impl ShapeApp {
     /// Draw the whole window for one frame.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let mut clicked: Option<String> = None;
+        self.last_ctx = Some(ui.ctx().clone());
         #[cfg(test)]
         self.dropdowns.clear();
         #[cfg(test)]
@@ -570,6 +580,7 @@ impl ShapeApp {
         self.about(ui.ctx());
         self.dialogs(ui.ctx());
         self.ops_frame(ui.ctx());
+        self.text_windows(ui.ctx());
         self.system_frame(ui.ctx());
         self.frame_manager(ui.ctx());
         self.props_dialog(ui.ctx());
@@ -686,10 +697,17 @@ impl ShapeApp {
     /// Change the text of the selected shapes as one undo step.
     /// The text style of the first selected shape (its first part for a group).
     fn first_text(&self) -> Option<style::TextStyle> {
+        if let Some(t) = self.edit_text_style() {
+            return Some(t);
+        }
         self.shapes.iter().find(|s| self.sel.contains(&s.id)).map(|s| s.leaves().first().map_or_else(|| s.style.text.clone(), |l| l.style.text.clone()))
     }
 
     fn restyle_selected(&mut self, f: &dyn Fn(&mut style::Style)) {
+        // While a text is edited, the change goes to the selected characters.
+        if self.edit_restyle(f) {
+            return;
+        }
         if self.sel.is_empty() {
             return;
         }
@@ -886,10 +904,7 @@ impl ShapeApp {
             "edit.format_painter_keep" => self.start_painter(true),
             "edit.undo" => self.undo(),
             "font.bold" | "font.italic" | "font.underline" => {
-                let first = self.shapes.iter().find(|s| self.sel.contains(&s.id)).map(|s| {
-                    let t = &s.leaves().first().map_or_else(|| s.style.text.clone(), |l| l.style.text.clone());
-                    (t.bold, t.italic, t.underline)
-                });
+                let first = self.first_text().map(|t| (t.bold, t.italic, t.underline));
                 if let Some((b, i, u)) = first {
                     match id {
                         "font.bold" => self.restyle_selected(&|s: &mut style::Style| s.text.bold = !b),
@@ -929,6 +944,7 @@ impl ShapeApp {
             "tools.ruler_grid" | "tools.options" => self.open_dialog(id),
             // The language is chosen in its menu; the command itself only opens it.
             "tools.language" => {}
+            other if self.run_text(other) => {}
             other if self.run_op(other) => {}
             _ => self.status = Some(format!("{}: {}", tr(self.lang, id).trim_end_matches('…'), self.t("status.soon"))),
         }
@@ -978,6 +994,7 @@ impl ShapeApp {
                 };
                 self.first_text().is_some_and(|t| t.valign == want)
             }
+            _ if self.text_checked(id).is_some() => self.text_checked(id).unwrap_or(false),
             _ if commands::is_toggle(id) => self.toggles.contains(id),
             _ => {
                 if let Some(step) = id.strip_prefix("polar.").and_then(|v| v.parse::<u16>().ok()) {

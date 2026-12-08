@@ -42,6 +42,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("edit.select_all", "square-dashed-mouse-pointer"),
     c("edit.select", "square-dashed-mouse-pointer"),
     c("edit.find", "search"),
+    c("edit.replace", "replace"),
     c("edit.layers", "layers"),
     c("edit.text", "type"),
     c("edit.paste_here", "clipboard-paste"),
@@ -143,6 +144,10 @@ pub const COMMANDS: &[Cmd] = &[
     c("insert.textbox", "text-cursor-input"),
     c("insert.field", "brackets"),
     c("insert.hyperlink", "link"),
+    c("font.superscript", "sp-superscript"),
+    c("font.subscript", "sp-subscript"),
+    c("para.bullets", "list"),
+    c("format.text_path", "sp-text-path"),
     // Page
     c("page.size", "file-text"),
     c("page.orientation", "rotate-ccw-square"),
@@ -286,6 +291,14 @@ pub fn is_active(id: &str) -> bool {
                 | "edit.paste"
                 | "edit.duplicate"
                 | "edit.series"
+                | "edit.find"
+                | "edit.replace"
+                | "insert.textbox"
+                | "insert.hyperlink"
+                | "font.superscript"
+                | "font.subscript"
+                | "para.bullets"
+                | "format.text_path"
                 | "ops.union"
                 | "ops.combine"
                 | "ops.fragment"
@@ -553,15 +566,15 @@ pub const TABS: &[Tab] = &[
                 title: "grp.font",
                 items: &[Stack(&[
                     &[Combo("font.name", "Arial", 120.0), Combo("font.size", "10 pt", 56.0), Icons(&["font.grow", "font.shrink"])],
-                    &[Icons(&["font.bold", "font.italic", "font.underline", "font.color", "font.wrap"])],
+                    &[Icons(&["font.bold", "font.italic", "font.underline", "font.superscript", "font.subscript", "font.color", "font.wrap"])],
                 ])],
             },
             Group {
                 title: "grp.paragraph",
-                items: &[IconRows(&[&["para.left", "para.center", "para.right"], &["para.top", "para.middle", "para.bottom"]])],
+                items: &[IconRows(&[&["para.left", "para.center", "para.right", "para.bullets"], &["para.top", "para.middle", "para.bottom", "format.text_path"]])],
             },
             Group { title: "grp.colors", items: &[Small(&["format.fill_color", "format.line_color"])] },
-            Group { title: "grp.editing", items: &[Small(&["edit.find", "edit.select"])] },
+            Group { title: "grp.editing", items: &[Small(&["edit.find", "edit.replace", "edit.select"])] },
         ],
     },
     Tab {
@@ -746,6 +759,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("edit.select_all"),
             Sub("edit.select", SELECT_MENU),
             M("edit.find"),
+            M("edit.replace"),
             S,
             M("edit.layers"),
         ],
@@ -814,6 +828,8 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("font.shrink"),
             M("font.italic"),
             M("font.underline"),
+            M("font.superscript"),
+            M("font.subscript"),
             M("font.color"),
             M("font.wrap"),
             S,
@@ -823,6 +839,9 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("para.top"),
             M("para.middle"),
             M("para.bottom"),
+            M("para.bullets"),
+            S,
+            M("format.text_path"),
         ],
     ),
     (

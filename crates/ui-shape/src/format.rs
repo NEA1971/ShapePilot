@@ -2,7 +2,7 @@
 //! Format window (fill, line, text), colour choice (palette, recent, custom colour, eyedropper),
 //! the default format for new shapes and Format Painter.
 
-use egui::{Align, Color32, CursorIcon, FontId, Pos2, RichText, Sense, Shape as EShape, Stroke, Ui, pos2, vec2};
+use egui::{Color32, CursorIcon, FontId, Pos2, RichText, Sense, Shape as EShape, Stroke, Ui, pos2, vec2};
 
 use crate::fonts::FontStore;
 use crate::shapes::{self, Kind, Shape};
@@ -567,8 +567,9 @@ pub(crate) fn paint_shape_jumping(painter: &egui::Painter, s: &Shape, to: &impl 
         }
     }
     if !s.text.is_empty() && !editing {
-        paint_text(painter, s, to, zoom, fonts);
+        crate::richtext::paint_text(painter, s, to, zoom, fonts);
     }
+    crate::richtext::mark_shape_links(painter, s, to);
 }
 
 /// Whether a polygon is convex (either turning direction).
@@ -875,69 +876,6 @@ pub(crate) fn text_font(ctx: &egui::Context, fonts: &FontStore, t: &style::TextS
     }
 }
 
-/// The text of a shape with its format, in its text block (the whole shape unless moved).
-fn paint_text(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore) {
-    let t = &s.style.text;
-    let px = t.size_mm() as f32 * zoom;
-    if px < 2.0 {
-        return;
-    }
-    let (font, italic, fake_bold) = text_font(painter.ctx(), fonts, t, px);
-    let col = color(t.color, 255);
-    let f = s.text_frame();
-    // A block without height (a line) holds the text on its middle; only a set block wraps.
-    let flat = f.h <= 1e-9;
-    let own = s.tb.is_some();
-    let m = t.margin.min(f.w / 2.0).min(if flat { f64::INFINITY } else { f.h / 2.0 });
-    let wrap = if (flat && !own) || !t.wrap { f32::INFINITY } else { (((f.w - 2.0 * m) as f32) * zoom).max(px) };
-    let mut fmt = egui::TextFormat { font_id: font, color: col, italics: italic, ..Default::default() };
-    let deco = Stroke::new((px * 0.06).max(1.0), col);
-    if t.underline {
-        fmt.underline = deco;
-    }
-    if t.strike {
-        fmt.strikethrough = deco;
-    }
-    let mut job = egui::text::LayoutJob::single_section(s.text.clone(), fmt);
-    job.wrap.max_width = wrap;
-    let centred = flat && !own;
-    let (ax, align) = match (centred, t.halign) {
-        (true, _) | (false, HAlign::Center) => (0.0, Align::Center),
-        (false, HAlign::Left) => (-f.w / 2.0 + m, Align::Min),
-        (false, HAlign::Right) => (f.w / 2.0 - m, Align::Max),
-    };
-    job.halign = align;
-    let galley = painter.layout_job(job);
-    let gh = galley.size().y;
-    let (ay, off) = match (flat, t.valign) {
-        (true, _) | (false, VAlign::Middle) => (0.0, -gh / 2.0),
-        (false, VAlign::Top) => (f.h / 2.0 - m, 0.0),
-        (false, VAlign::Bottom) => (-f.h / 2.0 + m, -gh),
-    };
-    let anchor = to(f.to_page((ax, ay)));
-    let ang = -(f.angle as f32).to_radians();
-    let (sn, cs) = ang.sin_cos();
-    let rot = |v: egui::Vec2| vec2(v.x * cs - v.y * sn, v.x * sn + v.y * cs);
-    let pos = anchor + rot(vec2(0.0, off));
-    // Background: the whole block, or around the text when the block has no height.
-    if let Some(bg) = t.bg
-        && !s.text.trim().is_empty()
-    {
-        let pts: Vec<Pos2> = if flat {
-            let r = galley.rect.expand((m as f32 * zoom).max(1.0));
-            [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].iter().map(|q| pos + rot(q.to_vec2())).collect()
-        } else {
-            [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| to(f.to_page((x * f.w / 2.0, y * f.h / 2.0)))).collect()
-        };
-        painter.add(egui::Shape::convex_polygon(pts, color(bg, 255), Stroke::NONE));
-    }
-    if fake_bold {
-        let d = rot(vec2((px * 0.045).max(0.6), 0.0));
-        painter.add(egui::epaint::TextShape::new(pos + d, galley.clone(), col).with_angle(ang));
-    }
-    painter.add(egui::epaint::TextShape::new(pos, galley, col).with_angle(ang));
-}
-
 /// A colour swatch: filled, crossed out for no colour, a question mark for mixed values.
 fn swatch(ui: &mut Ui, size: egui::Vec2, c: Option<Option<Rgb>>, selected: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
@@ -1035,6 +973,13 @@ impl ShapeApp {
 
     /// Change the format of the selected shapes (one undo step per second of editing).
     pub(crate) fn apply_format(&mut self, now: f64, f: &dyn Fn(&mut Style)) {
+        // While a text is edited, the change goes to the selected characters (the Format window
+        // keeps the keyboard).
+        let keep = self.tui.refocus;
+        if self.edit_restyle(f) {
+            self.tui.refocus = keep;
+            return;
+        }
         if self.sel.is_empty() {
             return;
         }

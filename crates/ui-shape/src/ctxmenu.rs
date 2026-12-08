@@ -29,12 +29,28 @@ impl ShapeApp {
             self.menu_cmd(ui, id, &mut chosen);
         }
         ui.separator();
+        let mut follow: Option<crate::rich::Hyperlink> = None;
         if n == 1 {
             self.menu_cmd(ui, "edit.text", &mut chosen);
             if ui.button(tr(lang, "ctx.text_block")).clicked() {
                 chosen = Some("tool.text_block");
                 ui.close();
             }
+            self.menu_cmd(ui, "format.text_path", &mut chosen);
+            // Hyperlinks: open one, or change them.
+            let links = self.sel.first().map(|id| self.shape_links(*id)).unwrap_or_default();
+            ui.menu_button(tr(lang, "hl.menu"), |ui| {
+                for l in &links {
+                    if ui.button(format!("🔗 {}", l.label())).clicked() {
+                        follow = Some(l.clone());
+                        ui.close();
+                    }
+                }
+                if !links.is_empty() {
+                    ui.separator();
+                }
+                self.menu_cmd(ui, "insert.hyperlink", &mut chosen);
+            });
         }
         if closable && !self.only_links_selected() {
             self.menu_cmd(ui, "shape.close", &mut chosen);
@@ -102,6 +118,9 @@ impl ShapeApp {
                 self.bars.toggle(crate::sidebar::Content::SizePosition);
             }
             ui.close();
+        }
+        if let Some(l) = follow {
+            self.follow_link(&l);
         }
         if let Some(id) = chosen {
             self.run(id);

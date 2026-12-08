@@ -92,6 +92,9 @@ pub struct Shape {
     /// placeholder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreign: Option<crate::media::Foreign>,
+    /// Formats for parts of the text, paragraph formats, hyperlinks, text along the outline.
+    #[serde(default, skip_serializing_if = "crate::rich::Rich::is_empty")]
+    pub rich: crate::rich::Rich,
 }
 
 /// One shape data field (Visio: a row of the Property section).
@@ -292,6 +295,7 @@ impl Shape {
                 data: Vec::new(),
                 image: None,
                 foreign: None,
+                rich: Default::default(),
             },
         }
     }
@@ -323,6 +327,7 @@ impl Shape {
             data: Vec::new(),
             image: None,
             foreign: None,
+            rich: Default::default(),
         }
     }
 
@@ -501,8 +506,13 @@ impl Shape {
 
     /// Change the format of this shape and, for a group, of all its members.
     pub fn restyle(&mut self, f: &dyn Fn(&mut Style)) {
+        let before = self.style.text.clone();
         f(&mut self.style);
         self.style.sanitize();
+        // A change for the whole text also wins over the parts that had their own value.
+        if before != self.style.text {
+            self.rich.base_changed(&before, &self.style.text);
+        }
         if self.kind == Kind::Group {
             // The group itself shows only its text.
             self.style.fill = None;
@@ -1214,7 +1224,20 @@ impl Shape {
         self.w = fin(self.w).abs();
         self.h = if self.kind == Kind::Line { 0.0 } else { fin(self.h).abs() };
         self.angle = norm_angle(fin(self.angle));
-        self.text.truncate(10_000);
+        if self.text.len() > 10_000 {
+            let mut cut = 10_000;
+            while !self.text.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            self.text.truncate(cut);
+        }
+        self.rich.clamp(self.text.chars().count());
+        self.rich.runs.truncate(10_000);
+        self.rich.paras.truncate(10_000);
+        self.rich.links.truncate(100);
+        if let Some(p) = &mut self.rich.path {
+            p.offset = if p.offset.is_finite() { p.offset.clamp(-1000.0, 1000.0) } else { 0.0 };
+        }
         if let Some(m) = &mut self.master {
             m.truncate(200);
         }

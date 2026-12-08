@@ -335,6 +335,8 @@ struct PdfFont {
 struct FontCache {
     defs: egui::FontDefinitions,
     fonts: HashMap<String, Option<PdfFont>>,
+    /// Links met on the page being written (capture units).
+    links: Vec<([Pos2; 4], crate::rich::Hyperlink)>,
 }
 
 impl FontCache {
@@ -366,11 +368,22 @@ pub struct OutPage {
 }
 
 /// Write pages as PDF.
-pub fn write_pdf(defs: egui::FontDefinitions, pages: Vec<OutPage>, meta: Metadata, mode: ColorMode) -> Result<Vec<u8>, String> {
+/// A link address as a URI: web addresses as they are, files as file:// addresses.
+fn link_uri(a: &str) -> String {
+    let a = a.trim();
+    if a.contains("://") || a.starts_with("mailto:") {
+        return a.to_string();
+    }
+    let p = a.replace('\\', "/");
+    if p.starts_with('/') { format!("file://{p}") } else if p.get(1..2) == Some(":") { format!("file:///{p}") } else { p }
+}
+
+/// Write pages as PDF; `targets` are the names of the pages, for links to them.
+pub fn write_pdf(defs: egui::FontDefinitions, pages: Vec<OutPage>, meta: Metadata, mode: ColorMode, targets: &[String]) -> Result<Vec<u8>, String> {
     craft_pdf::write::guard(|| -> Result<Vec<u8>, craft_pdf::write::WriteError> {
         let settings = kr::SerializeSettings { xmp_metadata: false, enable_tagging: false, ..kr::SerializeSettings::default() };
         let mut writer = Writer::new(settings, meta);
-        let mut cache = FontCache { defs, fonts: HashMap::new() };
+        let mut cache = FontCache { defs, fonts: HashMap::new(), links: Vec::new() };
         for p in &pages {
             let Some(ps) = PageSettings::from_wh(p.size_pt.0.max(1.0), p.size_pt.1.max(1.0)) else { continue };
             let mut page = writer.document_mut().start_page_with(ps);
@@ -381,6 +394,21 @@ pub fn write_pdf(defs: egui::FontDefinitions, pages: Vec<OutPage>, meta: Metadat
             }
             s.pop();
             s.finish();
+            // Links: a web address or file opens, a page of the drawing is jumped to.
+            let xf = &p.xf;
+            let map = |q: Pos2| (xf.sx() * q.x + xf.kx() * q.y + xf.tx(), xf.ky() * q.x + xf.sy() * q.y + xf.ty());
+            for (quad, l) in std::mem::take(&mut cache.links) {
+                let pts = quad.map(map);
+                let (x0, x1) = (pts.iter().map(|q| q.0).fold(f32::INFINITY, f32::min), pts.iter().map(|q| q.0).fold(f32::NEG_INFINITY, f32::max));
+                let (y0, y1) = (pts.iter().map(|q| q.1).fold(f32::INFINITY, f32::min), pts.iter().map(|q| q.1).fold(f32::NEG_INFINITY, f32::max));
+                let Some(rect) = kr::geom::Rect::from_ltrb(x0, y0, x1.max(x0 + 0.5), y1.max(y0 + 0.5)) else { continue };
+                let target = match targets.iter().position(|n| !l.page.trim().is_empty() && n == l.page.trim()) {
+                    Some(k) if l.address.trim().is_empty() => kr::annotation::Target::Destination(kr::destination::Destination::Xyz(kr::destination::XyzDestination::new(k, Point::from_xy(0.0, 0.0)))),
+                    _ if !l.address.trim().is_empty() => kr::annotation::Target::Action(kr::action::Action::Link(kr::action::LinkAction::new(link_uri(&l.address)))),
+                    _ => continue,
+                };
+                page.add_annotation(kr::annotation::LinkAnnotation::new(rect, target).into());
+            }
             page.finish();
         }
         writer.finish()
@@ -451,6 +479,11 @@ fn emit(s: &mut Surface<'_>, sh: &EShape, cache: &mut FontCache, mode: ColorMode
             poly(s, &pts, true, fill_of(r.fill, mode), stroke_of(r.stroke.width, r.stroke.color, mode));
         }
         EShape::Text(t) => text(s, t, cache, mode),
+        EShape::Callback(cb) => {
+            if let Some(m) = cb.callback.downcast_ref::<crate::richtext::LinkMark>() {
+                cache.links.push((m.quad, m.link.clone()));
+            }
+        }
         EShape::Mesh(m) if m.texture_id != egui::TextureId::default() => picture(s, m),
         EShape::Mesh(m) => mesh(s, m, mode),
         _ => {}
@@ -561,27 +594,36 @@ fn mesh(s: &mut Surface<'_>, m: &egui::epaint::Mesh, mode: ColorMode) {
     s.draw_path(&path);
 }
 
-/// Text: each row's glyphs at egui's positions, in the font egui used (the first in the family that
-/// has the character).
+/// Text: each row's glyphs at egui's positions, each part in its own format, in the font egui
+/// used (the first in the family that has the character).
 fn text(s: &mut Surface<'_>, t: &egui::epaint::TextShape, cache: &mut FontCache, mode: ColorMode) {
-    let Some(section) = t.galley.job.sections.first() else { return };
-    let fmt = &section.format;
-    let size = fmt.font_id.size;
-    if size <= 0.0 || !size.is_finite() {
+    let job = &t.galley.job;
+    if job.sections.is_empty() {
         return;
     }
-    let color = t.override_text_color.unwrap_or(if fmt.color == Color32::PLACEHOLDER { t.fallback_color } else { fmt.color });
-    let Some(fill) = fill_of(color, if mode == ColorMode::Mono { ColorMode::Gray } else { mode }) else { return };
-    let fill = if mode == ColorMode::Mono { Fill { paint: paint(map_color(color, ColorMode::Mono, false).0), ..fill } } else { fill };
+    // The part (section) each character belongs to.
+    let section_of = |byte: usize| job.sections.iter().position(|sec| sec.byte_range.start.0 <= byte && byte < sec.byte_range.end.0).unwrap_or(0);
+    let starts: Vec<usize> = job.text.char_indices().map(|(b, _)| b).collect();
+    let fill_for = |c: Color32| -> Option<Fill> {
+        let color = t.override_text_color.unwrap_or(if c == Color32::PLACEHOLDER { t.fallback_color } else { c });
+        let fill = fill_of(color, if mode == ColorMode::Mono { ColorMode::Gray } else { mode })?;
+        Some(if mode == ColorMode::Mono { Fill { paint: paint(map_color(color, ColorMode::Mono, false).0), ..fill } } else { fill })
+    };
     let (sn, cs) = t.angle.sin_cos();
     // Galley space → page: turned by the angle around the text position.
     s.push_transform(&Transform::from_row(cs, sn, -sn, cs, t.pos.x, t.pos.y));
+    let mut ci = 0;
     for row in &t.galley.rows {
         let glyphs = &row.row.glyphs;
+        let secs: Vec<usize> = (0..glyphs.len()).map(|k| section_of(starts.get(ci + k).copied().unwrap_or(usize::MAX))).collect();
+        ci += glyphs.len() + usize::from(row.ends_with_newline);
         let mut i = 0;
         while i < glyphs.len() {
             let c = glyphs[i].chr;
-            if c.is_whitespace() {
+            let sec = secs.get(i).copied().unwrap_or(0);
+            let Some(fmt) = job.sections.get(sec).map(|x| &x.format) else { break };
+            let size = fmt.font_id.size;
+            if c.is_whitespace() || size <= 0.0 || !size.is_finite() {
                 i += 1;
                 continue;
             }
@@ -589,12 +631,12 @@ fn text(s: &mut Surface<'_>, t: &egui::epaint::TextShape, cache: &mut FontCache,
                 i += 1;
                 continue;
             };
-            // A run of glyphs in the same font.
+            // A run of glyphs in the same part and font.
             let mut j = i + 1;
-            while j < glyphs.len() && !glyphs[j].chr.is_whitespace() && cache.for_char(&fmt.font_id.family, glyphs[j].chr).as_deref() == Some(name.as_str()) {
+            while j < glyphs.len() && secs.get(j) == Some(&sec) && !glyphs[j].chr.is_whitespace() && cache.for_char(&fmt.font_id.family, glyphs[j].chr).as_deref() == Some(name.as_str()) {
                 j += 1;
             }
-            let Some(f) = cache.get(&name) else {
+            let (Some(f), Some(fill)) = (cache.get(&name), fill_for(fmt.color)) else {
                 i = j;
                 continue;
             };
@@ -615,7 +657,7 @@ fn text(s: &mut Surface<'_>, t: &egui::epaint::TextShape, cache: &mut FontCache,
             let y = row.pos.y + first.pos.y + f.y_off_factor * size + f.y_off;
             let font = f.font.clone();
             s.set_stroke(None);
-            s.set_fill(Some(fill.clone()));
+            s.set_fill(Some(fill));
             if fmt.italics {
                 // Slanted from the baseline.
                 s.push_transform(&Transform::from_row(1.0, 0.0, -0.2, 1.0, 0.2 * y, 0.0));
@@ -626,15 +668,26 @@ fn text(s: &mut Surface<'_>, t: &egui::epaint::TextShape, cache: &mut FontCache,
             }
             i = j;
         }
-        // Underline and strikethrough over the whole row.
-        if let (Some(a), Some(b)) = (glyphs.first(), glyphs.last()) {
-            let (x0, x1) = (row.pos.x + a.pos.x, row.pos.x + b.pos.x + b.advance_width);
-            let base = row.pos.y + a.pos.y;
-            for (st, dy) in [(fmt.underline, 0.12 * size), (fmt.strikethrough, -0.28 * size)] {
-                if st.width > 0.0 {
-                    poly(s, &[pos2(x0, base + dy), pos2(x1, base + dy)], false, None, stroke_of(st.width, if st.color == Color32::PLACEHOLDER { color } else { st.color }, mode));
+        // Underline and strikethrough of each part over its glyphs.
+        let mut a = 0;
+        while a < glyphs.len() {
+            let sec = secs.get(a).copied().unwrap_or(0);
+            let mut b = a + 1;
+            while b < glyphs.len() && secs.get(b) == Some(&sec) {
+                b += 1;
+            }
+            if let (Some(fmt), Some(ga), Some(gb)) = (job.sections.get(sec).map(|x| &x.format), glyphs.get(a), glyphs.get(b - 1)) {
+                let size = fmt.font_id.size;
+                let color = if fmt.color == Color32::PLACEHOLDER { t.fallback_color } else { fmt.color };
+                let (x0, x1) = (row.pos.x + ga.pos.x, row.pos.x + gb.pos.x + gb.advance_width);
+                let base = row.pos.y + ga.pos.y;
+                for (st, dy) in [(fmt.underline, 0.12 * size), (fmt.strikethrough, -0.28 * size)] {
+                    if st.width > 0.0 && st.color.a() > 0 {
+                        poly(s, &[pos2(x0, base + dy), pos2(x1, base + dy)], false, None, stroke_of(st.width, if st.color == Color32::PLACEHOLDER { color } else { st.color }, mode));
+                    }
                 }
             }
+            a = b;
         }
     }
     s.pop();
@@ -976,6 +1029,8 @@ impl ShapeApp {
         let Some(mut job) = self.output.job.take() else { return };
         let loads = self.fonts.loads();
         let mut captured = Vec::new();
+        // Links only go into a PDF file.
+        crate::richtext::set_link_marks(matches!(job.goal, Goal::File(_) | Goal::Open));
         for (k, i) in job.pages.iter().enumerate() {
             captured.push(match &job.goal {
                 Goal::WinPrint { device, fit } => {
@@ -986,6 +1041,7 @@ impl ShapeApp {
                 _ => self.capture_page(ctx, *i, job.color, k as u64),
             });
         }
+        crate::richtext::set_link_marks(false);
         let pictures = matches!(job.goal, Goal::WinPrint { .. }) && crate::pictures::loading();
         if (loads != job.loads || self.fonts.loads() != loads || pictures) && job.tries < MAX_TRIES {
             // Fonts were asked for: they are there from a later frame.
@@ -1021,7 +1077,8 @@ impl ShapeApp {
                 .collect(),
         };
         let lang = self.lang;
-        let bytes = match write_pdf(defs, pages, self.metadata(), job.color) {
+        let targets: Vec<String> = job.pages.iter().map(|i| self.pages.get(*i).map(|e| e.name.clone()).unwrap_or_default()).collect();
+        let bytes = match write_pdf(defs, pages, self.metadata(), job.color, &targets) {
             Ok(b) => b,
             Err(e) => {
                 self.files.error = Some(format!("{}\n{e}", tr(lang, "out.failed")));
@@ -1322,7 +1379,7 @@ mod tests {
             let defs = ui.ctx().fonts(|f| f.definitions().clone());
             let k = PT_PER_MM / Z;
             let page = OutPage { size_pt: (size.0 * PT_PER_MM, size.1 * PT_PER_MM), xf: Transform::from_scale(k, k), shapes };
-            bytes = write_pdf(defs, vec![page], a.metadata(), ColorMode::Color).unwrap_or_default();
+            bytes = write_pdf(defs, vec![page], a.metadata(), ColorMode::Color, &[]).unwrap_or_default();
         });
         assert!(bytes.starts_with(b"%PDF") && bytes.len() > 5000, "{}", bytes.len());
     }
@@ -1344,7 +1401,7 @@ mod tests {
             let defs = ui.ctx().fonts(|f| f.definitions().clone());
             let k = PT_PER_MM / Z;
             let page = OutPage { size_pt: (size.0 * PT_PER_MM, size.1 * PT_PER_MM), xf: Transform::from_scale(k, k), shapes };
-            bytes = write_pdf(defs, vec![page], a.metadata(), ColorMode::Color).unwrap_or_default();
+            bytes = write_pdf(defs, vec![page], a.metadata(), ColorMode::Color, &[]).unwrap_or_default();
         });
         assert!(bytes.starts_with(b"%PDF"), "{}", bytes.len());
         let text = String::from_utf8_lossy(&bytes);

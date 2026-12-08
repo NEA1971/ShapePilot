@@ -1249,11 +1249,14 @@ impl ShapeApp {
             keys.push(key);
             page_back.push(Some(keys.len() - 1));
         }
+        // Text along an outline: Visio has none, so each character becomes a turned text shape.
+        let converted: Vec<Vec<crate::shapes::Shape>> = d.pages.iter().map(|p| self.last_ctx.as_ref().map_or_else(|| p.shapes.clone(), |c| crate::richtext::letters_for_export(c, &p.shapes, &self.fonts))).collect();
         let pages: Vec<cadcraft_shapes::visio_out::OutPage<'_>> = d
             .pages
             .iter()
             .zip(&page_back)
-            .map(|(p, b)| cadcraft_shapes::visio_out::OutPage { name: &p.name, settings: &p.settings, shapes: &p.shapes, background: *b })
+            .zip(&converted)
+            .map(|((p, b), shapes)| cadcraft_shapes::visio_out::OutPage { name: &p.name, settings: &p.settings, shapes, background: *b })
             .collect();
         let to_png = |b: &[u8]| crate::pictures::rgba(b).and_then(|(px, (w, h))| crate::pictures::png_of(&egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px)));
         match cadcraft_shapes::visio_out::export_vsdx(&pages, &backs, &to_png) {

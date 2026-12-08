@@ -120,6 +120,8 @@ pub fn default_key(id: &str) -> Option<&'static str> {
         "edit.duplicate" => "Ctrl+D",
         "edit.select_all" => "Ctrl+A",
         "edit.find" => "Ctrl+F",
+        "edit.replace" => "Ctrl+Alt+F",
+        "insert.hyperlink" => "Ctrl+K",
         "edit.text" => "F2",
         "tool.pointer" => "Ctrl+1",
         "tool.text" => "Ctrl+2",

@@ -845,6 +845,159 @@ fn style_of(doc: &Doc, el: &Node) -> Style {
     s
 }
 
+/// The text format of Character row `row` (values the row lacks come from `base`).
+fn char_style(doc: &Doc, el: &Node, row: i64, base: &crate::style::TextStyle) -> crate::style::TextStyle {
+    let mut t = base.clone();
+    let ch = |name: &str| doc.row_cell(el, "Character", row, name, "TextStyle");
+    if let Some(c) = doc.color(ch("Color")) {
+        t.color = c;
+    }
+    if let Some(v) = ch("Size").and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0) {
+        t.size_pt = (v * 72.0).clamp(1.0, 500.0);
+    }
+    if let Some(st) = ch("Style").and_then(|v| v.trim().parse::<f64>().ok()) {
+        let st = st as i64;
+        t.bold = st & 1 != 0;
+        t.italic = st & 2 != 0;
+        t.underline = st & 4 != 0;
+    }
+    if let Some(v) = ch("Strikethru") {
+        t.strike = num(Some(v), 0.0) > 0.5;
+    }
+    if let Some(f) = ch("Font") {
+        t.font = doc.font_name(f);
+    }
+    t
+}
+
+/// What the Character rows, Paragraph rows and the Hyperlink section of a shape add to its text
+/// `text` (as [`text_of`] gives it) and base format `base` (row 0).
+fn rich_of(doc: &Doc, el: &Node, text: &str, base: &crate::style::TextStyle) -> crate::rich::Rich {
+    use crate::rich::{CharFmt, ParaFmt, Rich, Script};
+    let mut r = Rich::default();
+    // The raw text with the row of each character and where paragraphs start with their row.
+    let mut raw: Vec<(char, i64)> = Vec::new();
+    let mut para_rows: Vec<(usize, i64)> = Vec::new();
+    let (mut cp, mut pp) = (0, 0);
+    if let Some(t) = el.first("Text") {
+        let mut stack: Vec<&Item> = t.items.iter().rev().collect();
+        while let Some(i) = stack.pop() {
+            match i {
+                Item::Text(x) => {
+                    for c in x.replace("\r\n", "\n").replace('\r', "\n").replace('\u{2028}', "\n").chars() {
+                        if c == '\n' || raw.is_empty() {
+                            para_rows.push((raw.len() + usize::from(c == '\n'), pp));
+                        }
+                        raw.push((c, cp));
+                    }
+                }
+                Item::Elem(n) if n.name == "cp" => cp = n.attr("IX").and_then(|v| v.parse().ok()).unwrap_or(0),
+                Item::Elem(n) if n.name == "pp" => {
+                    pp = n.attr("IX").and_then(|v| v.parse().ok()).unwrap_or(0);
+                    // A paragraph row set at the start of a paragraph belongs to it.
+                    if let Some(last) = para_rows.last_mut()
+                        && last.0 == raw.len()
+                    {
+                        last.1 = pp;
+                    }
+                }
+                Item::Elem(n) => stack.extend(n.items.iter().rev()),
+            }
+        }
+    }
+    // The same cut as text_of: line breaks at both ends go.
+    let lead = raw.iter().take_while(|(c, _)| *c == '\n').count();
+    let len = text.chars().count();
+    let rows: Vec<i64> = raw.iter().skip(lead).take(len).map(|(_, r)| *r).collect();
+    let mut cache: Vec<(i64, CharFmt)> = Vec::new();
+    let mut per: Vec<CharFmt> = Vec::with_capacity(rows.len());
+    for row in &rows {
+        if *row == 0 {
+            per.push(CharFmt::default());
+            continue;
+        }
+        if let Some((_, f)) = cache.iter().find(|(r, _)| r == row) {
+            per.push(f.clone());
+            continue;
+        }
+        let t = char_style(doc, el, *row, base);
+        let mut f = CharFmt::default();
+        if t.font != base.font {
+            f.font = Some(t.font.clone());
+        }
+        if (t.size_pt - base.size_pt).abs() > 1e-6 {
+            f.size_pt = Some(t.size_pt);
+        }
+        if t.color != base.color {
+            f.color = Some(t.color);
+        }
+        for (v, a, b) in [(&mut f.bold, t.bold, base.bold), (&mut f.italic, t.italic, base.italic), (&mut f.underline, t.underline, base.underline), (&mut f.strike, t.strike, base.strike)] {
+            if a != b {
+                *v = Some(a);
+            }
+        }
+        match num(doc.row_cell(el, "Character", *row, "Pos", "TextStyle"), 0.0) as i64 {
+            1 => f.script = Some(Script::Super),
+            2 => f.script = Some(Script::Sub),
+            _ => {}
+        }
+        cache.push((*row, f.clone()));
+        per.push(f);
+    }
+    let mut i = 0;
+    while i < per.len() {
+        let mut j = i + 1;
+        while j < per.len() && per.get(j) == per.get(i) {
+            j += 1;
+        }
+        if let Some(f) = per.get(i).filter(|f| !f.is_empty()) {
+            r.runs.push(crate::rich::Span { a: i, b: j, f: f.clone() });
+        }
+        i = j;
+    }
+    // Paragraphs: alignment and bullet of their row.
+    let base_align = base.halign;
+    let mut k = 0;
+    for (start, row) in &para_rows {
+        if *start < lead {
+            continue;
+        }
+        if k > text.matches('\n').count() {
+            break;
+        }
+        let pa = |name: &str| doc.row_cell(el, "Paragraph", *row, name, "TextStyle");
+        let halign = match pa("HorzAlign").map(|v| num(Some(v), 1.0) as i64) {
+            Some(0) => Some(HAlign::Left),
+            Some(2) => Some(HAlign::Right),
+            Some(_) => Some(HAlign::Center),
+            None => None,
+        }
+        .filter(|h| *h != base_align);
+        let bullet = num(pa("Bullet"), 0.0) > 0.5;
+        r.paras.push(ParaFmt { halign, bullet });
+        k += 1;
+    }
+    while r.paras.last().is_some_and(ParaFmt::is_empty) {
+        r.paras.pop();
+    }
+    r.links = links_of(el);
+    r
+}
+
+/// The Hyperlink section of a shape.
+fn links_of(el: &Node) -> Vec<crate::rich::Hyperlink> {
+    let Some(sec) = section(el, "Hyperlink") else { return Vec::new() };
+    sec.all("Row")
+        .filter(|r| r.attr("Del") != Some("1"))
+        .map(|r| {
+            let v = |n: &str| own_cell(r, n).unwrap_or("").trim().to_string();
+            crate::rich::Hyperlink { text: v("Description"), address: v("Address"), page: v("SubAddress") }
+        })
+        .filter(|l| !l.is_empty())
+        .take(100)
+        .collect()
+}
+
 /// The text of a shape, line breaks kept.
 fn text_of(el: &Node) -> String {
     let t = el.first("Text").map(Node::text).unwrap_or_default();
@@ -1080,6 +1233,7 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
         let (cx0, cy0) = (tw / 2.0 - tlx, th / 2.0 - tly);
         let centre = page((tpx + cx0 * co - cy0 * si, tpy + cx0 * si + cy0 * co));
         s.style.text = style.text.clone();
+        s.rich = rich_of(cx.doc, el, &s.text, &style.text);
         if auto_w {
             s.style.text.wrap = false;
         }
@@ -1096,6 +1250,9 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
         })
         .unwrap_or_default();
     s.set_conn_page(&pts);
+    if s.rich.links.is_empty() {
+        s.rich.links = links_of(el);
+    }
     s.sanitize();
     Some(s)
 }

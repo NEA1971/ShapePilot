@@ -9,6 +9,7 @@ pub mod media;
 pub mod ops;
 pub mod page;
 pub mod pictos;
+pub mod rich;
 pub mod route;
 pub mod shapes;
 pub mod stencil;

@@ -434,12 +434,40 @@ pub fn gradient_stops(g: &crate::style::Gradient, first: crate::style::Rgb) -> V
     v
 }
 
-/// Text: the text with fields, and the Field section.
-fn text_xml(text: &str, fields: bool) -> (String, String) {
-    let mut out = String::from("<Text><cp IX='0'/><pp IX='0'/>");
+/// Text: the text with fields and the Character/Paragraph marks (`marks`: character position and
+/// the mark, sorted), and the Field section.
+fn text_xml(text: &str, fields: bool, marks: &[(usize, String)]) -> (String, String) {
+    let mut out = String::from("<Text>");
     let mut sec = String::new();
-    let mut rest = text;
     let mut n = 0;
+    let chars: Vec<char> = text.chars().collect();
+    let mut at = 0;
+    let mut k = 0;
+    loop {
+        while let Some((i, m)) = marks.get(k)
+            && *i <= at
+        {
+            out.push_str(m);
+            k += 1;
+        }
+        if at >= chars.len() {
+            break;
+        }
+        let next = marks.get(k).map_or(chars.len(), |(i, _)| (*i).min(chars.len())).max(at + 1);
+        let seg: String = chars.get(at..next).unwrap_or(&[]).iter().collect();
+        text_fields(&seg, fields, &mut out, &mut sec, &mut n);
+        at = next;
+    }
+    out.push_str("</Text>");
+    if !sec.is_empty() {
+        sec.push_str("</Section>");
+    }
+    (out, sec)
+}
+
+/// A piece of text with its fields ({page} …) as Visio fields.
+fn text_fields(text: &str, fields: bool, out: &mut String, sec: &mut String, n: &mut usize) {
+    let mut rest = text;
     while fields && let Some(a) = rest.find('{') {
         let Some(len) = rest[a..].find('}') else { break };
         let key = &rest[a + 1..a + len];
@@ -461,21 +489,121 @@ fn text_xml(text: &str, fields: bool) -> (String, String) {
         }
         let _ = write!(sec, "<Row IX='{n}'>");
         let _ = write!(sec, "<Cell N='Value' V='' U='STR' F='{}'/>", esc(formula));
-        cell(&mut sec, "Format", "");
-        cell(&mut sec, "Type", "0");
-        cell(&mut sec, "UICat", "0");
-        cell(&mut sec, "UICod", "0");
-        cell(&mut sec, "UIFmt", "0");
+        cell(sec, "Format", "");
+        cell(sec, "Type", "0");
+        cell(sec, "UICat", "0");
+        cell(sec, "UICod", "0");
+        cell(sec, "UIFmt", "0");
         sec.push_str("</Row>");
-        n += 1;
+        *n += 1;
         rest = &rest[a + len + 1..];
     }
     out.push_str(&esc(rest));
-    out.push_str("</Text>");
-    if !sec.is_empty() {
-        sec.push_str("</Section>");
+}
+
+/// One Character row.
+fn char_row(o: &mut String, ix: usize, t: &crate::style::TextStyle, script: crate::rich::Script) {
+    let _ = write!(o, "<Row IX='{ix}'>");
+    if !t.font.trim().is_empty() {
+        cell(o, "Font", t.font.trim());
     }
-    (out, sec)
+    cell(o, "Color", &hex(t.color));
+    cell(o, "Size", &num(t.size_pt / 72.0));
+    let style = i32::from(t.bold) | i32::from(t.italic) << 1 | i32::from(t.underline) << 2;
+    cell(o, "Style", &style.to_string());
+    cell(o, "Strikethru", if t.strike { "1" } else { "0" });
+    cell(o, "Pos", match script {
+        crate::rich::Script::Normal => "0",
+        crate::rich::Script::Super => "1",
+        crate::rich::Script::Sub => "2",
+    });
+    o.push_str("</Row>");
+}
+
+/// One Paragraph row.
+fn para_row(o: &mut String, ix: usize, h: HAlign, bullet: bool) {
+    let _ = write!(o, "<Row IX='{ix}'>");
+    cell(o, "HorzAlign", match h {
+        HAlign::Left => "0",
+        HAlign::Center => "1",
+        HAlign::Right => "2",
+    });
+    if bullet {
+        cell(o, "Bullet", "1");
+        cell(o, "BulletStr", "");
+        cell(o, "IndFirst", &num(-0.1667));
+        cell(o, "IndLeft", &num(0.1667));
+    } else {
+        cell(o, "Bullet", "0");
+    }
+    o.push_str("</Row>");
+}
+
+/// The Character and Paragraph sections of a text and the marks for [`text_xml`].
+fn text_rows(text: &str, t: &crate::style::TextStyle, rich: &crate::rich::Rich) -> (String, Vec<(usize, String)>) {
+    use crate::rich::{CharFmt, ParaFmt};
+    let len = text.chars().count();
+    let mut sec = String::from("<Section N='Character'>");
+    char_row(&mut sec, 0, t, crate::rich::Script::Normal);
+    let mut rows: Vec<CharFmt> = vec![CharFmt::default()];
+    let mut marks: Vec<(usize, String)> = vec![(0, "<cp IX='0'/>".into())];
+    let mut last = 0;
+    for (a, _, f) in rich.sections(len) {
+        let ix = match rows.iter().position(|r| *r == f) {
+            Some(i) => i,
+            None => {
+                rows.push(f.clone());
+                char_row(&mut sec, rows.len() - 1, &f.apply(t), f.script());
+                rows.len() - 1
+            }
+        };
+        if ix != last {
+            marks.push((a, format!("<cp IX='{ix}'/>")));
+            last = ix;
+        }
+    }
+    sec.push_str("</Section><Section N='Paragraph'>");
+    para_row(&mut sec, 0, t.halign, false);
+    let mut prows: Vec<ParaFmt> = vec![ParaFmt::default()];
+    let mut plast = 0;
+    marks.push((0, "<pp IX='0'/>".into()));
+    for (k, (a, _)) in crate::rich::para_ranges(text).into_iter().enumerate() {
+        let f = rich.para(k);
+        let ix = match prows.iter().position(|r| *r == f) {
+            Some(i) => i,
+            None => {
+                prows.push(f.clone());
+                para_row(&mut sec, prows.len() - 1, f.halign.unwrap_or(t.halign), f.bullet);
+                prows.len() - 1
+            }
+        };
+        if ix != plast {
+            marks.push((a, format!("<pp IX='{ix}'/>")));
+            plast = ix;
+        }
+    }
+    sec.push_str("</Section>");
+    marks.sort_by_key(|m| m.0);
+    (sec, marks)
+}
+
+/// The Hyperlink section: the shape's links and those on parts of its text.
+fn links_xml(links: &[crate::rich::Hyperlink]) -> String {
+    if links.is_empty() {
+        return String::new();
+    }
+    let mut o = String::from("<Section N='Hyperlink'>");
+    for (i, l) in links.iter().enumerate().take(100) {
+        let _ = write!(o, "<Row N='Row_{}'>", i + 1);
+        for (n, v) in [("Description", &l.text), ("Address", &l.address), ("SubAddress", &l.page), ("ExtraInfo", &String::new()), ("Frame", &String::new())] {
+            let _ = write!(o, "<Cell N='{n}' V='{}' U='STR'/>", esc(v));
+        }
+        cell(&mut o, "SortKey", &(i + 1).to_string());
+        let _ = write!(o, "<Cell N='NewWindow' V='0' U='BOOL'/><Cell N='Default' V='{}' U='BOOL'/><Cell N='Invisible' V='0' U='BOOL'/>", i32::from(i == 0));
+        o.push_str("</Row>");
+    }
+    o.push_str("</Section>");
+    o
 }
 
 /// Write shape `s` (page-placed) in frame `fr` (the page or its group).
@@ -672,27 +800,13 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
             Some(c) => cell(o, "TextBkgnd", &hex(c)),
             None => cell(o, "TextBkgnd", "0"),
         }
-        let mut ch = String::from("<Section N='Character'><Row IX='0'>");
-        if !t.font.trim().is_empty() {
-            cell(&mut ch, "Font", t.font.trim());
-        }
-        cell(&mut ch, "Color", &hex(t.color));
-        cell(&mut ch, "Size", &num(t.size_pt / 72.0));
-        let style = i32::from(t.bold) | i32::from(t.italic) << 1 | i32::from(t.underline) << 2;
-        cell(&mut ch, "Style", &style.to_string());
-        cell(&mut ch, "Strikethru", if t.strike { "1" } else { "0" });
-        ch.push_str("</Row></Section><Section N='Paragraph'><Row IX='0'>");
-        cell(&mut ch, "HorzAlign", match t.halign {
-            HAlign::Left => "0",
-            HAlign::Center => "1",
-            HAlign::Right => "2",
-        });
-        ch.push_str("</Row></Section>");
-        secs.push_str(&ch);
-        let (tx, fsec) = text_xml(text, w.fields);
+        let (rows, marks) = text_rows(text, t, &s.rich);
+        secs.push_str(&rows);
+        let (tx, fsec) = text_xml(text, w.fields, &marks);
         secs.push_str(&fsec);
         text_xml_out = Some(tx);
     }
+    secs.push_str(&links_xml(&s.rich.all_links()));
     // Geometry.
     if !group && picture.is_none() && foreign.is_none() {
         secs.push_str(&geometry(w, s, &outline_local, w_mm, h_mm, closed, one_d));

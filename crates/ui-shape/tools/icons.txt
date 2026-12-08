@@ -9,4 +9,4 @@ plus
 grip-vertical
 app-window
 text-wrap
-spline-pointer
+spline-pointer replace

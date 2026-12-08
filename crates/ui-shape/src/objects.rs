@@ -482,7 +482,33 @@ impl ShapeApp {
             && let Some(s) = self.shapes.iter().find(|s| s.id == id)
         {
             let name = self.shape_name(s);
-            resp.clone().on_hover_text(name);
+            let links = self.shape_links(id);
+            if links.is_empty() {
+                resp.clone().on_hover_text(name);
+            } else {
+                let lang = self.lang;
+                resp.clone().on_hover_ui(|ui| {
+                    ui.label(name);
+                    for l in &links {
+                        ui.label(egui::RichText::new(format!("🔗 {}", l.label())).color(crate::richtext::LINK_BLUE));
+                        let to = if l.address.trim().is_empty() { l.page.clone() } else { l.address.clone() };
+                        if to != l.label() {
+                            ui.label(egui::RichText::new(to).small().weak());
+                        }
+                    }
+                    ui.label(egui::RichText::new(tr(lang, "hl.ctrl_click")).small().weak());
+                });
+            }
+        }
+        // Ctrl+click follows the shape's (first) link.
+        if self.draw_tool.is_none()
+            && resp.clicked()
+            && mods.command
+            && let Some(id) = raw.and_then(|p| self.shape_at(p))
+            && let Some(l) = self.shape_links(id).into_iter().next()
+        {
+            self.follow_link(&l);
+            return true;
         }
 
         // Eyedropper and Format Painter take the clicks while they are on.
@@ -753,7 +779,7 @@ impl ShapeApp {
                 && kind == Kind::Text
                 && let Some(c) = cursor
             {
-                self.add_shape(Shape::from_drag(0, Kind::Text, (c.0 - 20.0, c.1 - 5.0), (c.0 + 20.0, c.1 + 5.0)), true);
+                self.add_click_text(c);
             }
             return resp.hovered();
         }
@@ -848,7 +874,7 @@ impl ShapeApp {
                 let small = (b.0 - a.0).abs() < 0.5 && (b.1 - a.1).abs() < 0.5;
                 if small {
                     if kind == Kind::Text {
-                        self.add_shape(Shape::from_drag(0, Kind::Text, (a.0 - 20.0, a.1 - 5.0), (a.0 + 20.0, a.1 + 5.0)), true);
+                        self.add_click_text(a);
                     }
                     return;
                 }
@@ -950,55 +976,36 @@ impl ShapeApp {
     }
 
     pub(crate) fn start_text_edit(&mut self, id: u64) {
-        if let Some(s) = self.shapes.iter().find(|s| s.id == id) {
+        if let Some(s) = self.shapes.iter().find(|s| s.id == id).cloned() {
             self.text_edit = Some((id, s.text.clone(), true));
             self.sel = vec![id];
+            self.text_begin(&s);
         }
     }
 
-    /// Take over the edited text; true if an edit was open.
+    /// Take over the edited text and its formats; true if an edit was open.
     pub(crate) fn finish_text_edit(&mut self) -> bool {
         let Some((id, text, _)) = self.text_edit.take() else { return false };
-        if self.shapes.iter().any(|s| s.id == id && s.text != text) {
+        if self.shapes.iter().any(|s| s.id == id && (s.text != text || s.rich.runs != self.tui.rich.runs || s.rich.paras != self.tui.rich.paras)) {
             self.remember();
             if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
                 s.text = text;
             }
+            self.text_end(id);
+        } else {
+            self.tui.rich = crate::rich::Rich::default();
+            self.tui.typing = None;
         }
         true
     }
 
-    /// The text box over a shape whose text is being edited.
-    pub(crate) fn text_editor(&mut self, ui: &mut Ui, center: (f32, f32)) {
-        let Some((id, mut text, first)) = self.text_edit.clone() else { return };
-        let Some(s) = self.shapes.iter().find(|s| s.id == id).cloned() else {
-            self.text_edit = None;
-            return;
-        };
-        let zoom = self.canvas.view.zoom;
-        let f = s.text_frame();
-        let c = self.canvas.view.to_screen(center, p32(f.c));
-        let w = ((f.w as f32) * zoom).max(80.0);
-        let t = &s.style.text;
-        let (font, _, _) = crate::format::text_font(ui.ctx(), &self.fonts, t, (t.size_mm() as f32 * zoom).clamp(9.0, 60.0));
-        let align = match t.halign {
-            crate::style::HAlign::Left => Align::Min,
-            crate::style::HAlign::Center => Align::Center,
-            crate::style::HAlign::Right => Align::Max,
-        };
-        let mut done = false;
-        egui::Area::new(egui::Id::new(("sp_text_edit", id))).order(egui::Order::Foreground).fixed_pos(pos2(c.0 - w / 2.0, c.1 - 14.0)).show(ui.ctx(), |ui| {
-            let r = ui.add(egui::TextEdit::multiline(&mut text).desired_width(w).desired_rows(1).font(font).horizontal_align(align));
-            if first {
-                r.request_focus();
-            }
-            if ui.input(|i| i.key_pressed(egui::Key::Escape)) || (!first && r.lost_focus()) {
-                done = true;
-            }
-        });
-        self.text_edit = Some((id, text, false));
-        if done {
-            self.finish_text_edit();
+    /// A text box made by a click: it grows with its text.
+    fn add_click_text(&mut self, c: shapes::P) {
+        self.add_shape(Shape::from_drag(0, Kind::Text, (c.0 - 2.5, c.1 - 3.0), (c.0 + 2.5, c.1 + 3.0)), false);
+        if let Some(s) = self.shapes.last_mut() {
+            s.style.text.wrap = false;
+            let id = s.id;
+            self.start_text_edit(id);
         }
     }
 
