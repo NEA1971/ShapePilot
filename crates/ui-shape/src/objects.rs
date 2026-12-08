@@ -540,7 +540,7 @@ impl ShapeApp {
             let at = Rect::from_min_size(p + vec2(12.0, 14.0), vec2(14.0, 14.0));
             ui.painter().circle_filled(at.center(), 9.0, Color32::from_white_alpha(230));
             crate::icons::paint(ui.painter(), "link", at, crate::richtext::LINK_BLUE);
-            if mods.command {
+            if mods.command || mods.ctrl {
                 ctx.set_cursor_icon(CursorIcon::PointingHand);
                 if resp.clicked() || ui.input(|i| i.pointer.primary_clicked()) {
                     self.follow_link(&l);
