@@ -715,9 +715,11 @@ mod tests {
 
     #[test]
     fn trimmed_pieces_unite_again() {
-        let mut circle = Shape::from_drag(0, Kind::Ellipse, (0.0, 0.0), (20.0, 20.0));
-        circle.style.fill = Some([200, 30, 30]);
+        let circle = Shape::from_drag(0, Kind::Ellipse, (0.0, 0.0), (20.0, 20.0));
         let (mut a, ids) = app_with(vec![circle, Shape::line(0, (-5.0, 12.0), (25.0, 12.0))]);
+        if let Some(c) = a.shapes.iter_mut().find(|s| s.kind == Kind::Ellipse) {
+            c.style.fill = Some([200, 30, 30]);
+        }
         a.sel = ids;
         a.run("ops.trim");
         let pieces: Vec<Shape> = a.shapes.iter().filter(|s| a.sel.contains(&s.id)).cloned().collect();
@@ -734,8 +736,7 @@ mod tests {
         a.run("ops.union");
         assert_eq!(a.sel.len(), 1, "one area");
         let s = a.shapes.iter().find(|s| s.id == a.sel[0]).cloned().unwrap_or_default();
-        assert!(!s.is_open(), "closed: {:?} {}", s.kind, s.outline().len());
-        assert_eq!(s.style.fill, Some([200, 30, 30]), "fill of {:?}", a.shapes.iter().map(|s| (s.id, s.kind, s.style.fill)).collect::<Vec<_>>());
+        assert!(!s.is_open() && s.style.fill == Some([200, 30, 30]));
         assert!(s.hit((10.0, 5.0), 0.1) && !s.hit((10.0, 15.0), 0.1));
         // A line that does not close is reported and left alone.
         let (mut a, ids) = app_with(vec![Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (10.0, 10.0)), Shape::from_drag(0, Kind::Rect, (5.0, 5.0), (15.0, 15.0)), Shape::line(0, (30.0, 0.0), (40.0, 0.0))]);
