@@ -539,14 +539,29 @@ pub(crate) fn paint_shape_jumping(painter: &egui::Painter, s: &Shape, to: &impl 
         _ => {
             let outline = s.outline();
             let pts: Vec<Pos2> = outline.iter().map(|p| to(*p)).collect();
-            if let Some(pic) = &s.image {
+            let holes = s.hole_paths();
+            if !holes.is_empty() {
+                // With holes: filled as one outline with cuts to the holes, the rings drawn apart.
+                if let Some(c) = st.fill {
+                    let one: Vec<Pos2> = crate::ops::bridged(&outline, &holes).into_iter().map(to).collect();
+                    fill_polygon(painter, &one, color(c, st.fill_alpha()), exact);
+                }
+                if let Some(c) = st.line {
+                    stroke_path(painter, pts, true, Stroke::new(w_px, color(c, 255)), &look, [false; 2]);
+                    for h in &holes {
+                        stroke_path(painter, h.iter().map(|p| to(*p)).collect(), true, Stroke::new(w_px, color(c, 255)), &look, [false; 2]);
+                    }
+                }
+            } else if let Some(pic) = &s.image {
                 paint_picture(painter, s, pic, to, exact);
             } else if let Some(c) = st.fill {
                 if st.gradient.is_none() || !gradient_fill(painter, s, &outline, to, if exact { GRADIENT_STEP_EXACT } else { GRADIENT_STEP }) {
                     fill_polygon(painter, &pts, color(c, st.fill_alpha()), exact);
                 }
             }
-            if let Some(c) = st.line {
+            if holes.is_empty()
+                && let Some(c) = st.line
+            {
                 stroke_path(painter, pts, true, Stroke::new(w_px, color(c, 255)), &look, [false; 2]);
             }
         }
@@ -607,6 +622,10 @@ pub fn triangulate(pts: &[Pos2]) -> Option<Vec<[usize; 3]>> {
                     return false;
                 }
                 let p = pts[j];
+                // Points repeated by the cuts to holes sit on a corner: not inside.
+                if [a, b, c].iter().any(|q| (*q - p).length_sq() < 1e-8) {
+                    return false;
+                }
                 let (d1, d2, d3) = (cross(a, b, p), cross(b, c, p), cross(c, a, p));
                 if ccw { d1 >= 0.0 && d2 >= 0.0 && d3 >= 0.0 } else { d1 <= 0.0 && d2 <= 0.0 && d3 <= 0.0 }
             });

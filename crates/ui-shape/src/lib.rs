@@ -24,6 +24,7 @@ mod stencils;
 mod fonts;
 pub mod output;
 mod preview;
+mod shapeops;
 mod raster;
 mod format;
 mod framedlg;
@@ -31,6 +32,7 @@ pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::frames;
 pub use cadcraft_shapes::glue;
 pub use cadcraft_shapes::media;
+pub use cadcraft_shapes::ops;
 mod guides;
 mod objects;
 pub mod i18n;
@@ -265,6 +267,8 @@ pub struct ShapeApp {
     glue_page: (usize, bool),
     /// What the connectors around shapes were last run for.
     route_seen: Option<connect::RouteSeen>,
+    /// Shape operations, the rotate, freehand, pencil and stamp tools, copying in series.
+    opsui: shapeops::OpsUi,
 }
 
 /// The colour a colour button sets (its menu shows the palette).
@@ -364,6 +368,7 @@ impl ShapeApp {
             lines_seen: glue::Lines::new(),
             glue_page: (usize::MAX, false),
             route_seen: None,
+            opsui: shapeops::OpsUi::default(),
         }
     }
 
@@ -531,6 +536,7 @@ impl ShapeApp {
             self.preview_screen(ui);
             self.about(ui.ctx());
             self.dialogs(ui.ctx());
+            self.ops_frame(ui.ctx());
             self.system_frame(ui.ctx());
             self.file_windows(ui.ctx());
             self.output_windows(ui.ctx());
@@ -563,6 +569,7 @@ impl ShapeApp {
         }
         self.about(ui.ctx());
         self.dialogs(ui.ctx());
+        self.ops_frame(ui.ctx());
         self.system_frame(ui.ctx());
         self.frame_manager(ui.ctx());
         self.props_dialog(ui.ctx());
@@ -626,7 +633,7 @@ impl ShapeApp {
                 self.fmt.painter = None;
             } else if !self.click_pts.is_empty() {
                 self.click_pts.clear();
-            } else if self.draw_tool.is_some() || self.conn_tool || self.tb_tool || self.pts_tool || self.link_tool {
+            } else if self.draw_tool.is_some() || self.conn_tool || self.tb_tool || self.pts_tool || self.link_tool || self.opsui.tool.is_some() {
                 self.set_draw_tool(None);
             } else {
                 self.sel.clear();
@@ -922,6 +929,7 @@ impl ShapeApp {
             "tools.ruler_grid" | "tools.options" => self.open_dialog(id),
             // The language is chosen in its menu; the command itself only opens it.
             "tools.language" => {}
+            other if self.run_op(other) => {}
             _ => self.status = Some(format!("{}: {}", tr(self.lang, id).trim_end_matches('…'), self.t("status.soon"))),
         }
     }
@@ -933,7 +941,11 @@ impl ShapeApp {
             "view.ribbon_simple" => self.mode == Mode::RibbonSimple,
             "view.classic_menu" => self.mode == Mode::ClassicMenu,
             "view.ribbon_collapse" => self.collapsed,
-            "tool.pointer" => self.draw_tool.is_none() && self.canvas.tool.is_none() && !self.conn_tool && !self.tb_tool && !self.pts_tool && !self.link_tool,
+            "tool.pointer" => self.draw_tool.is_none() && self.canvas.tool.is_none() && !self.conn_tool && !self.tb_tool && !self.pts_tool && !self.link_tool && self.opsui.tool.is_none(),
+            "tool.rotate" => self.opsui.tool == Some(shapeops::OpTool::Rotate),
+            "draw.freeform" => self.opsui.tool == Some(shapeops::OpTool::Freeform),
+            "draw.pencil" => self.opsui.tool == Some(shapeops::OpTool::Pencil),
+            "tool.stamp" => self.opsui.tool == Some(shapeops::OpTool::Stamp),
             "tool.connection_point" => self.conn_tool,
             "tool.connector" => self.link_tool,
             "tool.text_block" => self.tb_tool,

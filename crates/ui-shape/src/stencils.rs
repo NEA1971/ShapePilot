@@ -660,6 +660,10 @@ impl ShapeApp {
         });
         self.stencils.zones = zones;
         match act {
+            Some(Act::Place(m)) if self.opsui.tool == Some(crate::shapeops::OpTool::Stamp) => {
+                self.set_status(format!("{}: {}", self.t("ops.stamp_on"), m.name));
+                self.opsui.stamp = Some(m);
+            }
             Some(Act::Place(m)) => {
                 let c = self.canvas.view.center;
                 self.place_master(&m, (f64::from(c.0), f64::from(c.1)));

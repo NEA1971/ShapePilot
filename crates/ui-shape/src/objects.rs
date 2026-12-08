@@ -149,6 +149,7 @@ impl ShapeApp {
         self.conn_sel = None;
         self.obj_drag = None;
         self.click_pts.clear();
+        self.opsui.tool = None;
         match kind {
             Some(Kind::Poly) => self.set_status(self.t("draw.poly_hint")),
             Some(Kind::Arc) => self.set_status(self.t("draw.arc_hint")),
@@ -488,6 +489,11 @@ impl ShapeApp {
         if self.fmt.pipette.is_some() || self.fmt.painter.is_some() {
             let hit = raw.and_then(|p| self.shape_at(p));
             return self.format_tools_input(ui, resp, hit);
+        }
+
+        // Rotate, freehand, pencil and stamp tools.
+        if self.opsui.tool.is_some() {
+            return self.op_tool_input(&ctx, resp, raw, press_raw.map(p64), mods);
         }
 
         // A shape being drawn, moved, changed or a selection rectangle.
@@ -1108,6 +1114,7 @@ impl ShapeApp {
                 }
             }
         }
+        self.paint_op_tool(painter, &to);
         match &self.obj_drag {
             Some(ObjDrag::Move { base, at, .. }) => {
                 let q = to(*at);

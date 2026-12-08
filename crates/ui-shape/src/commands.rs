@@ -34,6 +34,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("edit.cut", "scissors"),
     c("edit.copy", "copy"),
     c("edit.duplicate", "copy-plus"),
+    c("edit.series", "layout-grid"),
     c("edit.format_painter", "paintbrush"),
     c("edit.undo", "undo-2"),
     c("edit.redo", "redo-2"),
@@ -284,6 +285,20 @@ pub fn is_active(id: &str) -> bool {
                 | "edit.cut"
                 | "edit.paste"
                 | "edit.duplicate"
+                | "edit.series"
+                | "ops.union"
+                | "ops.combine"
+                | "ops.fragment"
+                | "ops.intersect"
+                | "ops.subtract"
+                | "ops.join"
+                | "ops.trim"
+                | "ops.offset"
+                | "shape.rotate_angle"
+                | "tool.rotate"
+                | "tool.stamp"
+                | "draw.freeform"
+                | "draw.pencil"
                 | "draw.polyline"
                 | "draw.arc"
                 | "shape.group"
@@ -515,7 +530,7 @@ pub const TABS: &[Tab] = &[
     Tab {
         title: "tab.start",
         groups: &[
-            Group { title: "grp.clipboard", items: &[Large("edit.paste"), IconRows(&[&["edit.cut", "edit.copy"], &["edit.duplicate", "edit.format_painter"]])] },
+            Group { title: "grp.clipboard", items: &[Large("edit.paste"), IconRows(&[&["edit.cut", "edit.copy", "edit.series"], &["edit.duplicate", "edit.format_painter"]])] },
             Group {
                 title: "grp.tools",
                 items: &[
@@ -723,6 +738,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("edit.copy"),
             M("edit.paste"),
             M("edit.duplicate"),
+            M("edit.series"),
             M("edit.format_painter"),
             M("edit.text"),
             M("edit.delete"),

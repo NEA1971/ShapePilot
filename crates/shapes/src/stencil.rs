@@ -219,7 +219,9 @@ pub fn builtin(english: bool) -> Vec<Stencil> {
     };
     let net = Stencil { name: t("Netzwerk", "Network").into(), masters: tiles("net", crate::pictos::NETWORK) };
     let scada = Stencil { name: t("SCADA und Leittechnik", "SCADA and control").into(), masters: tiles("scada", crate::pictos::SCADA) };
-    let comm = Stencil { name: t("Kommunikation und Sicherheit", "Communication and security").into(), masters: tiles("comm", crate::pictos::COMMUNICATION) };
+    let mut comm_masters = tiles("comm", crate::pictos::COMMUNICATION);
+    comm_masters.extend(crate::pictos::VEHICLES.iter().map(|(id, de, en, d)| master(&format!("sp.comm.vehicle_{id}"), t(de, en), crate::pictos::vehicle(d))));
+    let comm = Stencil { name: t("Kommunikation und Sicherheit", "Communication and security").into(), masters: comm_masters };
     let arch = Stencil {
         name: t("Architektur und Blöcke", "Architecture and blocks").into(),
         masters: crate::pictos::architecture(english).into_iter().map(|(id, name, s)| master(&format!("sp.arch.{id}"), name, s)).collect(),

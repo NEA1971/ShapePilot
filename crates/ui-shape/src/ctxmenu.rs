@@ -25,7 +25,7 @@ impl ShapeApp {
         let groups = picked.iter().filter(|(k, _)| *k == Kind::Group).count();
         let closable = picked.iter().any(|(k, open)| *open && matches!(k, Kind::Poly | Kind::Arc));
         let mut chosen: Option<&'static str> = None;
-        for id in ["edit.cut", "edit.copy", "edit.paste", "edit.duplicate", "edit.delete"] {
+        for id in ["edit.cut", "edit.copy", "edit.paste", "edit.duplicate", "edit.series", "edit.delete"] {
             self.menu_cmd(ui, id, &mut chosen);
         }
         ui.separator();
@@ -52,7 +52,12 @@ impl ShapeApp {
             ui.separator();
         }
         ui.menu_button(tr(lang, "grp.rotate_flip"), |ui| {
-            for id in ["shape.rotate_right", "shape.rotate_left", "shape.rotate_180", "shape.flip_h", "shape.flip_v"] {
+            for id in ["shape.rotate_right", "shape.rotate_left", "shape.rotate_180", "shape.rotate_angle", "shape.flip_h", "shape.flip_v"] {
+                self.menu_cmd(ui, id, &mut chosen);
+            }
+        });
+        ui.menu_button(tr(lang, "grp.operations"), |ui| {
+            for id in ["ops.union", "ops.combine", "ops.fragment", "ops.intersect", "ops.subtract", "ops.join", "ops.trim", "ops.offset"] {
                 self.menu_cmd(ui, id, &mut chosen);
             }
         });

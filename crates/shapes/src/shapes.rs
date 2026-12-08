@@ -54,6 +54,9 @@ pub struct Shape {
     /// A polygon (closed) rather than a polyline.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub closed: bool,
+    /// Holes in a polygon, each a ring of points in the same coordinates as `pts`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holes: Vec<Vec<P>>,
     /// Members of a group, in the group's own coordinates at size [`Shape::base`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Shape>,
@@ -225,7 +228,8 @@ pub enum Handle {
     Bend,
 }
 
-fn rot(v: P, deg: f64) -> P {
+/// A vector turned by `deg` degrees counter-clockwise.
+pub fn rot(v: P, deg: f64) -> P {
     let (s, c) = deg.to_radians().sin_cos();
     (v.0 * c - v.1 * s, v.0 * s + v.1 * c)
 }
@@ -323,6 +327,21 @@ impl Shape {
     /// A polyline (or polygon) through page points; its box is upright around them.
     pub fn poly(id: u64, points: &[P], closed: bool) -> Shape {
         Shape::boxed(id, Kind::Poly, points, closed)
+    }
+
+    /// A polygon through page points with holes (rings of page points).
+    pub fn poly_with_holes(id: u64, outer: &[P], holes: &[Vec<P>]) -> Shape {
+        let mut s = Shape::boxed(id, Kind::Poly, outer, true);
+        s.holes = holes.iter().filter(|h| h.len() >= 3).map(|h| h.iter().map(|p| (p.0 - s.pin.0, p.1 - s.pin.1)).collect()).collect();
+        s
+    }
+
+    /// The holes of a polygon on the page.
+    pub fn hole_paths(&self) -> Vec<Vec<P>> {
+        if self.kind != Kind::Poly || !self.closed {
+            return Vec::new();
+        }
+        self.holes.iter().map(|h| h.iter().map(|p| self.inner_to_page(*p)).collect()).collect()
     }
 
     /// An arc from `a` through `m` to `b`.
@@ -517,6 +536,11 @@ impl Shape {
         for p in &mut self.pts {
             *p = m(*p);
         }
+        for h in &mut self.holes {
+            for p in h {
+                *p = m(*p);
+            }
+        }
         self.refp = if horizontal { (-self.refp.0, self.refp.1) } else { (self.refp.0, -self.refp.1) };
         if let Some(cp) = &mut self.conn {
             for p in cp {
@@ -611,7 +635,8 @@ impl Shape {
     /// of a line, start, middle and end of an arc, the corners of a box.
     pub fn edit_points(&self) -> Vec<P> {
         match self.kind {
-            Kind::Poly | Kind::Arc => self.pts.iter().map(|p| self.inner_to_page(*p)).collect(),
+            Kind::Poly => self.pts.iter().chain(self.holes.iter().flatten()).map(|p| self.inner_to_page(*p)).collect(),
+            Kind::Arc => self.pts.iter().map(|p| self.inner_to_page(*p)).collect(),
             Kind::Line => {
                 let (a, b) = self.ends();
                 vec![a, b]
@@ -628,13 +653,25 @@ impl Shape {
             return Vec::new();
         }
         let p = self.edit_points();
-        let n = p.len();
-        if n < 2 {
-            return Vec::new();
-        }
         let closed = self.kind == Kind::Rect || self.closed;
-        let last = if closed { n } else { n - 1 };
-        (0..last).map(|i| (i, p[i], p[(i + 1) % n])).collect()
+        let mut out = Vec::new();
+        let mut start = 0;
+        for n in self.ring_lens() {
+            if n >= 2 && start + n <= p.len() {
+                let last = if closed { n } else { n - 1 };
+                out.extend((0..last).map(|i| (start + i, p[start + i], p[start + (i + 1) % n])));
+            }
+            start += n;
+        }
+        out
+    }
+
+    /// How many edit points each ring has: the outline, then the holes.
+    pub fn ring_lens(&self) -> Vec<usize> {
+        match self.kind {
+            Kind::Poly => std::iter::once(self.pts.len()).chain(self.holes.iter().map(Vec::len)).collect(),
+            _ => vec![self.edit_points().len()],
+        }
     }
 
     /// Set the edit points (page): the shape keeps its format, text, name and turn; a box becomes
@@ -654,6 +691,22 @@ impl Shape {
             (Kind::Arc, [a, m, b]) => take(self, Shape::arc(self.id, *a, *m, *b)),
             (Kind::Poly | Kind::Rect, _) if pts.len() >= 2 => {
                 let closed = self.kind == Kind::Rect || self.closed;
+                // The holes' points come after the outline's.
+                let lens = self.ring_lens();
+                let with_holes = self.kind == Kind::Poly && lens.len() > 1 && lens.iter().sum::<usize>() == pts.len();
+                let outer_n = if with_holes { lens.first().copied().unwrap_or(pts.len()) } else { pts.len() };
+                let (pts, hole_pts) = pts.split_at(outer_n.min(pts.len()));
+                // Only the outline given: the holes stay where they are on the page.
+                let mut holes: Vec<Vec<P>> = if with_holes { Vec::new() } else { self.hole_paths() };
+                let mut rest = hole_pts;
+                for n in lens.iter().skip(1).filter(|_| with_holes) {
+                    if rest.len() < *n {
+                        break;
+                    }
+                    let (h, r) = rest.split_at(*n);
+                    holes.push(h.to_vec());
+                    rest = r;
+                }
                 // In the shape's own turn, so a turned shape stays turned.
                 let local: Vec<P> = pts.iter().map(|p| self.to_local(*p)).collect();
                 let (x0, y0, x1, y1) = bounds_of(&local);
@@ -666,6 +719,17 @@ impl Shape {
                 self.base = (self.w, self.h);
                 self.kind = Kind::Poly;
                 self.closed = closed;
+                self.holes = holes
+                    .iter()
+                    .map(|h| {
+                        h.iter()
+                            .map(|p| {
+                                let l = self.to_local(*p);
+                                (l.0, l.1)
+                            })
+                            .collect()
+                    })
+                    .collect();
             }
             _ => {}
         }
@@ -680,9 +744,38 @@ impl Shape {
         if after >= v.len() {
             return false;
         }
+        // The new point goes into the ring the edge belongs to.
+        let ring = self.ring_of(after);
+        if ring > 0 {
+            let start: usize = self.pts.len() + self.holes.iter().take(ring - 1).map(Vec::len).sum::<usize>();
+            let q = self.page_to_inner(p);
+            let Some(h) = self.holes.get_mut(ring - 1) else { return false };
+            let at = (after + 1).saturating_sub(start).min(h.len());
+            h.insert(at, q);
+            return true;
+        }
         v.insert(after + 1, p);
-        self.set_edit_points(&v);
+        // The outline grew by one point: the holes come after it.
+        let outer = self.pts.len() + 1;
+        let holes = self.hole_paths();
+        let mut outline = v[..outer.min(v.len())].to_vec();
+        outline.truncate(outer);
+        self.holes.clear();
+        self.set_edit_points(&outline);
+        self.holes = holes.iter().map(|h| h.iter().map(|q| self.page_to_inner(*q)).collect()).collect();
         true
+    }
+
+    /// The ring (0 the outline, then the holes) edit point `i` belongs to.
+    pub fn ring_of(&self, i: usize) -> usize {
+        let mut start = 0;
+        for (k, n) in self.ring_lens().into_iter().enumerate() {
+            if i < start + n {
+                return k;
+            }
+            start += n;
+        }
+        0
     }
 
     /// Remove edit point `i`; a polygon keeps three points, a polyline two, lines and arcs all.
@@ -691,12 +784,32 @@ impl Shape {
             return false;
         }
         let closed = self.kind == Kind::Rect || self.closed;
-        let mut v = self.edit_points();
-        if i >= v.len() || v.len() <= if closed { 3 } else { 2 } {
+        let ring = self.ring_of(i);
+        if ring > 0 {
+            let start: usize = self.pts.len() + self.holes.iter().take(ring - 1).map(Vec::len).sum::<usize>();
+            let Some(h) = self.holes.get_mut(ring - 1) else { return false };
+            if h.len() <= 3 {
+                // A hole of three points goes as a whole.
+                self.holes.remove(ring - 1);
+                return true;
+            }
+            let k = i.saturating_sub(start);
+            if k < h.len() {
+                h.remove(k);
+            }
+            return true;
+        }
+        let v = self.edit_points();
+        let n = self.pts.len();
+        if i >= n || n <= if closed { 3 } else { 2 } {
             return false;
         }
-        v.remove(i);
-        self.set_edit_points(&v);
+        let holes = self.hole_paths();
+        let mut outline = v[..n.min(v.len())].to_vec();
+        outline.remove(i);
+        self.holes.clear();
+        self.set_edit_points(&outline);
+        self.holes = holes.iter().map(|h| h.iter().map(|q| self.page_to_inner(*q)).collect()).collect();
         true
     }
 
@@ -731,7 +844,11 @@ impl Shape {
         if self.is_open() {
             return o.windows(2).map(|w| (w[0], w[1])).collect();
         }
-        (0..o.len()).map(|i| (o[i], o[(i + 1) % o.len()])).collect()
+        let mut v: Vec<(P, P)> = (0..o.len()).map(|i| (o[i], o[(i + 1) % o.len()])).collect();
+        for h in self.hole_paths() {
+            v.extend((0..h.len()).map(|i| (h[i], h[(i + 1) % h.len()])));
+        }
+        v
     }
 
     /// Axis-aligned bounds (x0, y0, x1, y1).
@@ -751,7 +868,7 @@ impl Shape {
             Kind::Poly | Kind::Arc if self.is_open() || (self.style.fill.is_none() && self.text.trim().is_empty()) => {
                 self.segments().iter().any(|(a, b)| seg_dist(p, *a, *b) <= tol)
             }
-            Kind::Poly | Kind::Arc => inside(p, &self.outline()) || self.segments().iter().any(|(a, b)| seg_dist(p, *a, *b) <= tol),
+            Kind::Poly | Kind::Arc => (inside(p, &self.outline()) && !self.hole_paths().iter().any(|h| inside(p, h))) || self.segments().iter().any(|(a, b)| seg_dist(p, *a, *b) <= tol),
             Kind::Line => {
                 let (a, b) = self.ends();
                 seg_dist(p, a, b) <= tol
@@ -1130,6 +1247,17 @@ impl Shape {
         let fin = |v: f64| if v.is_finite() { v.clamp(-1e9, 1e9) } else { 0.0 };
         self.base = (fin(self.base.0).abs(), fin(self.base.1).abs());
         self.pts.truncate(10_000);
+        self.holes.truncate(1000);
+        for h in &mut self.holes {
+            h.truncate(10_000);
+            for p in h.iter_mut() {
+                *p = (fin(p.0), fin(p.1));
+            }
+        }
+        self.holes.retain(|h| h.len() >= 3);
+        if self.kind != Kind::Poly || !self.closed {
+            self.holes.clear();
+        }
         for p in &mut self.pts {
             *p = (fin(p.0), fin(p.1));
         }

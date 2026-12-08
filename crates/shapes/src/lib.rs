@@ -6,6 +6,7 @@ pub mod doc;
 pub mod frames;
 pub mod glue;
 pub mod media;
+pub mod ops;
 pub mod page;
 pub mod pictos;
 pub mod route;

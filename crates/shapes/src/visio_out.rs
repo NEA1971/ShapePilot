@@ -696,6 +696,20 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
     // Geometry.
     if !group && picture.is_none() && foreign.is_none() {
         secs.push_str(&geometry(w, s, &outline_local, w_mm, h_mm, closed, one_d));
+        // Holes: more sections of the same shape (Visio fills them together, so they stay open).
+        if !one_d {
+            for (k, h) in s.hole_paths().iter().enumerate() {
+                let local: Vec<P> = h
+                    .iter()
+                    .map(|p| {
+                        let v = s.to_local(*p);
+                        (v.0 + s.w / 2.0, v.1 + s.h / 2.0)
+                    })
+                    .collect();
+                let sec = geometry(w, s, &local, w_mm, h_mm, true, false);
+                secs.push_str(&sec.replacen("<Section N='Geometry' IX='0'>", &format!("<Section N='Geometry' IX='{}'>", k + 1), 1));
+            }
+        }
     }
     // Connection points (2-D shapes).
     if !one_d {
@@ -1203,7 +1217,9 @@ mod tests {
         let a = Shape::from_drag(5, Kind::Rect, (100.0, 100.0), (110.0, 110.0));
         let b = Shape::from_drag(6, Kind::Ellipse, (120.0, 100.0), (130.0, 110.0));
         let g = Shape::group(7, vec![a, b]);
-        vec![rect, ell, con, pic, g]
+        let mut ring = Shape::poly_with_holes(8, &[(150.0, 10.0), (190.0, 10.0), (190.0, 40.0), (150.0, 40.0)], &[vec![(160.0, 20.0), (180.0, 20.0), (170.0, 30.0)]]);
+        ring.style.fill = Some([200, 0, 0]);
+        vec![rect, ell, con, pic, g, ring]
     }
 
     #[test]
@@ -1270,6 +1286,9 @@ mod tests {
         assert!((pic.crop[0] - 0.25).abs() < 1e-6);
         assert!(got.iter().any(|s| s.kind == Kind::Group && s.children.len() == 2));
         assert!(got.iter().any(|s| s.text.contains("Blatt")), "background shapes come along");
+        let holed = got.iter().find(|s| s.style.fill == Some([200, 0, 0])).unwrap_or_else(|| panic!("polygon with a hole"));
+        assert_eq!(holed.hole_paths().len(), 1, "the hole comes back");
+        assert!(!holed.hit((170.0, 23.0), 0.1) && holed.hit((155.0, 15.0), 0.1), "a click into the hole misses");
     }
 
     #[test]

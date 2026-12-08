@@ -112,7 +112,8 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("ops.intersect", "Behält nur die Fläche, die alle markierten Shapes gemeinsam haben.", "Keeps only the area all selected shapes share."),
     ("ops.subtract", "Zieht die übrigen markierten Shapes vom zuerst markierten ab.", "Subtracts the other selected shapes from the one selected first."),
     ("ops.join", "Verbindet einzelne Linien zu einem Linienzug.", "Joins single lines into one polyline."),
-    ("ops.trim", "Schneidet Linien an ihren Schnittpunkten auf.", "Cuts lines at their intersections."),
+    ("ops.trim", "Zerlegt Linien und Umrisse an ihren Schnittpunkten in Einzelstücke (in Visio: Zuschneiden).", "Cuts lines and outlines into pieces at their intersections (Visio: Trim)."),
+    ("edit.series", "Kopiert die markierten Shapes in Serie: als Raster mit Zeilen und Spalten oder im Kreis um einen Mittelpunkt.", "Copies the selected shapes in a series: as a grid of rows and columns or in a circle around a centre."),
     ("ops.offset", "Legt eine Kopie des Umrisses im eingegebenen Abstand nach innen und außen.", "Places copies of the outline at the entered distance inside and outside."),
     ("shape.connect", "Verbindet die markierten Shapes in der Reihenfolge der Auswahl mit Verbindern.", "Connects the selected shapes with connectors in the order they were selected."),
     // Einfügen und Seite

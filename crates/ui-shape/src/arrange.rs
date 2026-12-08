@@ -86,7 +86,7 @@ impl ShapeApp {
         self.shapes.iter().filter(|s| self.sel.contains(&s.id)).fold(None, |b, s| union(b, s.bounds()))
     }
 
-    fn sel_center(&self) -> Option<shapes::P> {
+    pub(crate) fn sel_center(&self) -> Option<shapes::P> {
         self.sel_bounds().map(|b| ((b.0 + b.2) / 2.0, (b.1 + b.3) / 2.0))
     }
 

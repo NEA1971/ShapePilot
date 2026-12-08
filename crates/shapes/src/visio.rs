@@ -966,13 +966,60 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
             own.push(s);
         }
     }
+    // The outlines of all geometry sections; filled ones lying inside another filled one of the
+    // same shape are holes in it (Visio fills the sections together).
+    struct Part {
+        pts: Vec<P>,
+        closed: bool,
+        ell: Option<(P, P, P)>,
+        fill: bool,
+        line: bool,
+    }
+    let mut parts: Vec<Part> = Vec::new();
     for g in geometry(el) {
         for p in g.paths {
             let pts: Vec<P> = p.pts.iter().map(|q| page(*q)).collect();
             let ell = p.ellipse.map(|(c, a, b)| (page(c), page(a), page(b)));
             let closed = ell.is_some() || (pts.len() > 2 && pts.first().zip(pts.last()).is_some_and(|(a, b)| (a.0 - b.0).hypot(a.1 - b.1) < 1e-6));
-            if let Some(s) = piece(cx, &pts, closed, ell, &style, g.fill, g.line) {
+            parts.push(Part { pts, closed, ell, fill: g.fill, line: g.line });
+        }
+    }
+    let areas: Vec<usize> = (0..parts.len()).filter(|i| parts[*i].closed && parts[*i].fill && parts[*i].pts.len() >= 3).collect();
+    let within = |i: usize, j: usize| i != j && parts[i].pts.iter().all(|p| crate::shapes::inside(*p, &parts[j].pts));
+    let depth = |i: usize| areas.iter().filter(|j| within(i, **j)).count();
+    let mut hole_of: Vec<Option<usize>> = vec![None; parts.len()];
+    for &i in &areas {
+        if depth(i) % 2 == 1 {
+            // The smallest even-depth outline around it.
+            let size = |j: usize| crate::ops::signed_area(&parts[j].pts).abs();
+            hole_of[i] = areas.iter().copied().filter(|j| within(i, *j) && depth(*j) % 2 == 0).min_by(|x, y| size(*x).total_cmp(&size(*y)));
+        }
+    }
+    for (i, p) in parts.iter().enumerate() {
+        if hole_of[i].is_some() {
+            continue;
+        }
+        let holes: Vec<Vec<P>> = (0..parts.len()).filter(|k| hole_of[*k] == Some(i)).map(|k| parts[k].pts.clone()).collect();
+        if let Some(s) = piece(cx, &p.pts, p.closed, if holes.is_empty() { p.ell } else { None }, &style, p.fill, p.line) {
+            if holes.is_empty() {
                 own.push(s);
+            } else {
+                let mut outer = p.pts.clone();
+                if outer.len() > 1 && outer.first().zip(outer.last()).is_some_and(|(a, b)| (a.0 - b.0).hypot(a.1 - b.1) < 1e-6) {
+                    outer.pop();
+                }
+                let holes: Vec<Vec<P>> = holes
+                    .into_iter()
+                    .map(|mut h| {
+                        if h.len() > 1 && h.first().zip(h.last()).is_some_and(|(a, b)| (a.0 - b.0).hypot(a.1 - b.1) < 1e-6) {
+                            h.pop();
+                        }
+                        h
+                    })
+                    .collect();
+                let mut n = Shape::poly_with_holes(s.id, &outer, &holes);
+                n.style = s.style.clone();
+                own.push(n);
             }
         }
     }
