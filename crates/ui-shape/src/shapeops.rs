@@ -288,7 +288,16 @@ impl ShapeApp {
             return;
         }
         let lines: Vec<(Vec<P>, bool)> = shapes.iter().filter_map(line_of).collect();
-        let out: Vec<Shape> = ops::trim(&lines).into_iter().filter_map(|(i, p)| shapes.get(i).map(|s| line_shape(&p, false, s))).collect();
+        let out: Vec<Shape> = ops::trim(&lines).into_iter().filter_map(|(i, p)| {
+            // Pieces of an area keep its fill (for joining them again), pieces of a line have none.
+            let (s, closed) = (shapes.get(i)?, lines.get(i)?.1);
+            let mut n = line_shape(&p, false, s);
+            if !closed {
+                n.style.fill = None;
+            }
+            Some(n)
+        })
+        .collect();
         let used: Vec<u64> = self.sel.iter().copied().filter(|id| self.shapes.iter().any(|s| s.id == *id && (s.kind == Kind::Group || line_of(s).is_some()))).collect();
         self.sel = used;
         self.replace_selection(out, false);
