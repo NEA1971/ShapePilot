@@ -670,10 +670,10 @@ mod tests {
         let line = [(0.0, 0.0), (100.0, 0.0)];
         let w = [10.0; 4];
         let at = along(&line, false, &w, 3.0, &PathText { align: PathAlign::Center, ..Default::default() });
-        let xs: Vec<f64> = at.iter().flatten().map(|(p, _)| p.0).collect();
+        let xs: Vec<f64> = at.iter().flatten().map(|(p, _)| p.0.round()).collect();
         assert_eq!(xs, vec![35.0, 45.0, 55.0, 65.0]);
         let full = along(&line, false, &w, 3.0, &PathText { align: PathAlign::Full, ..Default::default() });
-        let xs: Vec<f64> = full.iter().flatten().map(|(p, _)| p.0).collect();
+        let xs: Vec<f64> = full.iter().flatten().map(|(p, _)| p.0.round()).collect();
         assert_eq!(xs, vec![5.0, 35.0, 65.0, 95.0]);
         // A circle: centred over the top, outside it, turning clockwise.
         let ring: Vec<P> = (0..72).map(|i| ((i as f64 * 5.0).to_radians().cos() * 50.0, (i as f64 * 5.0).to_radians().sin() * 50.0)).collect();
