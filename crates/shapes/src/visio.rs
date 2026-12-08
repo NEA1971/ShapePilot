@@ -986,13 +986,13 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
     }
     let areas: Vec<usize> = (0..parts.len()).filter(|i| parts[*i].closed && parts[*i].fill && parts[*i].pts.len() >= 3).collect();
     let within = |i: usize, j: usize| i != j && parts[i].pts.iter().all(|p| crate::shapes::inside(*p, &parts[j].pts));
-    let depth = |i: usize| areas.iter().filter(|j| within(i, **j)).count();
+    let nesting = |i: usize| areas.iter().filter(|j| within(i, **j)).count();
     let mut hole_of: Vec<Option<usize>> = vec![None; parts.len()];
     for &i in &areas {
-        if depth(i) % 2 == 1 {
+        if nesting(i) % 2 == 1 {
             // The smallest even-depth outline around it.
             let size = |j: usize| crate::ops::signed_area(&parts[j].pts).abs();
-            hole_of[i] = areas.iter().copied().filter(|j| within(i, *j) && depth(*j) % 2 == 0).min_by(|x, y| size(*x).total_cmp(&size(*y)));
+            hole_of[i] = areas.iter().copied().filter(|j| within(i, *j) && nesting(*j) % 2 == 0).min_by(|x, y| size(*x).total_cmp(&size(*y)));
         }
     }
     for (i, p) in parts.iter().enumerate() {
