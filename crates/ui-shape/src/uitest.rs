@@ -301,13 +301,13 @@ fn a_new_key_is_recorded_and_conflicts_are_asked() {
         }
     };
     set(&mut h, "shape.group");
-    key(&mut h, egui::Key::K, egui::Key::K, Modifiers::COMMAND);
+    key(&mut h, egui::Key::E, egui::Key::E, Modifiers::COMMAND);
     let st = |h: &H| match &h.app.dialog {
         Some(crate::dialogs::Dialog::Settings(s)) => Some((**s).clone()),
         _ => None,
     };
     let s = st(&h);
-    assert_eq!(s.as_ref().and_then(|s| s.keys.get("shape.group").cloned()), Some("Ctrl+K".into()));
+    assert_eq!(s.as_ref().and_then(|s| s.keys.get("shape.group").cloned()), Some("Ctrl+E".into()));
     assert!(s.as_ref().is_some_and(|s| s.recording.is_none()));
     // A key that is taken asks first.
     set(&mut h, "shape.group");
