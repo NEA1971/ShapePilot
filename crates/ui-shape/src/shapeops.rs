@@ -714,7 +714,7 @@ mod tests {
         let pieces: Vec<Shape> = a.shapes.iter().filter(|s| a.sel.contains(&s.id)).cloned().collect();
         assert!(pieces.iter().filter(|s| s.style.fill.is_some()).count() >= 2, "the arcs keep the fill");
         // Delete the overhangs of the line and the lower half of the circle.
-        let gone: Vec<u64> = pieces.iter().filter(|s| s.bounds().0 < -1.0 || s.bounds().2 > 21.0 || s.bounds().1 > 9.0).map(|s| s.id).collect();
+        let gone: Vec<u64> = pieces.iter().filter(|s| s.bounds().0 < -1.0 || s.bounds().2 > 21.0 || (s.bounds().1 > 9.0 && s.bounds().3 - s.bounds().1 > 1.0)).map(|s| s.id).collect();
         assert_eq!(gone.len(), 3, "two overhangs and the lower arc");
         a.shapes.retain(|s| !gone.contains(&s.id));
         // The upper arc and the chord, the chord picked first: one filled half disc.
