@@ -549,6 +549,12 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
             cell(o, "ShapeRouteStyle", style);
             cell(o, "ConLineRouteExt", ext);
             cell(o, "ConFixedCode", "0");
+            // Jumps: 0 as the page says, 1 never, 2 always.
+            cell(o, "ConLineJumpCode", match l.jumps {
+                crate::route::Tri::Page => "0",
+                crate::route::Tri::Never => "1",
+                crate::route::Tri::Always => "2",
+            });
             for (from, glue_ref) in [("Begin", &l.begin), ("End", &l.end)] {
                 let Some(g) = glue_ref else { continue };
                 if g.line.is_some() {
@@ -924,6 +930,15 @@ fn page_sheet(set: &PageSettings) -> (String, f64) {
     cell(&mut o, "DrawingScaleType", if (k - 1.0).abs() < 1e-9 { "0" } else { "3" });
     cell(&mut o, "InhibitSnap", "0");
     cell(&mut o, "PrintPageOrientation", if w > h { "2" } else { "1" });
+    // Crossings: which lines jump (0 none, 1 horizontal, 2 vertical) and how (0 arc, 1 gap).
+    let r = &set.routing;
+    let code = match (r.jump, r.jump_horizontal) {
+        (crate::route::JumpStyle::None, _) => "0",
+        (_, true) => "1",
+        (_, false) => "2",
+    };
+    cell(&mut o, "LineJumpCode", code);
+    cell(&mut o, "LineJumpStyle", if r.jump == crate::route::JumpStyle::Gap { "1" } else { "0" });
     o.push_str("</PageSheet>");
     (o, k / IN)
 }
@@ -1177,7 +1192,7 @@ mod tests {
         // A connector from the right of the box to the left of the ellipse.
         let mut con = Shape::line(3, (60.0, 50.0), (120.0, 50.0));
         con.style.end.kind = EndKind::Filled;
-        con.link = Some(Link { route: Route::Straight, begin: Some(Glue::point(1, 1)), end: Some(Glue::point(2, 3)), mid: None, bulge: None });
+        con.link = Some(Link { route: Route::Straight, begin: Some(Glue::point(1, 1)), end: Some(Glue::point(2, 3)), mid: None, bulge: None, ..Link::default() });
         let mut png = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
         png.extend_from_slice(&[0, 0, 0, 40, 0, 0, 0, 20, 7, 7]);
         let id = media::put(png).unwrap_or_default();
@@ -1189,6 +1204,18 @@ mod tests {
         let b = Shape::from_drag(6, Kind::Ellipse, (120.0, 100.0), (130.0, 110.0));
         let g = Shape::group(7, vec![a, b]);
         vec![rect, ell, con, pic, g]
+    }
+
+    #[test]
+    fn page_sheet_carries_crossings() {
+        let mut set = PageSettings::default();
+        assert!(page_sheet(&set).0.contains("<Cell N='LineJumpCode' V='1'/>"), "horizontal arcs by default");
+        set.routing.jump_horizontal = false;
+        set.routing.jump = crate::route::JumpStyle::Gap;
+        let o = page_sheet(&set).0;
+        assert!(o.contains("<Cell N='LineJumpCode' V='2'/>") && o.contains("<Cell N='LineJumpStyle' V='1'/>"), "{o}");
+        set.routing.jump = crate::route::JumpStyle::None;
+        assert!(page_sheet(&set).0.contains("<Cell N='LineJumpCode' V='0'/>"));
     }
 
     #[test]

@@ -456,6 +456,19 @@ pub(crate) fn paint_shape(painter: &egui::Painter, s: &Shape, to: &impl Fn(shape
 }
 
 pub(crate) fn paint_shape_as(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore, editing: bool, exact: bool) {
+    paint_shape_jumping(painter, s, to, zoom, fonts, editing, exact, None);
+}
+
+/// The jumps of a connector where it crosses other lines, and how they look.
+#[derive(Clone, Copy)]
+pub(crate) struct Jumps<'a> {
+    pub list: &'a [crate::route::Jump],
+    pub routing: &'a crate::route::Routing,
+}
+
+/// [`paint_shape_as`] for a connector with jumps.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_shape_jumping(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore, editing: bool, exact: bool, jumps: Option<Jumps<'_>>) {
     let st = &s.style;
     let w_px = (st.line_w as f32 * zoom).max(1.0);
     let look = Look::of(st, zoom);
@@ -485,7 +498,19 @@ pub(crate) fn paint_shape_as(painter: &egui::Painter, s: &Shape, to: &impl Fn(sh
                         paint_mark(painter, &mark, to, col, Stroke::new(w_px, col), zoom);
                     }
                     let ends = [st.begin.kind == EndKind::None, st.end.kind == EndKind::None];
-                    stroke_path(painter, pts.into_iter().map(to).collect(), false, Stroke::new(w_px, col), &look, ends);
+                    match jumps.filter(|j| !j.list.is_empty() && j.routing.jump != crate::route::JumpStyle::None) {
+                        Some(j) => {
+                            let arc = j.routing.jump == crate::route::JumpStyle::Arc;
+                            let pieces = crate::route::with_jumps(&pts, j.list, j.routing.jump_mm() / 2.0, arc);
+                            let n = pieces.len();
+                            for (k, piece) in pieces.into_iter().enumerate() {
+                                // Broken-off ends get the line's own cap.
+                                let e = [if k == 0 { ends[0] } else { true }, if k + 1 == n { ends[1] } else { true }];
+                                stroke_path(painter, piece.into_iter().map(to).collect(), false, Stroke::new(w_px, col), &look, e);
+                            }
+                        }
+                        None => stroke_path(painter, pts.into_iter().map(to).collect(), false, Stroke::new(w_px, col), &look, ends),
+                    }
                 }
             }
         }

@@ -7,7 +7,10 @@
 
 use egui::{Color32, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 
+use std::collections::HashMap;
+
 use crate::glue::{self, Glue, Route};
+use crate::route::{self, Routing, Tri};
 use crate::objects::ObjDrag;
 use crate::shapes::{P, Shape};
 use crate::{ShapeApp, tr};
@@ -15,6 +18,27 @@ use crate::{ShapeApp, tr};
 /// Colour of glued points and connector ends.
 pub fn glue_green() -> Color32 {
     Color32::from_rgb(40, 170, 60)
+}
+
+/// What the connectors around shapes were last run for: the page, its setting, the boxes of the
+/// shapes and what each connector looked like (ends, glue, choices).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RouteSeen {
+    page: (usize, bool),
+    routing: Option<Routing>,
+    boxes: HashMap<u64, route::R>,
+    links: HashMap<u64, String>,
+}
+
+/// What decides a connector's way, besides the shapes around it.
+fn link_key(s: &crate::shapes::Shape) -> Option<String> {
+    let l = s.link.as_ref()?;
+    let ends = glue::link_ends(s)?;
+    Some(format!("{ends:?}{:?}{:?}{:?}{:?}{:?}", l.route, l.mid, l.avoid, l.begin, l.end))
+}
+
+fn meets(a: &route::R, b: &route::R) -> bool {
+    a.0 <= b.2 && b.0 <= a.2 && a.1 <= b.3 && b.1 <= a.3
 }
 
 impl ShapeApp {
@@ -300,6 +324,7 @@ impl ShapeApp {
         }
         if menu {
             ui.separator();
+            self.tri_choices(ui, true);
         }
         if ui.button(tr(lang, "link.reset")).on_hover_text(tr(lang, "link.reset_tip")).clicked() {
             self.reset_links();
@@ -333,9 +358,97 @@ impl ShapeApp {
             self.glue_seen.clear();
         }
         self.lines_seen = lines;
+        self.route_frame();
     }
 
-    /// Linienführung in the Format window for selected connectors.
+    /// After each frame: right-angled connectors run around the shapes of the page anew where
+    /// something changed – a shape moved, appeared or went, a connector's ends or choices changed,
+    /// or the page's setting. A page just opened keeps its connectors as they are.
+    fn route_frame(&mut self) {
+        let here = (self.current, self.editing_master());
+        let r = self.page.routing;
+        let boxes: HashMap<u64, route::R> = route::obstacles(&self.shapes).into_iter().collect();
+        let links: HashMap<u64, String> = self.shapes.iter().filter_map(|s| Some((s.id, link_key(s)?))).collect();
+        let Some(seen) = self.route_seen.as_ref().filter(|s| s.page == here) else {
+            self.route_seen = Some(RouteSeen { page: here, routing: Some(r), boxes, links });
+            return;
+        };
+        let all = seen.routing != Some(r);
+        // Boxes that changed, where they were and where they are now, grown by the distance.
+        let g = r.gap_mm() + 0.5;
+        let grow = |b: &route::R| (b.0 - g, b.1 - g, b.2 + g, b.3 + g);
+        let mut changed: Vec<route::R> = Vec::new();
+        for (id, b) in &boxes {
+            if seen.boxes.get(id) != Some(b) {
+                changed.push(grow(b));
+                if let Some(old) = seen.boxes.get(id) {
+                    changed.push(grow(old));
+                }
+            }
+        }
+        for (id, b) in &seen.boxes {
+            if !boxes.contains_key(id) {
+                changed.push(grow(b));
+            }
+        }
+        if !all && changed.is_empty() && links == seen.links {
+            return;
+        }
+        let affected = |s: &crate::shapes::Shape| -> bool {
+            if all || links.get(&s.id) != seen.links.get(&s.id) {
+                return true;
+            }
+            let b = crate::shapes::bounds_of(&s.path());
+            changed.iter().any(|c| meets(c, &b))
+        };
+        let pick: Vec<u64> = self.shapes.iter().filter(|s| route::goes_around(s, &r) && affected(s)).map(|s| s.id).collect();
+        if !pick.is_empty() {
+            route::run_all_around(&mut self.shapes, &r, &|s| pick.contains(&s.id));
+        }
+        let links: HashMap<u64, String> = self.shapes.iter().filter_map(|s| Some((s.id, link_key(s)?))).collect();
+        self.route_seen = Some(RouteSeen { page: here, routing: Some(r), boxes, links });
+        if !pick.is_empty() {
+            self.glue_seen = glue::seen(&self.shapes);
+        }
+    }
+
+    /// The choice all selected connectors share for running around shapes (`jumps` false) or for
+    /// jumping (true).
+    fn selected_tri(&self, jumps: bool) -> Option<Tri> {
+        let mut v = self.shapes.iter().filter(|s| self.sel.contains(&s.id)).filter_map(|s| s.link.as_ref().map(|l| if jumps { l.jumps } else { l.avoid }));
+        let first = v.next()?;
+        v.all(|x| x == first).then_some(first)
+    }
+
+    /// The choices "around shapes" and "jumps" for the selected connectors.
+    fn tri_choices(&mut self, ui: &mut Ui, menu: bool) {
+        let lang = self.lang;
+        for (jumps, title) in [(false, "link.avoid"), (true, "link.jumps")] {
+            let now = self.selected_tri(jumps);
+            let mut pick = None;
+            let mut items = |ui: &mut Ui| {
+                for (t, key) in [(Tri::Page, "link.tri_page"), (Tri::Always, "link.tri_always"), (Tri::Never, "link.tri_never")] {
+                    if ui.radio(now == Some(t), tr(lang, key)).clicked() {
+                        pick = Some(t);
+                        if menu {
+                            ui.close();
+                        }
+                    }
+                }
+            };
+            if menu {
+                ui.menu_button(tr(lang, title), |ui| items(ui));
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr(lang, title));
+                    items(ui);
+                });
+            }
+            if let Some(t) = pick {
+                self.change_links(&|l| if jumps { l.jumps = t } else { l.avoid = t });
+            }
+        }
+    }
     pub(crate) fn link_ui(&mut self, ui: &mut Ui) {
         if !self.shapes.iter().any(|s| self.sel.contains(&s.id) && s.link.is_some()) {
             return;
@@ -346,6 +459,7 @@ impl ShapeApp {
                 ui.label(tr(lang, "link.route"));
                 self.link_choices(ui, false);
             });
+            self.tri_choices(ui, false);
         });
     }
 

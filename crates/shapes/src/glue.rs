@@ -102,6 +102,12 @@ pub struct Link {
     pub mid: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bulge: Option<f64>,
+    /// Runs around shapes: as the page says, always, never.
+    #[serde(default, skip_serializing_if = "crate::route::Tri::is_page")]
+    pub avoid: crate::route::Tri,
+    /// Jumps over crossing lines: as the page says, always, never.
+    #[serde(default, skip_serializing_if = "crate::route::Tri::is_page")]
+    pub jumps: crate::route::Tri,
 }
 
 /// Connection point `own` of this shape sits on point `point` of shape `to`; `turn` is this
@@ -142,6 +148,11 @@ pub fn exit_dir(s: &Shape, p: P) -> Option<P> {
 }
 
 /// Drop repeated points and middle points on a straight run; the ends stay.
+/// Drop doubled points and points in the middle of a straight piece.
+pub fn tidy_path(v: &mut Vec<P>) {
+    tidy(v);
+}
+
 fn tidy(v: &mut Vec<P>) {
     v.dedup_by(|b, a| near(*a, *b));
     let mut i = 1;
@@ -291,7 +302,12 @@ pub fn link_ends(s: &Shape) -> Option<(P, P)> {
 /// Run connector `s` anew from `a` to `b`; everything but its geometry stays.
 pub fn reroute(s: &mut Shape, a: P, b: P, da: Option<P>, db: Option<P>) {
     let l = s.link.clone().unwrap_or_default();
-    let n = Shape::poly(s.id, &link_points(a, b, &l, da, db), false);
+    set_path(s, &link_points(a, b, &l, da, db));
+}
+
+/// Give connector `s` the points `pts`; everything but its geometry stays.
+pub fn set_path(s: &mut Shape, pts: &[P]) {
+    let n = Shape::poly(s.id, pts, false);
     s.kind = n.kind;
     s.pin = n.pin;
     s.w = n.w;

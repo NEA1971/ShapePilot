@@ -738,8 +738,11 @@ impl ShapeApp {
             crate::pages::paint_frame_on(&painter, t, (w, h), &self.doc, &info, z, to, self.doc_lang());
         }
         let to64 = |p: crate::shapes::P| to((p.0 as f32, p.1 as f32));
+        let routing = settings.routing;
+        let jumps = crate::route::jumps(&shapes, &routing);
         for s in &shapes {
-            crate::format::paint_shape_as(&painter, &styled(s, mode), &to64, z, &self.fonts, false, exact);
+            let j = jumps.get(&s.id).map(|list| crate::format::Jumps { list, routing: &routing });
+            crate::format::paint_shape_jumping(&painter, &styled(s, mode), &to64, z, &self.fonts, false, exact, j);
         }
         let out = ctx.graphics(|g| g.get(layer).map(|l| l.all_entries().map(|c| c.shape.clone()).collect()).unwrap_or_default());
         ((w, h), out)

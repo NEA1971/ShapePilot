@@ -1481,6 +1481,20 @@ fn page_settings(sheet: Option<&Node>, base: &crate::page::PageSettings) -> crat
         let r = ds / ps;
         p.scale = if r >= 1.0 { (1.0, r as f32) } else { ((1.0 / r) as f32, 1.0) };
     }
+    // Crossings (when the page says): 0 none, 2 vertical lines jump, else horizontal ones; style
+    // 1 is a gap, else an arc.
+    if own_cell(sh, "LineJumpCode").is_some() {
+        use crate::route::JumpStyle;
+        let code = cell_num(sh, "LineJumpCode", 1.0) as i64;
+        p.routing.jump = if code == 0 {
+            JumpStyle::None
+        } else if cell_num(sh, "LineJumpStyle", 0.0) as i64 == 1 {
+            JumpStyle::Gap
+        } else {
+            JumpStyle::Arc
+        };
+        p.routing.jump_horizontal = code != 2;
+    }
     p
 }
 
@@ -1505,7 +1519,7 @@ fn page_shapes(cx: &mut Ctx, content: &Node, masters: &Masters, rep: &mut Drawin
         ids_in(el, &mut v, 0);
         // A 1-D shape (a connector): keep its begin and end for the gluing below.
         if own_cell(&eff, "BeginX").is_some() && own_cell(&eff, "EndX").is_some() {
-            v.insert(0, format!("1d:{}", cell_num(&eff, "ConLineRouteExt", 0.0) as i64));
+            v.insert(0, format!("1d:{}:{}", cell_num(&eff, "ConLineRouteExt", 0.0) as i64, cell_num(&eff, "ConLineJumpCode", 0.0) as i64));
         }
         shapes.push(s);
         ids.push(v);
@@ -1533,7 +1547,14 @@ fn link_connectors(shapes: &mut [Shape], ids: &[Vec<String>], connects: Option<&
         }
     }
     for i in 0..shapes.len() {
-        let Some(kind) = ids[i].first().and_then(|t| t.strip_prefix("1d:")) else { continue };
+        let Some(marker) = ids[i].first().and_then(|t| t.strip_prefix("1d:")) else { continue };
+        let mut parts = marker.split(':');
+        let kind = parts.next().unwrap_or("0");
+        let jumps = match parts.next() {
+            Some("1") => crate::route::Tri::Never,
+            Some("2") => crate::route::Tri::Always,
+            _ => crate::route::Tri::Page,
+        };
         // A connector is an open line through its points.
         let pts = match shapes[i].kind {
             Kind::Line => {
@@ -1555,7 +1576,7 @@ fn link_connectors(shapes: &mut [Shape], ids: &[Vec<String>], connects: Option<&
             Route::Straight
         };
         let mut pts = pts;
-        let mut link = Link { route, ..Link::default() };
+        let mut link = Link { route, jumps, ..Link::default() };
         let glued = ends.get(&i).copied().unwrap_or([false, false]);
         for (k, on) in glued.iter().enumerate() {
             if !on {

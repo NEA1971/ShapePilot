@@ -651,3 +651,41 @@ fn page_view_opens_turns_pages_and_closes() {
     h.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
     assert!(h.app.output.preview.is_none() && h.app.output.print.is_some(), "closing goes back to the print window");
 }
+
+#[test]
+fn connectors_run_around_shapes_and_jump() {
+    let mut h = H::new();
+    let a = h.add(Shape::from_drag(0, Kind::Rect, (20.0, 80.0), (40.0, 100.0)));
+    let b = h.add(Shape::from_drag(0, Kind::Rect, (160.0, 80.0), (180.0, 100.0)));
+    h.app.sel = vec![a, b];
+    h.app.connect_selected();
+    for _ in 0..3 {
+        h.frame(vec![]);
+    }
+    let link = |h: &H| h.app.shapes.iter().find(|s| s.link.is_some()).map(|s| (s.id, s.path())).unwrap_or_default();
+    let (lid, before) = link(&h);
+    assert!(lid != 0 && before.len() == 2, "straight across at first: {before:?}");
+    // A shape put in the way: the connector runs around it, keeping its distance.
+    let block = (90.0, 70.0, 110.0, 110.0);
+    h.add(Shape::from_drag(0, Kind::Rect, (block.0, block.1), (block.2, block.3)));
+    for _ in 0..3 {
+        h.frame(vec![]);
+    }
+    let (_, around) = link(&h);
+    assert!(around.len() > 2 && !crate::route::path_cuts(&around, &[(block.0 - 4.9, block.1 - 4.9, block.2 + 4.9, block.3 + 4.9)]), "{around:?}");
+    assert_eq!((around.first(), around.last()), (before.first(), before.last()), "the ends stay glued");
+    // Switched off for this connector: back to the plain way.
+    h.app.sel = vec![lid];
+    if let Some(l) = h.app.shapes.iter_mut().find(|s| s.id == lid).and_then(|s| s.link.as_mut()) {
+        l.avoid = crate::route::Tri::Never;
+    }
+    h.app.reset_links();
+    for _ in 0..3 {
+        h.frame(vec![]);
+    }
+    assert_eq!(link(&h).1.len(), 2, "never: straight through");
+    // A line crossing the connector: the connector jumps (horizontal pieces jump by default).
+    h.add(Shape::line(0, (60.0, 40.0), (60.0, 140.0)));
+    let j = crate::route::jumps(&h.app.shapes, &h.app.page.routing);
+    assert_eq!(j.get(&lid).map(Vec::len), Some(1), "{j:?}");
+}

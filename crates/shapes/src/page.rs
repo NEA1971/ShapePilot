@@ -335,6 +335,8 @@ pub struct PageSettings {
     pub clines: Vec<CLine>,
     /// Colour of the construction lines, RGBA (not premultiplied).
     pub cline_color: [u8; 4],
+    /// Layout und Linienführung: connectors around shapes, crossings.
+    pub routing: crate::route::Routing,
 }
 
 impl Default for PageSettings {
@@ -351,6 +353,7 @@ impl Default for PageSettings {
             crosses: Vec::new(),
             clines: Vec::new(),
             cline_color: [180, 40, 160, 210],
+            routing: crate::route::Routing::default(),
         }
     }
 }

@@ -1004,9 +1004,12 @@ impl ShapeApp {
             let s = v.to_screen(center, p32(p));
             pos2(s.0, s.1)
         };
+        let routing = self.page.routing;
+        let jumps = crate::route::jumps(&self.shapes, &routing);
         for s in &self.shapes {
             let editing = self.text_edit.as_ref().is_some_and(|t| t.0 == s.id);
-            crate::format::paint_shape(painter, s, &to, zoom, &self.fonts, editing);
+            let j = jumps.get(&s.id).map(|list| crate::format::Jumps { list, routing: &routing });
+            crate::format::paint_shape_jumping(painter, s, &to, zoom, &self.fonts, editing, false, j);
         }
     }
 

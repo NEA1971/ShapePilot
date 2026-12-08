@@ -84,7 +84,7 @@ impl Tab {
         match self {
             Tab::General => &["ui", "mouse", "files", "updates"],
             Tab::Tools => &["turn", "snap", "glue", "ext"],
-            Tab::Drawing => &["page", "grid", "rulers", "guides", "clines", "lang"],
+            Tab::Drawing => &["page", "grid", "rulers", "guides", "clines", "routing", "lang"],
             Tab::Saving => &["save", "folders"],
             Tab::Keys => &["k_file", "k_edit", "k_tools", "k_shape", "k_text", "k_view", "k_other"],
         }
@@ -108,6 +108,7 @@ fn section_title(lang: Lang, id: &str) -> String {
         "guides" => "dlg.guides",
         "clines" => "dlg.clines",
         "lang" => "set.sec_lang",
+        "routing" => "set.sec_routing",
         "save" => "opt.save",
         "k_file" => "keys.g_file",
         "k_edit" => "keys.g_edit",
@@ -285,6 +286,44 @@ pub(crate) fn page_setup_ui(ui: &mut Ui, lang: Lang, p: &mut PageSettings) {
         });
         ui.end_row();
     });
+}
+
+/// Layout und Linienführung of the page: connectors around shapes, crossings.
+pub(crate) fn routing_ui(ui: &mut Ui, lang: Lang, r: &mut crate::route::Routing) {
+    use crate::route::JumpStyle;
+    let t = |id: &str| tr(lang, id).to_string();
+    ui.checkbox(&mut r.around, t("rt.around"));
+    ui.add_enabled_ui(r.around, |ui| {
+        ui.horizontal(|ui| {
+            ui.add_space(18.0);
+            ui.label(t("rt.gap"));
+            ui.add(DragValue::new(&mut r.gap).range(0.0..=100.0).speed(0.5).max_decimals(1).suffix(" mm"));
+        });
+    });
+    ui.label(RichText::new(t("rt.around_hint")).weak().small());
+    ui.add_space(6.0);
+    egui::Grid::new("sp_routing").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+        ui.label(t("rt.jump"));
+        ui.horizontal(|ui| {
+            for (s, k) in [(JumpStyle::None, "rt.jump_none"), (JumpStyle::Arc, "rt.jump_arc"), (JumpStyle::Gap, "rt.jump_gap")] {
+                ui.radio_value(&mut r.jump, s, t(k));
+            }
+        });
+        ui.end_row();
+        let on = r.jump != JumpStyle::None;
+        ui.label(t("rt.jump_dir"));
+        ui.add_enabled_ui(on, |ui| {
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut r.jump_horizontal, true, t("rt.jump_h"));
+                ui.radio_value(&mut r.jump_horizontal, false, t("rt.jump_v"));
+            });
+        });
+        ui.end_row();
+        ui.label(t("rt.jump_size"));
+        ui.add_enabled(on, DragValue::new(&mut r.jump_size).range(0.2..=50.0).speed(0.1).max_decimals(1).suffix(" mm"));
+        ui.end_row();
+    });
+    ui.label(RichText::new(t("rt.jump_hint")).weak().small());
 }
 
 /// Returns whether "delete all" was pressed for guides and for construction lines.
@@ -698,6 +737,8 @@ impl ShapeApp {
                         head(ui, "page");
                         page_setup_ui(ui, lang, &mut st.page);
                         clear = ruler_grid_ui(ui, lang, &mut st.page, guides, clines, &mut head);
+                        head(ui, "routing");
+                        routing_ui(ui, lang, &mut st.page.routing);
                         head(ui, "lang");
                         egui::Grid::new("sp_set_lang").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                             ui.label(tr(lang, "prop.lang"));

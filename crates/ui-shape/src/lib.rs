@@ -36,6 +36,7 @@ mod objects;
 pub mod i18n;
 pub mod icons;
 pub use cadcraft_shapes::page;
+pub use cadcraft_shapes::route;
 pub use cadcraft_shapes::shapes;
 pub use cadcraft_shapes::stencil;
 pub use cadcraft_shapes::style;
@@ -262,6 +263,8 @@ pub struct ShapeApp {
     glue_seen: glue::Seen,
     lines_seen: glue::Lines,
     glue_page: (usize, bool),
+    /// What the connectors around shapes were last run for.
+    route_seen: Option<connect::RouteSeen>,
 }
 
 /// The colour a colour button sets (its menu shows the palette).
@@ -360,6 +363,7 @@ impl ShapeApp {
             glue_seen: glue::Seen::new(),
             lines_seen: glue::Lines::new(),
             glue_page: (usize::MAX, false),
+            route_seen: None,
         }
     }
 
