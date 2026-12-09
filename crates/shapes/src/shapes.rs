@@ -133,12 +133,17 @@ pub struct DataField {
     /// when unknown, then the export works it out from the type and the value.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub unit: String,
+    /// The data set it came from while the shape stays linked to it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub set: Option<u32>,
 }
 
 /// A named list of shape data fields that can be given to shapes at once (Visio: shape data set).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DataSet {
+    /// Stays when the set is renamed (fields link to it).
+    pub id: u32,
     pub name: String,
     pub fields: Vec<DataField>,
 }

@@ -349,7 +349,7 @@ impl ShapeApp {
                 }
             })
             .collect();
-        let meta = Meta { program: format!("ShapePilot {}", self.version), current: self.current, props: self.doc.clone(), styles: self.styles.clone(), protect: self.protect, data_sets: self.data_sets.clone(), ..Meta::default() };
+        let meta = Meta { program: format!("ShapePilot {}", self.version), current: self.current, props: self.doc.clone(), styles: self.styles.clone(), protect: self.protect, data_sets: self.data_sets.clone(), reports: self.reports.clone(), ..Meta::default() };
         Drawing { meta, pages, frames: self.frames.clone(), masters: self.doc_masters.clone() }
     }
 
@@ -412,6 +412,17 @@ impl ShapeApp {
         self.styles = if d.meta.styles.is_empty() { crate::sheet::default_styles(self.doc.english) } else { d.meta.styles };
         self.protect = d.meta.protect;
         self.data_sets = d.meta.data_sets;
+        // Data sets from 1.8 have no number yet.
+        let mut next = self.data_sets.iter().map(|s| s.id).max().unwrap_or(0);
+        let mut seen: Vec<u32> = Vec::new();
+        for s in &mut self.data_sets {
+            if s.id == 0 || seen.contains(&s.id) {
+                next += 1;
+                s.id = next;
+            }
+            seen.push(s.id);
+        }
+        self.reports = d.meta.reports;
         self.tsheet.fresh = true;
         self.next_id = max_id + 1;
         self.sel.clear();

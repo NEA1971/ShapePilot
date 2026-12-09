@@ -16,5 +16,6 @@ pub mod route;
 pub mod shapes;
 pub mod stencil;
 pub mod style;
+pub mod table;
 pub mod visio;
 pub mod visio_out;

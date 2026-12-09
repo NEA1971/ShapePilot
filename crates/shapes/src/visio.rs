@@ -1761,6 +1761,7 @@ fn data_of(el: &Node) -> Vec<crate::shapes::DataField> {
                     .filter(char::is_ascii_alphanumeric)
                     .take(12)
                     .collect(),
+                set: None,
             }
         })
         .collect()

@@ -62,7 +62,8 @@ struct DefineDlg {
     /// The master all of them come from, and whether it gets the fields too.
     master: Option<(String, String)>,
     to_master: bool,
-    sets: Vec<(String, Vec<Row>)>,
+    /// The data sets: number, name, fields.
+    sets: Vec<(u32, String, Vec<Row>)>,
     set_at: usize,
     set_row: usize,
     new_set: String,
@@ -87,6 +88,69 @@ struct ShapeEnv<'a> {
     page: &'a PageInfo,
     props: &'a DocProps,
     now: f64,
+    census: &'a Census,
+    page_no: usize,
+}
+
+/// What working out text fields needs besides the shape.
+struct Cx<'a> {
+    page: &'a PageInfo,
+    layers: &'a crate::sheet::Layers,
+    now: f64,
+    census: &'a Census,
+    page_no: usize,
+}
+
+/// One shape of the drawing for counting and reports (members of groups too).
+#[derive(Clone, Debug)]
+pub(crate) struct Item {
+    pub page: usize,
+    pub page_name: String,
+    pub id: u64,
+    pub name: String,
+    /// The master's name and id.
+    pub master: String,
+    pub master_id: String,
+    pub layers: Vec<String>,
+    pub data: Vec<DataField>,
+}
+
+/// All shapes of the drawing.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Census {
+    pub items: Vec<Item>,
+}
+
+/// The field `name` (or with this label) of an item.
+pub(crate) fn item_field<'a>(it: &'a Item, name: &str) -> Option<&'a DataField> {
+    let n = name.trim();
+    it.data.iter().find(|d| d.name.eq_ignore_ascii_case(n)).or_else(|| it.data.iter().find(|d| d.label.trim().eq_ignore_ascii_case(n)))
+}
+
+/// Whether a field value equals `want` (numbers as numbers, yes/no as truth, texts without case).
+fn same_value(d: &DataField, want: &Value) -> bool {
+    if let (Some(a), Some(b)) = (d.value.trim().replace(',', ".").parse::<f64>().ok(), want.num()) {
+        return (a - b).abs() < 1e-9;
+    }
+    if d.kind == 3 {
+        return data_value(d).truth() == want.truth();
+    }
+    d.value.trim().to_lowercase() == want.text(false).trim().to_lowercase()
+}
+
+impl Census {
+    /// The items in scope `scope` ("Seite"/"Page": page `page`, else the whole drawing).
+    fn scoped<'a>(&'a self, scope: Option<&Value>, page: usize) -> impl Iterator<Item = &'a Item> {
+        let only_page = scope.is_some_and(|v| matches!(v.text(false).trim().to_lowercase().as_str(), "seite" | "page" | "blatt" | "sheet"));
+        self.items.iter().filter(move |i| !only_page || i.page == page)
+    }
+
+    fn sum(&self, field: &str, scope: Option<&Value>, page: usize, cond: Option<(&str, &Value)>) -> f64 {
+        self.scoped(scope, page)
+            .filter(|i| cond.is_none_or(|(f, v)| item_field(i, f).is_some_and(|d| same_value(d, v))))
+            .filter_map(|i| item_field(i, field).and_then(|d| data_value(d).num()))
+            .sum()
+    }
 }
 
 /// The typed value of a shape data field.
@@ -134,6 +198,33 @@ impl Env for ShapeEnv<'_> {
             "CREATOR" => Value::Str(self.props.author.clone()),
             "SUBJECT" => Value::Str(self.props.subtitle.clone()),
             "FIELD" => Value::Str(crate::frames::field_value(&args.first().map(|a| a.text(false)).unwrap_or_default(), self.props, self.page)),
+            "COUNT" => {
+                let m = args.first().map(|a| a.text(false)).unwrap_or_default();
+                let m = m.trim();
+                Value::Num(
+                    self.census
+                        .scoped(args.get(1), self.page_no)
+                        .filter(|i| !m.is_empty() && (i.master.eq_ignore_ascii_case(m) || i.master_id == m))
+                        .count() as f64,
+                )
+            }
+            "COUNTIF" => {
+                let f = args.first().map(|a| a.text(false)).unwrap_or_default();
+                let want = args.get(1).cloned().unwrap_or(Value::Str(String::new()));
+                Value::Num(
+                    self.census.scoped(args.get(2), self.page_no).filter(|i| item_field(i, &f).is_some_and(|d| same_value(d, &want))).count() as f64
+                )
+            }
+            "SUMPROP" => {
+                let f = args.first().map(|a| a.text(false)).unwrap_or_default();
+                Value::Num(self.census.sum(&f, args.get(1), self.page_no, None))
+            }
+            "SUMIF" => {
+                let f = args.first().map(|a| a.text(false)).unwrap_or_default();
+                let c = args.get(1).map(|a| a.text(false)).unwrap_or_default();
+                let want = args.get(2).cloned().unwrap_or(Value::Str(String::new()));
+                Value::Num(self.census.sum(&f, args.get(3), self.page_no, Some((&c, &want))))
+            }
             _ => return None,
         })
     }
@@ -184,6 +275,52 @@ fn apply_rows(data: &[DataField], rows: &[Row], removed: &[String]) -> Vec<DataF
     out
 }
 
+/// Whether `s` or a member has fields linked to a data set.
+fn linked(s: &Shape) -> bool {
+    s.data.iter().any(|f| f.set.is_some()) || s.children.iter().any(linked)
+}
+
+/// Bring the fields of `s` (and its members) linked to the sets in `changed` up to their new
+/// definitions (values stay; new fields come with the set's value, removed ones go); fields of
+/// `gone` sets are unlinked.
+fn sync_sets(s: &mut Shape, changed: &[(u32, Vec<Row>)], gone: &[u32]) {
+    for f in &mut s.data {
+        if f.set.is_some_and(|i| gone.contains(&i)) {
+            f.set = None;
+        }
+    }
+    for (sid, rows) in changed {
+        if !s.data.iter().any(|f| f.set == Some(*sid)) {
+            continue;
+        }
+        let mut out: Vec<DataField> = Vec::new();
+        for f in &s.data {
+            if f.set != Some(*sid) {
+                out.push(f.clone());
+                continue;
+            }
+            // Found again by its name before the change.
+            if let Some(r) = rows.iter().find(|r| r.orig.as_deref() == Some(f.name.as_str())) {
+                let mut n = r.f.clone();
+                n.value = f.value.clone();
+                n.set = Some(*sid);
+                out.push(n);
+            }
+        }
+        for r in rows {
+            if !out.iter().any(|f| f.set == Some(*sid) && f.name == r.f.name) && !out.iter().any(|f| f.name.eq_ignore_ascii_case(&r.f.name)) {
+                let mut n = r.f.clone();
+                n.set = Some(*sid);
+                out.push(n);
+            }
+        }
+        s.data = out;
+    }
+    for c in &mut s.children {
+        sync_sets(c, changed, gone);
+    }
+}
+
 /// A field name not yet in `rows`.
 fn unique_name(rows: &[Row], want: &str, skip: usize) -> String {
     let base = data_name(want);
@@ -194,49 +331,95 @@ fn unique_name(rows: &[Row], want: &str, skip: usize) -> String {
     (2..1000).map(|k| format!("{base}_{k}")).find(|n| !taken(n)).unwrap_or(base)
 }
 
+fn census_add(
+    out: &mut Vec<Item>,
+    s: &Shape,
+    page: usize,
+    page_name: &str,
+    layers: &crate::sheet::Layers,
+    masters: &[crate::stencil::Master],
+    name: &dyn Fn(&Shape) -> String,
+) {
+    let master_id = s.master.clone().unwrap_or_default();
+    let master = masters.iter().find(|m| m.id == master_id).map(|m| m.name.clone()).unwrap_or_default();
+    out.push(Item {
+        page,
+        page_name: page_name.to_string(),
+        id: s.id,
+        name: name(s),
+        master,
+        master_id,
+        layers: s.layers.iter().filter_map(|i| layers.get(*i).map(|l| l.name.clone())).collect(),
+        data: s.data.clone(),
+    });
+    for c in &s.children {
+        census_add(out, c, page, page_name, layers, masters, name);
+    }
+}
+
 impl ShapeApp {
+    /// Every shape of the drawing (members of groups too), page by page.
+    pub(crate) fn census(&self) -> Census {
+        let mut items = Vec::new();
+        let name = |s: &Shape| self.shape_name(s);
+        for (i, p) in self.pages.iter().enumerate() {
+            let (shapes, layers) = if i == self.current { (&self.shapes, &self.page.layers) } else { (&p.shapes, &p.settings.layers) };
+            for s in shapes {
+                census_add(&mut items, s, i, &p.name, layers, &self.doc_masters, &name);
+            }
+        }
+        Census { items }
+    }
+
     /// The value of text field `f` in shape `s` on page `page`.
-    fn field_text(&self, s: &Shape, f: &TextField, page: &PageInfo, layers: &crate::sheet::Layers, now: f64) -> String {
+    fn field_text(&self, s: &Shape, f: &TextField, cx: &Cx) -> String {
         let env = ShapeEnv {
             s,
             name: self.shape_name(s),
             master: self.master_name(s).unwrap_or_default(),
-            layers: s.layers.iter().filter_map(|i| layers.get(*i).map(|l| l.name.clone())).collect::<Vec<_>>().join(", "),
-            page,
+            layers: s.layers.iter().filter_map(|i| cx.layers.get(*i).map(|l| l.name.clone())).collect::<Vec<_>>().join(", "),
+            page: cx.page,
             props: &self.doc,
-            now,
+            now: cx.now,
+            census: cx.census,
+            page_no: cx.page_no,
         };
         formula::format_value(&formula::eval(&f.formula, &env), &f.format, !self.doc.english)
     }
 
-    fn refresh_shape(&self, s: &mut Shape, page: &PageInfo, layers: &crate::sheet::Layers, now: f64, skip: Option<u64>) -> bool {
+    fn refresh_shape(&self, s: &mut Shape, cx: &Cx, skip: Option<u64>) -> bool {
         let mut changed = false;
         if s.rich.has_fields() && Some(s.id) != skip {
             let me = s.clone();
             let mut text = s.text.clone();
             let mut rich = s.rich.clone();
-            if rich.refresh_fields(&mut text, &|f| self.field_text(&me, f, page, layers, now)) {
+            if rich.refresh_fields(&mut text, &|f| self.field_text(&me, f, cx)) {
                 s.text = text;
                 s.rich = rich;
                 changed = true;
             }
         }
         for c in &mut s.children {
-            changed |= self.refresh_shape(c, page, layers, now, skip);
+            changed |= self.refresh_shape(c, cx, skip);
         }
         changed
     }
 
     /// Bring the values of all text fields up to date (each frame, before protection is held).
     pub(crate) fn refresh_fields(&mut self) {
+        if !self.shapes.iter().any(has_fields) && !self.pages.iter().enumerate().any(|(i, p)| i != self.current && p.shapes.iter().any(has_fields)) {
+            return;
+        }
         let now = now_secs();
         let skip = self.text_edit.as_ref().map(|t| t.0);
         let info = self.page_info();
         let layers = self.page.layers.clone();
+        let census = self.census();
+        let cx = Cx { page: &info, layers: &layers, now, census: &census, page_no: self.current };
         let mut shapes = std::mem::take(&mut self.shapes);
         let mut changed: Vec<u64> = Vec::new();
         for s in shapes.iter_mut().filter(|s| has_fields(s)) {
-            if self.refresh_shape(s, &info, &layers, now, skip) {
+            if self.refresh_shape(s, &cx, skip) {
                 changed.push(s.id);
             }
         }
@@ -255,8 +438,9 @@ impl ShapeApp {
             let mut shapes = std::mem::take(&mut p.shapes);
             let settings = p.settings.clone();
             let info = self.page_info_for(i, &settings);
+            let cx = Cx { page: &info, layers: &settings.layers, now, census: &census, page_no: i };
             for s in shapes.iter_mut().filter(|s| has_fields(s)) {
-                self.refresh_shape(s, &info, &settings.layers, now, None);
+                self.refresh_shape(s, &cx, None);
             }
             if let Some(p) = self.pages.get_mut(i) {
                 p.shapes = shapes;
@@ -298,7 +482,7 @@ impl ShapeApp {
             }
             _ => None,
         };
-        let sets = self.data_sets.iter().map(|d| (d.name.clone(), d.fields.iter().cloned().map(Row::fresh).collect())).collect();
+        let sets = self.data_sets.iter().map(|d| (d.id, d.name.clone(), d.fields.iter().cloned().map(Row::fresh).collect())).collect();
         let tab = u8::from(sel.is_empty());
         self.tdata.define = Some(DefineDlg {
             tab,
@@ -322,7 +506,7 @@ impl ShapeApp {
     }
 
     /// The fields of a list (left) and the chosen one (right); whether something changed.
-    fn rows_editor(ui: &mut Ui, lang: crate::Lang, salt: &str, rows: &mut Vec<Row>, at: &mut usize) {
+    fn rows_editor(ui: &mut Ui, lang: crate::Lang, salt: &str, rows: &mut Vec<Row>, at: &mut usize, sets: &[(u32, String)]) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(170.0);
@@ -472,6 +656,18 @@ impl ShapeApp {
                     ui.label("");
                     ui.checkbox(&mut r.f.invisible, tr(lang, "data.invisible"));
                     ui.end_row();
+                    // Where it comes from, while it stays linked.
+                    if let Some(sid) = r.f.set {
+                        let name = sets.iter().find(|(i, _)| *i == sid).map(|(_, n)| n.clone()).unwrap_or_default();
+                        ui.label(tr(lang, "data.from_set"));
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(name).strong());
+                            if ui.small_button(tr(lang, "data.unlink")).on_hover_text(tr(lang, "data.unlink_tip")).clicked() {
+                                r.f.set = None;
+                            }
+                        });
+                        ui.end_row();
+                    }
                 });
             });
         });
@@ -497,7 +693,8 @@ impl ShapeApp {
                 if d.tab == 0 {
                     let n = d.ids.len();
                     ui.label(RichText::new(tr(lang, "data.for_n").replace("{}", &n.to_string())).small().weak());
-                    Self::rows_editor(ui, lang, "sp_def_shape", &mut d.rows, &mut d.at);
+                    let names: Vec<(u32, String)> = d.sets.iter().map(|(i, n, _)| (*i, n.clone())).collect();
+                    Self::rows_editor(ui, lang, "sp_def_shape", &mut d.rows, &mut d.at, &names);
                     ui.separator();
                     ui.horizontal(|ui| {
                         // A data set adds its fields (those already there stay).
@@ -506,16 +703,22 @@ impl ShapeApp {
                             if d.sets.is_empty() {
                                 ui.label(RichText::new(tr(lang, "data.no_sets")).weak());
                             }
-                            for (i, (name, _)) in d.sets.iter().enumerate() {
+                            for (i, (_, name, _)) in d.sets.iter().enumerate() {
                                 if ui.selectable_label(false, name).clicked() {
                                     add = Some(i);
                                 }
                             }
                         });
-                        if let Some((_, rows)) = add.and_then(|i| d.sets.get(i)).cloned() {
+                        // The fields stay linked to the set.
+                        if let Some((sid, _, rows)) = add.and_then(|i| d.sets.get(i)).cloned() {
                             for r in rows {
-                                if !d.rows.iter().any(|x| x.f.name.eq_ignore_ascii_case(&r.f.name)) {
-                                    d.rows.push(Row { orig: None, value_set: true, ..r });
+                                match d.rows.iter_mut().find(|x| x.f.name.eq_ignore_ascii_case(&r.f.name)) {
+                                    Some(x) => x.f.set = Some(sid),
+                                    None => {
+                                        let mut f = r.f.clone();
+                                        f.set = Some(sid);
+                                        d.rows.push(Row { f, orig: None, value_set: true });
+                                    }
                                 }
                             }
                         }
@@ -523,10 +726,21 @@ impl ShapeApp {
                         if ui.add_enabled(!d.new_set.trim().is_empty() && !d.rows.is_empty(), egui::Button::new(tr(lang, "data.save_set"))).clicked()
                         {
                             let name = d.new_set.trim().chars().take(100).collect::<String>();
-                            let rows: Vec<Row> = d.rows.iter().map(|r| Row::fresh(r.f.clone())).collect();
-                            match d.sets.iter_mut().find(|(n, _)| *n == name) {
-                                Some(s) => s.1 = rows,
-                                None => d.sets.push((name, rows)),
+                            let rows: Vec<Row> = d.rows.iter().map(|r| Row::fresh(DataField { set: None, ..r.f.clone() })).collect();
+                            let sid = match d.sets.iter_mut().find(|(_, n, _)| *n == name) {
+                                Some(s) => {
+                                    s.2 = rows;
+                                    s.0
+                                }
+                                None => {
+                                    let sid = d.sets.iter().map(|x| x.0).max().unwrap_or(0) + 1;
+                                    d.sets.push((sid, name, rows));
+                                    sid
+                                }
+                            };
+                            // The shapes are linked to the new set.
+                            for r in &mut d.rows {
+                                r.f.set = Some(sid);
                             }
                             d.new_set.clear();
                         }
@@ -538,7 +752,7 @@ impl ShapeApp {
                     ui.horizontal_top(|ui| {
                         ui.vertical(|ui| {
                             ui.set_width(150.0);
-                            for (i, (name, _)) in d.sets.iter().enumerate() {
+                            for (i, (_, name, _)) in d.sets.iter().enumerate() {
                                 if ui.selectable_label(d.set_at == i, name).clicked() {
                                     d.set_at = i;
                                     d.set_row = 0;
@@ -550,8 +764,10 @@ impl ShapeApp {
                             ui.horizontal(|ui| {
                                 if ui.small_button(tr(lang, "data.new_set")).clicked() {
                                     let base = tr(lang, "data.set_prefix").to_string();
-                                    let name = (1..1000).map(|k| format!("{base} {k}")).find(|n| !d.sets.iter().any(|(x, _)| x == n)).unwrap_or(base);
-                                    d.sets.push((name, Vec::new()));
+                                    let name =
+                                        (1..1000).map(|k| format!("{base} {k}")).find(|n| !d.sets.iter().any(|(_, x, _)| x == n)).unwrap_or(base);
+                                    let sid = d.sets.iter().map(|x| x.0).max().unwrap_or(0) + 1;
+                                    d.sets.push((sid, name, Vec::new()));
                                     d.set_at = d.sets.len() - 1;
                                     d.set_row = 0;
                                 }
@@ -564,12 +780,12 @@ impl ShapeApp {
                         ui.add_space(12.0);
                         ui.vertical(|ui| {
                             let (set_at, mut set_row) = (d.set_at, d.set_row);
-                            if let Some((name, rows)) = d.sets.get_mut(set_at) {
+                            if let Some((_, name, rows)) = d.sets.get_mut(set_at) {
                                 ui.horizontal(|ui| {
                                     ui.label(tr(lang, "data.set_name"));
                                     ui.add(egui::TextEdit::singleline(name).desired_width(200.0));
                                 });
-                                Self::rows_editor(ui, lang, "sp_def_set", rows, &mut set_row);
+                                Self::rows_editor(ui, lang, "sp_def_set", rows, &mut set_row, &[]);
                             }
                             d.set_row = set_row;
                         });
@@ -622,8 +838,32 @@ impl ShapeApp {
                 p.shapes.iter_mut().for_each(&fix);
             }
         }
-        self.data_sets =
-            d.sets.iter().map(|(name, rows)| DataSet { name: name.clone(), fields: rows.iter().map(|r| r.f.clone()).collect() }).collect();
+        // Changed data sets reach the shapes linked to them; fields of deleted sets stay, unlinked.
+        let gone: Vec<u32> = self.data_sets.iter().map(|x| x.id).filter(|i| !d.sets.iter().any(|(k, _, _)| k == i)).collect();
+        let changed: Vec<(u32, Vec<Row>)> = d
+            .sets
+            .iter()
+            .filter(|(i, _, rows)| {
+                self.data_sets.iter().find(|x| x.id == *i).is_none_or(|x| x.fields != rows.iter().map(|r| r.f.clone()).collect::<Vec<_>>())
+            })
+            .map(|(i, _, rows)| (*i, rows.clone()))
+            .collect();
+        if !gone.is_empty() || !changed.is_empty() {
+            let sync = |s: &mut Shape| sync_sets(s, &changed, &gone);
+            self.shapes.iter_mut().for_each(&sync);
+            let cur = self.current;
+            for (i, p) in self.pages.iter_mut().enumerate() {
+                if i != cur && p.shapes.iter().any(|s| linked(s)) {
+                    p.history.push(p.shapes.clone());
+                    p.shapes.iter_mut().for_each(&sync);
+                }
+            }
+        }
+        self.data_sets = d
+            .sets
+            .iter()
+            .map(|(id, name, rows)| DataSet { id: *id, name: name.clone(), fields: rows.iter().map(|r| r.f.clone()).collect() })
+            .collect();
     }
 
     /// The Shape-Daten content of the sidebar: the values of the selected shapes.
@@ -841,6 +1081,30 @@ impl ShapeApp {
             })
             .collect(),
             4 => vec![f("fld.date", "NOW()", "dd.MM.yyyy"), f("fld.time", "NOW()", "HH:mm"), f("fld.datetime", "NOW()", "dd.MM.yyyy HH:mm")],
+            5 => {
+                // Each master of the drawing, each number field; and the two with a condition.
+                let q = |x: &str| x.replace('"', "\"\"");
+                let mut v: Vec<(String, String, String)> = self
+                    .doc_masters
+                    .iter()
+                    .map(|m| (t("fld.count_master").replace("{}", &m.name), format!("COUNT(\"{}\")", q(&m.name)), String::new()))
+                    .collect();
+                let census = self.census();
+                let mut seen: Vec<String> = Vec::new();
+                for it in &census.items {
+                    for d in it.data.iter().filter(|d| matches!(d.kind, 2 | 6 | 7)) {
+                        if !seen.contains(&d.name) {
+                            seen.push(d.name.clone());
+                            let label = if d.label.trim().is_empty() { d.name.clone() } else { d.label.clone() };
+                            v.push((t("fld.sum_field").replace("{}", &label), format!("SUMPROP(\"{}\")", q(&d.name)), d.format.clone()));
+                        }
+                    }
+                }
+                v.push((t("fld.countif"), "COUNTIF(\"Typ\"; \"Kamera\")".into(), String::new()));
+                v.push((t("fld.sumif"), "SUMIF(\"Leistung\"; \"Typ\"; \"Kamera\")".into(), String::new()));
+                v.push((t("fld.count_page"), "COUNT(\"Kamera\"; \"Seite\")".into(), String::new()));
+                v
+            }
             _ => Vec::new(),
         }
     }
@@ -853,11 +1117,12 @@ impl ShapeApp {
         };
         let lang = self.lang;
         let (mut ok, mut cancel, mut open) = (false, false, true);
-        let cats = ["fld.cat_data", "fld.cat_shape", "fld.cat_page", "fld.cat_doc", "fld.cat_date", "fld.cat_custom"];
+        let cats = ["fld.cat_data", "fld.cat_shape", "fld.cat_page", "fld.cat_doc", "fld.cat_date", "fld.cat_count", "fld.cat_custom"];
         let items = self.field_items(d.cat, &s);
         let info = self.page_info();
-        let preview =
-            self.field_text(&s, &TextField { id: 0, formula: d.formula.clone(), format: d.format.clone() }, &info, &self.page.layers, now_secs());
+        let census = self.census();
+        let cx = Cx { page: &info, layers: &self.page.layers, now: now_secs(), census: &census, page_no: self.current };
+        let preview = self.field_text(&s, &TextField { id: 0, formula: d.formula.clone(), format: d.format.clone() }, &cx);
         let check = formula::check(&d.formula);
         egui::Window::new(tr(lang, "insert.field")).id(egui::Id::new("sp_insert_field")).collapsible(false).resizable(false).open(&mut open).show(
             ctx,
@@ -881,7 +1146,7 @@ impl ShapeApp {
                             if items.is_empty() && d.cat == 0 {
                                 ui.label(RichText::new(tr(lang, "data.none_here")).small().weak());
                             }
-                            if d.cat == 5 {
+                            if d.cat == 6 {
                                 ui.label(RichText::new(tr(lang, "fld.custom_hint")).small().weak());
                             }
                             for (i, (text, formula, pic)) in items.iter().enumerate() {

@@ -53,11 +53,14 @@ pub struct Meta {
     /// The drawing's shape data sets.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub data_sets: Vec<crate::shapes::DataSet>,
+    /// The drawing's reports.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reports: Vec<crate::table::ReportDef>,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new(), styles: Vec::new(), protect: false, data_sets: Vec::new() }
+        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new(), styles: Vec::new(), protect: false, data_sets: Vec::new(), reports: Vec::new() }
     }
 }
 
