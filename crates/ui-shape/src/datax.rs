@@ -18,6 +18,8 @@ const SPECIAL: [&str; 5] = ["@page", "@id", "@name", "@master", "@layers"];
 /// State of the windows of this module.
 #[derive(Default)]
 pub(crate) struct DataxUi {
+    /// The format of exports and reports as files (kept in the settings).
+    pub kind: table::Kind,
     export: Option<ExportDlg>,
     import: Option<ImportPlan>,
     report: Option<ReportDlg>,
@@ -187,13 +189,35 @@ impl ShapeApp {
         ]
     }
 
-    /// Save `t` in a file the user picks (the kind from its ending, Excel without one).
+    /// The text id of a file format.
+    fn kind_text(k: table::Kind) -> &'static str {
+        match k {
+            table::Kind::Xlsx => "datax.filter_xlsx",
+            table::Kind::Ods => "datax.filter_ods",
+            table::Kind::Csv => "datax.filter_csv",
+        }
+    }
+
+    /// The choice of the file format.
+    fn kind_choice(ui: &mut Ui, lang: crate::Lang, kind: &mut table::Kind, salt: &str) {
+        let shown = format!("{} (.{})", tr(lang, Self::kind_text(*kind)), kind.ext());
+        egui::ComboBox::from_id_salt(salt).width(190.0).selected_text(shown).show_ui(ui, |ui| {
+            for k in [table::Kind::Xlsx, table::Kind::Ods, table::Kind::Csv] {
+                ui.selectable_value(kind, k, format!("{} (.{})", tr(lang, Self::kind_text(k)), k.ext()));
+            }
+        });
+    }
+
+    /// Save `t` in the format chosen before, in a file the user picks.
     fn save_table(&mut self, t: &Table, name: &str, title: &str) {
+        let kind = self.tdatax.kind;
         let dir = self.files.path.as_ref().and_then(|p| p.parent().map(std::path::Path::to_path_buf));
-        let ask = FileAsk { save: true, title: title.to_string(), dir, name: format!("{name}.xlsx"), filters: self.table_filters() };
+        let filters = vec![(self.t(Self::kind_text(kind)), vec![kind.ext().to_string()])];
+        let ask = FileAsk { save: true, title: title.to_string(), dir, name: format!("{name}.{}", kind.ext()), filters };
         let Some(path) = self.ask_file(&ask) else { return };
-        let kind = path.extension().and_then(|e| table::Kind::from_ext(&e.to_string_lossy())).unwrap_or(table::Kind::Xlsx);
-        let path = if path.extension().is_none() { path.with_extension(kind.ext()) } else { path };
+        // The chosen format gets its ending (unless it is there already).
+        let typed = path.extension().and_then(|e| table::Kind::from_ext(&e.to_string_lossy()));
+        let path = if typed == Some(kind) { path } else { std::path::PathBuf::from(format!("{}.{}", path.display(), kind.ext())) };
         match table::write(t, kind, &self.t("datax.sheet")).and_then(|b| crate::doc::save_file(&path, &b, &crate::doc::Backup::None).map(|_| ())) {
             Ok(()) => self.set_status(format!("{}: {}", self.t("datax.saved"), path.display())),
             Err(e) => self.set_status(format!("{}: {e}", self.t("datax.failed"))),
@@ -227,11 +251,17 @@ impl ShapeApp {
         let Some(mut d) = self.tdatax.export.clone() else { return };
         let lang = self.lang;
         let (mut go, mut cancel, mut open) = (false, false, true);
+        let mut kind = self.tdatax.kind;
         egui::Window::new(tr(lang, "data.export")).id(egui::Id::new("sp_data_export")).collapsible(false).resizable(false).open(&mut open).show(
             ctx,
             |ui| {
                 Self::scope_choice(ui, lang, &mut d.scope, !self.sel.is_empty());
                 ui.checkbox(&mut d.with_empty, tr(lang, "datax.with_empty"));
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr(lang, "datax.format")).strong());
+                    Self::kind_choice(ui, lang, &mut kind, "sp_export_kind");
+                });
                 ui.label(RichText::new(tr(lang, "datax.export_hint")).small().weak());
                 ui.separator();
                 ui.horizontal(|ui| {
@@ -240,6 +270,7 @@ impl ShapeApp {
                 });
             },
         );
+        self.tdatax.kind = kind;
         if go {
             let t = self.export_table(d.scope, d.with_empty);
             let name = format!("{}_{}", self.file_stem(), self.t("datax.sheet"));
@@ -605,6 +636,7 @@ impl ShapeApp {
             v
         };
         let any_sel = !self.sel.is_empty();
+        let mut kind = self.tdatax.kind;
         let (mut close, mut open) = (false, true);
         let mut run: Option<(ReportDef, bool)> = None;
         egui::Window::new(tr(lang, "datax.report_title"))
@@ -734,6 +766,7 @@ impl ShapeApp {
                             if ui.add_enabled(!r.columns.is_empty(), egui::Button::new(tr(lang, "datax.to_file"))).clicked() {
                                 run = Some((r.clone(), false));
                             }
+                            Self::kind_choice(ui, lang, &mut kind, "sp_report_kind");
                             if ui
                                 .add_enabled(!r.columns.is_empty(), egui::Button::new(tr(lang, "datax.to_page")))
                                 .on_hover_text(tr(lang, "datax.to_page_tip"))
@@ -747,6 +780,7 @@ impl ShapeApp {
                 ui.separator();
                 close = ui.button(tr(lang, "datax.close")).clicked();
             });
+        self.tdatax.kind = kind;
         // Reports are kept in the drawing as they are set here.
         if self.reports != d.list {
             self.reports = d.list.clone();

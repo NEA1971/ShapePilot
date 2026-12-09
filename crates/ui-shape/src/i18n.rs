@@ -559,6 +559,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("datax.to_page_tip", "Steht die Tabelle dieses Berichts schon auf der Seite, wird sie an ihrer Stelle erneuert.", "If the table of this report is already on the page, it is renewed where it is."),
     ("datax.report_placed", "Bericht als Tabelle aufs Blatt gelegt", "Report placed on the page as a table"),
     ("datax.close", "Schließen", "Close"),
+    ("datax.format", "Format", "Format"),
     ("fld.category", "Kategorie", "Category"),
     ("fld.field", "Feld", "Field"),
     ("fld.cat_data", "Shape-Daten", "Shape data"),

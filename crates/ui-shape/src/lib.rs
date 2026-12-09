@@ -454,7 +454,7 @@ impl ShapeApp {
     pub fn settings(&self) -> String {
         let toggles: Vec<&str> = self.toggles.iter().map(String::as_str).collect();
         format!(
-            "mode={};collapsed={};qat={};toggles={};seen={};polar={};bars={};sb={};measures={};wheel={};dlang={};dfmt={};keeptool={};snappx={};rotstep={};keys={};objsnap=1",
+            "mode={};collapsed={};qat={};toggles={};seen={};polar={};bars={};sb={};measures={};wheel={};dlang={};dfmt={};keeptool={};snappx={};rotstep={};keys={};tkind={};objsnap=1",
             self.mode.code(),
             u8::from(self.collapsed),
             self.qat.join(","),
@@ -470,7 +470,8 @@ impl ShapeApp {
             u8::from(self.keep_tool),
             self.snap_px.round(),
             self.rot_step,
-            keys::to_setting(&keys::overrides())
+            keys::to_setting(&keys::overrides()),
+            self.tdatax.kind.ext()
         ) + ";"
             + &self.sys.settings()
     }
@@ -509,6 +510,7 @@ impl ShapeApp {
                 "dlang" => self.default_english = v.trim() != "de",
                 "dfmt" => self.default_date = frames::DateFmt::from_code(v.trim()),
                 "keeptool" => self.keep_tool = v.trim() == "1",
+                "tkind" => self.tdatax.kind = table::Kind::from_ext(v.trim()).unwrap_or_default(),
                 "rotstep" => {
                     if let Ok(v) = v.trim().parse::<f32>()
                         && v.is_finite()

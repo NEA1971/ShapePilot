@@ -45,8 +45,9 @@ pub struct ReportDef {
 }
 
 /// The file formats.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
+    #[default]
     Xlsx,
     Ods,
     Csv,
