@@ -360,8 +360,11 @@ impl ShapeApp {
                 && hovered_guide.is_none()
                 && hovered_cline.is_none()
                 && hovered_cross.is_none();
-            let stack =
+            let all =
                 if free { self.canvas.menu_at.map(|p| self.shapes_at((f64::from(p.0), f64::from(p.1)))).unwrap_or_default() } else { Vec::new() };
+            // Shapes protected against selection only get a small menu to free them.
+            let stack: Vec<u64> = all.iter().copied().filter(|id| self.shapes.iter().any(|s| s.id == *id && self.pickable(s))).collect();
+            self.tsheet.menu_locked = if stack.is_empty() { all.iter().copied().find(|id| self.shapes.iter().any(|s| s.id == *id && s.lock.select && self.page.layers.visible(&s.layers))) } else { None };
             self.canvas.menu_obj = !stack.is_empty();
             // Form bearbeiten: the menu of a point or an edge of the edited shape.
             self.pt_menu = None;
@@ -387,6 +390,18 @@ impl ShapeApp {
             }
             if self.canvas.menu_obj && !self.sel.is_empty() {
                 self.object_menu(ui);
+                return;
+            }
+            if let Some(id) = self.tsheet.menu_locked {
+                ui.label(egui::RichText::new(format!("🔒 {}", tr(lang, "ctx.locked_menu"))).small().weak());
+                for c in ["format.protection", "format.special"] {
+                    if ui.button(tr(lang, c)).clicked() {
+                        self.sel = vec![id];
+                        self.run(c);
+                        self.sel.clear();
+                        ui.close();
+                    }
+                }
                 return;
             }
             if self.canvas.tool.is_some() && ui.button(tr(lang, "cl.finish")).clicked() {

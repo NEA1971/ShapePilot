@@ -9,4 +9,4 @@ plus
 grip-vertical
 app-window
 text-wrap
-spline-pointer replace
+spline-pointer replace circle-dot trash

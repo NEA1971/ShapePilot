@@ -461,7 +461,7 @@ impl ShapeApp {
         let lang = self.lang;
         let cropping = self.crop.as_ref().is_some_and(|(id, _)| *id == s.id);
         let mut act = None;
-        egui::CollapsingHeader::new(crate::tr(lang, "picture.section")).id_salt("fmt_picture").default_open(true).show(ui, |ui| {
+        egui::CollapsingHeader::new(crate::tr(lang, "picture.section")).id_salt("fmt_picture").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
             let bytes = media::get(&pic.id).map_or(0, |b| b.len());
             let kb = (bytes as f64 / 1024.0).ceil();
             let info = format!("{} · {} × {} px · {kb:.0} kB", media::format_of(&pic.id).to_uppercase(), pic.px.0, pic.px.1);

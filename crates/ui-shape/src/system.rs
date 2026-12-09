@@ -245,7 +245,7 @@ impl ShapeApp {
         }
         let lang = self.lang;
         let (mut yes, mut no) = (false, false);
-        egui::Window::new(tr(lang, "assoc.title")).id(egui::Id::new("sp_assoc")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        egui::Window::new(tr(lang, "assoc.title")).id(egui::Id::new("sp_assoc")).order(egui::Order::Foreground).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.set_max_width(420.0);
             ui.label(tr(lang, "assoc.question"));
             ui.add_space(4.0);
@@ -272,7 +272,7 @@ impl ShapeApp {
         let asset = updates::suffix_for(&install).and_then(|s| rel.assets.iter().find(|a| a.name.ends_with(s))).filter(|a| a.sha256.len() == 64);
         let dest = asset.and_then(|a| updates::target(&install, a));
         let (mut get, mut later, mut skip) = (false, false, false);
-        egui::Window::new(tr(lang, "upd.title")).id(egui::Id::new("sp_upd_offer")).collapsible(false).default_width(520.0).show(ctx, |ui| {
+        egui::Window::new(tr(lang, "upd.title")).id(egui::Id::new("sp_upd_offer")).order(egui::Order::Foreground).collapsible(false).default_width(520.0).show(ctx, |ui| {
             ui.label(RichText::new(tr(lang, "upd.available").replace("{v}", &rel.version).replace("{c}", updates::VERSION)).strong());
             ui.add_space(4.0);
             egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
@@ -313,7 +313,7 @@ impl ShapeApp {
         let frac = if d.total > 0 { done as f32 / d.total as f32 } else { 0.0 };
         let name = d.name.clone();
         let stop = std::sync::Arc::clone(&d.stop);
-        egui::Window::new(tr(lang, "upd.title")).id(egui::Id::new("sp_upd_dl")).collapsible(false).resizable(false).show(ctx, |ui| {
+        egui::Window::new(tr(lang, "upd.title")).id(egui::Id::new("sp_upd_dl")).order(egui::Order::Foreground).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.label(tr(lang, "upd.downloading").replace("{}", &name));
             ui.add(egui::ProgressBar::new(frac.clamp(0.0, 1.0)).show_percentage().desired_width(360.0));
             if ui.button(tr(lang, "dlg.cancel")).clicked() {
@@ -346,7 +346,7 @@ impl ShapeApp {
         let Some(old) = self.sys.old_ask.clone() else { return };
         let lang = self.lang;
         let (mut yes, mut no) = (false, false);
-        egui::Window::new(tr(lang, "upd.title")).id(egui::Id::new("sp_upd_old")).collapsible(false).resizable(false).show(ctx, |ui| {
+        egui::Window::new(tr(lang, "upd.title")).id(egui::Id::new("sp_upd_old")).order(egui::Order::Foreground).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.label(tr(lang, "upd.old_question").replace("{}", &old.display().to_string()));
             ui.horizontal(|ui| {
                 yes = ui.button(tr(lang, "upd.old_trash")).clicked();
@@ -369,7 +369,7 @@ impl ShapeApp {
         let lang = self.lang;
         let setup = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
         let (mut now, mut later) = (false, false);
-        egui::Window::new(tr(lang, "upd.title")).id(egui::Id::new("sp_upd_launch")).collapsible(false).resizable(false).show(ctx, |ui| {
+        egui::Window::new(tr(lang, "upd.title")).id(egui::Id::new("sp_upd_launch")).order(egui::Order::Foreground).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.label(tr(lang, if setup { "upd.setup_ready" } else { "upd.appimage_ready" }).replace("{}", &p.display().to_string()));
             ui.horizontal(|ui| {
                 now = ui.button(tr(lang, if setup { "upd.start_setup" } else { "upd.restart" })).clicked();
@@ -389,7 +389,7 @@ impl ShapeApp {
         let Some((title, text)) = self.sys.note.clone() else { return };
         let lang = self.lang;
         let mut ok = false;
-        egui::Window::new(tr(lang, title)).id(egui::Id::new("sp_sys_note")).collapsible(false).resizable(false).show(ctx, |ui| {
+        egui::Window::new(tr(lang, title)).id(egui::Id::new("sp_sys_note")).order(egui::Order::Foreground).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.set_max_width(460.0);
             ui.label(text);
             ok = ui.button("OK").clicked();

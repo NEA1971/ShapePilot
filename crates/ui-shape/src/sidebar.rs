@@ -216,7 +216,7 @@ struct Redock {
 
 impl Default for Sidebars {
     fn default() -> Self {
-        let bar = |open: bool, items: Vec<Content>| Bar { open, pinned: true, items: items.into_iter().map(|content| Item { content, collapsed: false }).collect() };
+        let bar = |open: bool, items: Vec<Content>| Bar { open, pinned: true, items: items.into_iter().map(|content| Item { content, collapsed: true }).collect() };
         Sidebars {
             bars: [bar(true, vec![Content::Stencils]), bar(false, vec![Content::SizePosition]), bar(false, vec![]), bar(false, vec![])],
             floating: Vec::new(),
@@ -284,15 +284,23 @@ fn bar_menu_items(ui: &mut Ui, lang: crate::Lang, m: &BarMenu) -> Option<Act> {
         });
     });
     ui.separator();
-    // In the Schablonen content these act on the stencils in it.
-    if m.content == Some(Content::Stencils) {
-        if ui.button(tr(lang, "bar.collapse_all")).clicked() {
-            act = Some(Act::StencilsAll(false));
-            ui.close();
-        }
-        if ui.button(tr(lang, "bar.expand_all")).clicked() {
-            act = Some(Act::StencilsAll(true));
-            ui.close();
+    // On a content: its own sections (stencils, groups of the object properties); contents
+    // without sections have nothing to fold. On the bar itself: the contents.
+    if let Some(c) = m.content {
+        let all = match c {
+            Content::Stencils => Some(Act::StencilsAll as fn(bool) -> Act),
+            Content::Format => Some(Act::FormatAll as fn(bool) -> Act),
+            _ => None,
+        };
+        if let Some(f) = all {
+            if ui.button(tr(lang, "bar.sections_collapse")).clicked() {
+                act = Some(f(false));
+                ui.close();
+            }
+            if ui.button(tr(lang, "bar.sections_expand")).clicked() {
+                act = Some(f(true));
+                ui.close();
+            }
         }
     } else {
         if ui.add_enabled(m.collapsed.1, egui::Button::new(tr(lang, "bar.collapse_all"))).clicked() {
@@ -340,6 +348,8 @@ enum Act {
     CollapseAll(Side, bool),
     /// Open (true) or close all stencils in the Schablonen content.
     StencilsAll(bool),
+    /// Open or close all groups of the object properties.
+    FormatAll(bool),
     StartDrag(Content),
     Float(Content),
     DockBack(Content),
@@ -459,7 +469,7 @@ impl Sidebars {
             _ => self.remove(c),
         }
         if let Some(it) = self.bars[side.i()].items.get_mut(idx) {
-            *it = Item { content: c, collapsed: false };
+            *it = Item { content: c, collapsed: true };
         }
         self.last[old.i()] = side;
         self.last[c.i()] = side;
@@ -577,7 +587,7 @@ impl Sidebars {
                     it.collapsed = !it.collapsed;
                 }
             }
-            Act::StencilsAll(_) => {}
+            Act::StencilsAll(_) | Act::FormatAll(_) => {}
             Act::CollapseAll(s, on) => {
                 for it in &mut self.bars[s.i()].items {
                     it.collapsed = on;
@@ -635,6 +645,7 @@ impl ShapeApp {
         for a in acts {
             match a {
                 Act::StencilsAll(open) => self.stencils.set_all = Some(open),
+                Act::FormatAll(open) => self.fmt.all = Some(open),
                 a => self.bars.apply(a),
             }
         }
@@ -935,6 +946,7 @@ impl ShapeApp {
         for a in acts {
             match a {
                 Act::StencilsAll(open) => self.stencils.set_all = Some(open),
+                Act::FormatAll(open) => self.fmt.all = Some(open),
                 a => self.bars.apply(a),
             }
         }

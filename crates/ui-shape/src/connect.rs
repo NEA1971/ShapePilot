@@ -459,7 +459,7 @@ impl ShapeApp {
             return;
         }
         let lang = self.lang;
-        egui::CollapsingHeader::new(tr(lang, "link.section")).id_salt("fmt_link").default_open(true).show(ui, |ui| {
+        egui::CollapsingHeader::new(tr(lang, "link.section")).id_salt("fmt_link").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr(lang, "link.route"));
                 self.link_choices(ui, false);

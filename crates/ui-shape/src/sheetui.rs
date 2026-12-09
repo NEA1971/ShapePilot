@@ -21,6 +21,10 @@ pub(crate) struct SheetUi {
     snap: Vec<Shape>,
     /// Take the protected shapes as they are (after undo, a page change, opening).
     pub fresh: bool,
+    /// The layer whose colour the colour window is choosing.
+    color_for: Option<u32>,
+    /// A shape protected against selection under the pointer at a right click.
+    pub menu_locked: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -57,6 +61,8 @@ struct BehaviorDlg {
 
 #[derive(Clone)]
 struct ProtectDlg {
+    /// The shapes it is for.
+    ids: Vec<u64>,
     /// Per protection: Some(on) for all selected shapes, None when mixed.
     on: Vec<Option<bool>>,
 }
@@ -156,7 +162,8 @@ impl ShapeApp {
         }
     }
 
-    /// The layers of the current page as the panel in the sidebar.
+    /// The layers of the current page as the panel in the sidebar: name, visible, print,
+    /// locked, active; the rest in the properties window.
     pub(crate) fn layers_ui(&mut self, ui: &mut Ui) {
         let lang = self.lang;
         let locked = self.protect;
@@ -164,12 +171,14 @@ impl ShapeApp {
         if ls.list.is_empty() {
             ui.label(RichText::new(tr(lang, "layer.none")).small().weak());
         }
-        let count = |id: u32, shapes: &[Shape]| shapes.iter().filter(|s| s.layers.contains(&id)).count();
         ui.add_enabled_ui(!locked, |ui| {
-            egui::Grid::new("sp_layers_panel").num_columns(6).spacing([6.0, 3.0]).show(ui, |ui| {
+            egui::Grid::new("sp_layers_panel").num_columns(5).spacing([8.0, 3.0]).show(ui, |ui| {
                 if !ls.list.is_empty() {
-                    for t in ["layer.name", "layer.visible_s", "layer.print_s", "layer.lock_s", "layer.active_s", "layer.count_s"] {
-                        ui.label(RichText::new(tr(lang, t)).small().weak());
+                    ui.label(RichText::new(tr(lang, "layer.name")).small().weak());
+                    for (icon, tip) in [("eye", "layer.visible"), ("printer", "layer.print"), ("lock", "layer.lock_tip"), ("circle-dot", "layer.active_tip")] {
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+                        crate::icons::paint(ui.painter(), icon, r, ui.visuals().weak_text_color());
+                        ui.interact(r, ui.id().with(("layer_head", icon)), egui::Sense::hover()).on_hover_text(tr(lang, tip));
                     }
                     ui.end_row();
                 }
@@ -182,11 +191,10 @@ impl ShapeApp {
                     }
                     ui.checkbox(&mut l.visible, "").on_hover_text(tr(lang, "layer.visible"));
                     ui.checkbox(&mut l.print, "").on_hover_text(tr(lang, "layer.print"));
-                    ui.checkbox(&mut l.locked, "").on_hover_text(tr(lang, "layer.lock"));
-                    if ui.radio(active == Some(l.id), "").on_hover_text(tr(lang, "layer.active")).clicked() {
+                    ui.checkbox(&mut l.locked, "").on_hover_text(tr(lang, "layer.lock_tip"));
+                    if ui.radio(active == Some(l.id), "").on_hover_text(tr(lang, "layer.active_tip")).clicked() {
                         set_active = Some(if active == Some(l.id) { None } else { Some(l.id) });
                     }
-                    ui.label(count(l.id, &self.shapes).to_string());
                     ui.end_row();
                 }
                 if let Some(a) = set_active {
@@ -338,7 +346,8 @@ impl ShapeApp {
             "format.protection" => {
                 // Without a selection: the shapes protected against selection (else they could
                 // never be freed again).
-                if self.sel.is_empty() {
+                let freed = self.sel.is_empty();
+                if freed {
                     self.sel = self.shapes.iter().filter(|s| s.lock.select).map(|s| s.id).collect();
                 }
                 if self.sel.is_empty() {
@@ -358,7 +367,11 @@ impl ShapeApp {
                         }
                     })
                     .collect();
-                self.tsheet.protect = Some(ProtectDlg { on });
+                self.tsheet.protect = Some(ProtectDlg { ids: self.sel.clone(), on });
+                // Shapes protected against selection do not stay selected.
+                if freed {
+                    self.sel.clear();
+                }
             }
             "format.special" => {
                 let Some(s) = one() else {
@@ -594,52 +607,82 @@ impl ShapeApp {
         self.tsheet.define = if ok || cancel || !open { None } else { Some(d) };
     }
 
+    /// A colour chosen in the colour window for a layer.
+    pub(crate) fn layer_color_taken(&mut self, c: [u8; 3]) {
+        if let (Some(id), Some(d)) = (self.tsheet.color_for.take(), self.tsheet.layers.as_mut())
+            && let Some(l) = d.layers.list.iter_mut().find(|l| l.id == id)
+        {
+            l.color = Some(c);
+        }
+    }
+
     fn layers_window(&mut self, ctx: &egui::Context) {
         let Some(mut d) = self.tsheet.layers.clone() else { return };
         let lang = self.lang;
         let locked = self.protect;
         let (mut ok, mut cancel, mut open) = (false, false, true);
         let counts: Vec<(u32, usize)> = d.layers.list.iter().map(|l| (l.id, self.shapes.iter().filter(|s| s.layers.contains(&l.id)).count())).collect();
-        egui::Window::new(tr(lang, "layer.title")).id(egui::Id::new("sp_layer_props")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
+        let recent = self.fmt.recent.clone();
+        let mut custom: Option<(u32, [u8; 3])> = None;
+        egui::Window::new(tr(lang, "layer.title")).id(egui::Id::new("sp_layer_props2")).collapsible(false).resizable(true).default_width(860.0).open(&mut open).show(ctx, |ui| {
             if locked {
                 ui.label(RichText::new(tr(lang, "set.protected_note")).color(Color32::from_rgb(180, 60, 40)));
             }
             ui.add_enabled_ui(!locked, |ui| {
                 let mut remove = None;
-                egui::Grid::new("sp_layer_grid").num_columns(10).spacing([8.0, 4.0]).show(ui, |ui| {
-                    for t in ["layer.name", "layer.count_s", "layer.visible", "layer.print", "layer.active", "layer.lock", "layer.snap", "layer.glue", "layer.color", ""] {
-                        ui.label(RichText::new(tr(lang, t)).small().strong());
-                    }
-                    ui.end_row();
-                    let active = d.layers.active;
-                    let mut set_active = None;
-                    for (i, l) in d.layers.list.iter_mut().enumerate() {
-                        ui.add(egui::TextEdit::singleline(&mut l.name).desired_width(140.0));
-                        ui.label(counts.iter().find(|c| c.0 == l.id).map_or(0, |c| c.1).to_string());
-                        ui.checkbox(&mut l.visible, "");
-                        ui.checkbox(&mut l.print, "");
-                        if ui.radio(active == Some(l.id), "").clicked() {
-                            set_active = Some(if active == Some(l.id) { None } else { Some(l.id) });
-                        }
-                        ui.checkbox(&mut l.locked, "");
-                        ui.checkbox(&mut l.snap, "");
-                        ui.checkbox(&mut l.glue, "");
-                        ui.horizontal(|ui| {
-                            let mut on = l.color.is_some();
-                            ui.checkbox(&mut on, "");
-                            let mut c = l.color.unwrap_or([200, 30, 30]);
-                            ui.color_edit_button_srgb(&mut c);
-                            l.color = on.then_some(c);
-                            ui.add(egui::DragValue::new(&mut l.transparency).range(0..=100).suffix(" %")).on_hover_text(tr(lang, "layer.transparency"));
-                        });
-                        if ui.small_button("✕").on_hover_text(tr(lang, "layer.delete")).clicked() {
-                            remove = Some(i);
+                let name_w = (ui.available_width() - 620.0).max(160.0);
+                egui::ScrollArea::vertical().id_salt("sp_layer_scroll").max_height(360.0).show(ui, |ui| {
+                    egui::Grid::new("sp_layer_grid2").num_columns(10).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
+                        for (t, tip) in [("layer.name", ""), ("layer.count_s", "layer.count_tip"), ("layer.visible", ""), ("layer.print", ""), ("layer.active", "layer.active_tip"), ("layer.lock", "layer.lock_tip"), ("layer.snap", "layer.snap_tip"), ("layer.glue", "layer.glue_tip"), ("layer.color", "layer.color_tip"), ("", "")] {
+                            let r = ui.label(RichText::new(tr(lang, t)).small().strong());
+                            if !tip.is_empty() {
+                                r.on_hover_text(tr(lang, tip));
+                            }
                         }
                         ui.end_row();
-                    }
-                    if let Some(a) = set_active {
-                        d.layers.active = a;
-                    }
+                        let active = d.layers.active;
+                        let mut set_active = None;
+                        for (i, l) in d.layers.list.iter_mut().enumerate() {
+                            ui.add(egui::TextEdit::singleline(&mut l.name).desired_width(name_w));
+                            ui.label(counts.iter().find(|c| c.0 == l.id).map_or(0, |c| c.1).to_string()).on_hover_text(tr(lang, "layer.count_tip"));
+                            ui.checkbox(&mut l.visible, "");
+                            ui.checkbox(&mut l.print, "");
+                            if ui.radio(active == Some(l.id), "").clicked() {
+                                set_active = Some(if active == Some(l.id) { None } else { Some(l.id) });
+                            }
+                            ui.checkbox(&mut l.locked, "");
+                            ui.checkbox(&mut l.snap, "");
+                            ui.checkbox(&mut l.glue, "");
+                            ui.horizontal(|ui| {
+                                let mut on = l.color.is_some();
+                                ui.checkbox(&mut on, "").on_hover_text(tr(lang, "layer.color_tip"));
+                                ui.add_enabled_ui(on, |ui| {
+                                    let c = l.color.unwrap_or([200, 30, 30]);
+                                    let mut px = [c[0], c[1], c[2], (255.0 * (100.0 - f32::from(l.transparency)) / 100.0).round() as u8];
+                                    let mut ask = crate::format::ColorAsk::default();
+                                    crate::format::page_color(ui, lang, crate::format::Target::Layer, &mut px, &recent, &mut ask);
+                                    if on {
+                                        l.color = Some([px[0], px[1], px[2]]);
+                                        l.transparency = ((255.0 - f32::from(px[3])) / 255.0 * 100.0).round().clamp(0.0, 100.0) as u8;
+                                    }
+                                    if let Some((_, cur)) = ask.custom {
+                                        custom = Some((l.id, cur));
+                                    }
+                                });
+                                if !on {
+                                    l.color = None;
+                                }
+                            });
+                            let del = crate::widgets::icon_button(ui, "trash", true).on_hover_text(tr(lang, "layer.delete"));
+                            if del.clicked() {
+                                remove = Some(i);
+                            }
+                            ui.end_row();
+                        }
+                        if let Some(a) = set_active {
+                            d.layers.active = a;
+                        }
+                    });
                 });
                 if let Some(i) = remove {
                     d.layers.list.remove(i);
@@ -656,6 +699,10 @@ impl ShapeApp {
                 cancel = ui.button(tr(lang, "dlg.cancel")).clicked();
             });
         });
+        if let Some((id, cur)) = custom {
+            self.tsheet.color_for = Some(id);
+            self.fmt.color_dlg = Some(crate::format::ColorDlg::new(crate::format::Target::Layer, cur));
+        }
         if ok && d.layers != self.page.layers {
             d.layers.sanitize();
             // Shapes leave deleted layers.
@@ -833,7 +880,7 @@ impl ShapeApp {
         });
         if ok {
             self.remember();
-            let sel = self.sel.clone();
+            let sel = d.ids.clone();
             for s in self.shapes.iter_mut().filter(|s| sel.contains(&s.id)) {
                 for (k, f) in s.lock.fields().into_iter().enumerate() {
                     if let Some(Some(v)) = d.on.get(k) {

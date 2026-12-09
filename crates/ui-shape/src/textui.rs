@@ -392,7 +392,7 @@ impl ShapeApp {
             r.edited(&p2, now, typing.as_ref());
             crate::richtext::lay_out(ui.painter(), &f2, &t2, now, &r, mm, wrap).galley
         };
-        egui::Area::new(egui::Id::new(("sp_text_edit", id))).order(egui::Order::Foreground).fixed_pos(pos2(c.0 - w / 2.0 - 4.0, c.1 - h / 2.0 - 4.0)).show(ui.ctx(), |ui| {
+        egui::Area::new(egui::Id::new(("sp_text_edit", id))).order(egui::Order::Middle).fixed_pos(pos2(c.0 - w / 2.0 - 4.0, c.1 - h / 2.0 - 4.0)).show(ui.ctx(), |ui| {
             let out = egui::TextEdit::multiline(&mut text).desired_width(w).desired_rows(1).layouter(&mut layouter).show(ui);
             if refocus {
                 out.response.response.request_focus();

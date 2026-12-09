@@ -31,6 +31,8 @@ pub enum Target {
     Grid,
     GridMajor,
     CLines,
+    /// The colour of a layer in the Layer Properties window.
+    Layer,
 }
 
 impl Target {
@@ -43,7 +45,7 @@ impl Target {
             Target::TextBg => s.text.bg,
             Target::Gradient => s.gradient.as_ref().map(style::Gradient::end_color),
             Target::Shadow => s.shadow.as_ref().map(|x| x.color),
-            Target::Grid | Target::GridMajor | Target::CLines => None,
+            Target::Grid | Target::GridMajor | Target::CLines | Target::Layer => None,
         }
     }
 
@@ -81,7 +83,7 @@ impl Target {
                     sh.color = c;
                 }
             }
-            Target::Grid | Target::GridMajor | Target::CLines => {}
+            Target::Grid | Target::GridMajor | Target::CLines | Target::Layer => {}
         }
     }
 }
@@ -132,6 +134,10 @@ pub struct FormatState {
     /// Time of the last change (one undo step per second of editing).
     pub last_change: f64,
     pub recent: Vec<Rgb>,
+    /// Open (true) or close (false) all sections on the next frame (bar menu).
+    pub all: Option<bool>,
+    /// The same for the frame being drawn.
+    pub all_now: Option<bool>,
 }
 
 /// A colour for egui.
@@ -1121,7 +1127,7 @@ impl ShapeApp {
                 Target::Line => 1,
                 Target::Text | Target::TextBg => 2,
                 Target::Shadow => 3,
-                Target::Grid | Target::GridMajor | Target::CLines => 0,
+                Target::Grid | Target::GridMajor | Target::CLines | Target::Layer => 0,
             });
             ui.close();
         }
@@ -1331,7 +1337,7 @@ impl ShapeApp {
     /// Name, master and kind of the selected shape.
     fn shape_info_ui(&mut self, ui: &mut Ui, sel: &[Shape]) {
         let lang = self.lang;
-        egui::CollapsingHeader::new(tr(lang, "fmt.shape")).id_salt("fmt_shape").default_open(true).show(ui, |ui| {
+        egui::CollapsingHeader::new(tr(lang, "fmt.shape")).id_salt("fmt_shape").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
             let [s] = sel else {
                 ui.label(tr(lang, "fmt.n_selected").replace("{}", &sel.len().to_string()));
                 return;
@@ -1378,7 +1384,7 @@ impl ShapeApp {
         let mut changed = false;
         let mut reset = false;
         let mut fix_changed = false;
-        egui::CollapsingHeader::new(tr(lang, "fmt.tb")).id_salt("fmt_tb").default_open(false).show(ui, |ui| {
+        egui::CollapsingHeader::new(tr(lang, "fmt.tb")).id_salt("fmt_tb").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
             ui.label(RichText::new(tr(lang, "fmt.tb_from")).small().weak());
             egui::Grid::new("fmt_tb_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
                 let l = s.to_local(f.c);
@@ -1462,7 +1468,7 @@ impl ShapeApp {
         let mut delete = None;
         let mut reset = false;
         let line = s.kind == Kind::Line;
-        egui::CollapsingHeader::new(tr(lang, "fmt.conn")).id_salt("fmt_conn").default_open(true).show(ui, |ui| {
+        egui::CollapsingHeader::new(tr(lang, "fmt.conn")).id_salt("fmt_conn").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
             ui.label(RichText::new(tr(lang, "fmt.conn_from")).small().weak());
             if parts.is_empty() {
                 ui.label(RichText::new(tr(lang, "fmt.conn_none")).small().weak());
@@ -1551,22 +1557,140 @@ impl ShapeApp {
         let any_rect = parts.iter().any(|s| matches!(s.kind, Kind::Rect | Kind::Poly));
         let focus = self.fmt.focus.take();
         let mut ch: Vec<Change> = Vec::new();
-        let force = |i: usize| (focus == Some(i)).then_some(true);
+        self.fmt.all_now = self.fmt.all.take();
+        let all = self.fmt.all_now;
+        let force = |i: usize| (focus == Some(i)).then_some(true).or(all);
 
+        // Order: Shape, Ebenen, Verbindungspunkte, Textblock, Text, Füllung, Linie, Schatten.
         self.shape_info_ui(ui, &sel);
+        self.layers_section(ui, &sel);
         self.link_ui(ui);
         if let [one] = sel.as_slice() {
             self.picture_ui(ui, one);
             self.conn_ui(ui, one);
             self.text_block_ui(ui, one);
         }
+        // "Füllbereich…", "Linie…", "Text…": the section comes into view.
+        if focus == Some(2) {
+            ui.scroll_to_cursor(Some(egui::Align::Min));
+        }
+        egui::CollapsingHeader::new(tr(lang, "fmt.text")).id_salt("fmt_text").default_open(false).open(force(2)).show(ui, |ui| {
+            egui::Grid::new("fmt_text_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                ui.label(tr(lang, "fmt.font"));
+                let cf = common(&st, |s| s.text.font.clone());
+                let shown = match &cf {
+                    Some(f) if f.is_empty() => tr(lang, "fmt.font_builtin").to_string(),
+                    Some(f) => f.clone(),
+                    None => String::new(),
+                };
+                let names = self.fonts.names();
+                let ready = self.fonts.ready();
+                egui::ComboBox::from_id_salt("fmt_font").width(170.0).height(320.0).selected_text(shown).show_ui(ui, |ui| {
+                    if ui.selectable_label(cf.as_deref() == Some(""), tr(lang, "fmt.font_builtin")).clicked() {
+                        ch.push(Box::new(|s: &mut Style| s.text.font.clear()));
+                    }
+                    if !ready {
+                        ui.label(RichText::new(tr(lang, "fmt.font_wait")).small().weak());
+                    }
+                    for n in names {
+                        if ui.selectable_label(cf.as_deref() == Some(n.as_str()), &n).clicked() {
+                            ch.push(Box::new(move |s: &mut Style| s.text.font = n.clone()));
+                        }
+                    }
+                });
+                ui.end_row();
+                ui.label(tr(lang, "fmt.size"));
+                ui.horizontal(|ui| {
+                    let cs = common(&st, |s| s.text.size_pt);
+                    let mut v = cs.unwrap_or(first.text.size_pt);
+                    if ui.add(num(&mut v, cs.is_none(), " pt", 0.1, 1.0..=400.0)).changed() {
+                        ch.push(Box::new(move |s: &mut Style| s.text.size_pt = v));
+                    }
+                    egui::ComboBox::from_id_salt("fmt_size").width(20.0).selected_text("").show_ui(ui, |ui| {
+                        for z in SIZES {
+                            if ui.selectable_label(cs == Some(z), format!("{z} pt")).clicked() {
+                                ch.push(Box::new(move |s: &mut Style| s.text.size_pt = z));
+                            }
+                        }
+                    });
+                });
+                ui.end_row();
+                ui.label(tr(lang, "fmt.spacing"));
+                ui.horizontal(|ui| {
+                    let cs = common(&st, |s| s.text.spacing);
+                    let mut v = cs.unwrap_or(first.text.spacing);
+                    if ui.add(num(&mut v, cs.is_none(), " %", 1.0, -20.0..=100.0)).on_hover_text(tr(lang, "fmt.spacing_tip")).changed() {
+                        ch.push(Box::new(move |s: &mut Style| s.text.spacing = v));
+                    }
+                });
+                ui.end_row();
+                ui.label(tr(lang, "fmt.color"));
+                if let Some(Some(c)) = self.color_button(ui, Target::Text, common(&st, |s| Some(s.text.color)), false) {
+                    ch.push(Box::new(move |s: &mut Style| s.text.color = c));
+                }
+                ui.end_row();
+                ui.label(tr(lang, "fmt.text_bg"));
+                if let Some(c) = self.color_button(ui, Target::TextBg, common(&st, |s| s.text.bg), true) {
+                    ch.push(Box::new(move |s: &mut Style| s.text.bg = c));
+                }
+                ui.end_row();
+                ui.label(tr(lang, "fmt.style"));
+                ui.horizontal(|ui| {
+                    let flags: [(&str, RichText, fn(&mut style::TextStyle) -> &mut bool); 4] = [
+                        ("fmt.bold", RichText::new(tr(lang, "fmt.bold_k")).strong(), |t| &mut t.bold),
+                        ("fmt.italic", RichText::new(tr(lang, "fmt.italic_k")).italics(), |t| &mut t.italic),
+                        ("fmt.underline", RichText::new(tr(lang, "fmt.underline_k")).underline(), |t| &mut t.underline),
+                        ("fmt.strike", RichText::new(tr(lang, "fmt.strike_k")).strikethrough(), |t| &mut t.strike),
+                    ];
+                    for (tip, label, field) in flags {
+                        let on = common(&st, |s| {
+                            let mut t = s.text.clone();
+                            *field(&mut t)
+                        });
+                        if ui.selectable_label(on == Some(true), label).on_hover_text(tr(lang, tip)).clicked() {
+                            let v = on != Some(true);
+                            ch.push(Box::new(move |s: &mut Style| *field(&mut s.text) = v));
+                        }
+                    }
+                });
+                ui.end_row();
+                ui.label(tr(lang, "fmt.halign"));
+                ui.horizontal(|ui| {
+                    let c = common(&st, |s| s.text.halign);
+                    for (a, t) in [(HAlign::Left, "fmt.left"), (HAlign::Center, "fmt.center"), (HAlign::Right, "fmt.right")] {
+                        if ui.selectable_label(c == Some(a), tr(lang, t)).clicked() {
+                            ch.push(Box::new(move |s: &mut Style| s.text.halign = a));
+                        }
+                    }
+                });
+                ui.end_row();
+                ui.label(tr(lang, "fmt.valign"));
+                ui.horizontal(|ui| {
+                    let c = common(&st, |s| s.text.valign);
+                    for (a, t) in [(VAlign::Top, "fmt.top"), (VAlign::Middle, "fmt.middle"), (VAlign::Bottom, "fmt.bottom")] {
+                        if ui.selectable_label(c == Some(a), tr(lang, t)).clicked() {
+                            ch.push(Box::new(move |s: &mut Style| s.text.valign = a));
+                        }
+                    }
+                });
+                ui.end_row();
+                ui.label(tr(lang, "fmt.margin"));
+                let cm = common(&st, |s| s.text.margin);
+                let mut m = cm.unwrap_or(first.text.margin);
+                if ui.add(num(&mut m, cm.is_none(), " mm", 0.1, 0.0..=100.0)).changed() {
+                    ch.push(Box::new(move |s: &mut Style| s.text.margin = m));
+                }
+                ui.end_row();
+            });
+        });
+
 
         if any_box {
             // "Füllbereich…", "Linie…", "Text…": the section comes into view.
             if focus == Some(0) {
                 ui.scroll_to_cursor(Some(egui::Align::Min));
             }
-            egui::CollapsingHeader::new(tr(lang, "fmt.fill")).id_salt("fmt_fill").default_open(true).open(force(0)).show(ui, |ui| {
+            egui::CollapsingHeader::new(tr(lang, "fmt.fill")).id_salt("fmt_fill").default_open(false).open(force(0)).show(ui, |ui| {
                 egui::Grid::new("fmt_fill_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
                     ui.label(tr(lang, "fmt.color"));
                     if let Some(c) = self.color_button(ui, Target::Fill, common(&st, |s| s.fill), true) {
@@ -1588,7 +1712,7 @@ impl ShapeApp {
         if focus == Some(1) {
             ui.scroll_to_cursor(Some(egui::Align::Min));
         }
-        egui::CollapsingHeader::new(tr(lang, "fmt.line")).id_salt("fmt_line").default_open(true).open(force(1)).show(ui, |ui| {
+        egui::CollapsingHeader::new(tr(lang, "fmt.line")).id_salt("fmt_line").default_open(false).open(force(1)).show(ui, |ui| {
             egui::Grid::new("fmt_line_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
                 ui.label(tr(lang, "fmt.color"));
                 if let Some(c) = self.color_button(ui, Target::Line, common(&st, |s| s.line), true) {
@@ -1742,120 +1866,6 @@ impl ShapeApp {
             });
         });
 
-        // "Füllbereich…", "Linie…", "Text…": the section comes into view.
-        if focus == Some(2) {
-            ui.scroll_to_cursor(Some(egui::Align::Min));
-        }
-        egui::CollapsingHeader::new(tr(lang, "fmt.text")).id_salt("fmt_text").default_open(true).open(force(2)).show(ui, |ui| {
-            egui::Grid::new("fmt_text_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
-                ui.label(tr(lang, "fmt.font"));
-                let cf = common(&st, |s| s.text.font.clone());
-                let shown = match &cf {
-                    Some(f) if f.is_empty() => tr(lang, "fmt.font_builtin").to_string(),
-                    Some(f) => f.clone(),
-                    None => String::new(),
-                };
-                let names = self.fonts.names();
-                let ready = self.fonts.ready();
-                egui::ComboBox::from_id_salt("fmt_font").width(170.0).height(320.0).selected_text(shown).show_ui(ui, |ui| {
-                    if ui.selectable_label(cf.as_deref() == Some(""), tr(lang, "fmt.font_builtin")).clicked() {
-                        ch.push(Box::new(|s: &mut Style| s.text.font.clear()));
-                    }
-                    if !ready {
-                        ui.label(RichText::new(tr(lang, "fmt.font_wait")).small().weak());
-                    }
-                    for n in names {
-                        if ui.selectable_label(cf.as_deref() == Some(n.as_str()), &n).clicked() {
-                            ch.push(Box::new(move |s: &mut Style| s.text.font = n.clone()));
-                        }
-                    }
-                });
-                ui.end_row();
-                ui.label(tr(lang, "fmt.size"));
-                ui.horizontal(|ui| {
-                    let cs = common(&st, |s| s.text.size_pt);
-                    let mut v = cs.unwrap_or(first.text.size_pt);
-                    if ui.add(num(&mut v, cs.is_none(), " pt", 0.1, 1.0..=400.0)).changed() {
-                        ch.push(Box::new(move |s: &mut Style| s.text.size_pt = v));
-                    }
-                    egui::ComboBox::from_id_salt("fmt_size").width(20.0).selected_text("").show_ui(ui, |ui| {
-                        for z in SIZES {
-                            if ui.selectable_label(cs == Some(z), format!("{z} pt")).clicked() {
-                                ch.push(Box::new(move |s: &mut Style| s.text.size_pt = z));
-                            }
-                        }
-                    });
-                });
-                ui.end_row();
-                ui.label(tr(lang, "fmt.spacing"));
-                ui.horizontal(|ui| {
-                    let cs = common(&st, |s| s.text.spacing);
-                    let mut v = cs.unwrap_or(first.text.spacing);
-                    if ui.add(num(&mut v, cs.is_none(), " %", 1.0, -20.0..=100.0)).on_hover_text(tr(lang, "fmt.spacing_tip")).changed() {
-                        ch.push(Box::new(move |s: &mut Style| s.text.spacing = v));
-                    }
-                });
-                ui.end_row();
-                ui.label(tr(lang, "fmt.color"));
-                if let Some(Some(c)) = self.color_button(ui, Target::Text, common(&st, |s| Some(s.text.color)), false) {
-                    ch.push(Box::new(move |s: &mut Style| s.text.color = c));
-                }
-                ui.end_row();
-                ui.label(tr(lang, "fmt.text_bg"));
-                if let Some(c) = self.color_button(ui, Target::TextBg, common(&st, |s| s.text.bg), true) {
-                    ch.push(Box::new(move |s: &mut Style| s.text.bg = c));
-                }
-                ui.end_row();
-                ui.label(tr(lang, "fmt.style"));
-                ui.horizontal(|ui| {
-                    let flags: [(&str, RichText, fn(&mut style::TextStyle) -> &mut bool); 4] = [
-                        ("fmt.bold", RichText::new(tr(lang, "fmt.bold_k")).strong(), |t| &mut t.bold),
-                        ("fmt.italic", RichText::new(tr(lang, "fmt.italic_k")).italics(), |t| &mut t.italic),
-                        ("fmt.underline", RichText::new(tr(lang, "fmt.underline_k")).underline(), |t| &mut t.underline),
-                        ("fmt.strike", RichText::new(tr(lang, "fmt.strike_k")).strikethrough(), |t| &mut t.strike),
-                    ];
-                    for (tip, label, field) in flags {
-                        let on = common(&st, |s| {
-                            let mut t = s.text.clone();
-                            *field(&mut t)
-                        });
-                        if ui.selectable_label(on == Some(true), label).on_hover_text(tr(lang, tip)).clicked() {
-                            let v = on != Some(true);
-                            ch.push(Box::new(move |s: &mut Style| *field(&mut s.text) = v));
-                        }
-                    }
-                });
-                ui.end_row();
-                ui.label(tr(lang, "fmt.halign"));
-                ui.horizontal(|ui| {
-                    let c = common(&st, |s| s.text.halign);
-                    for (a, t) in [(HAlign::Left, "fmt.left"), (HAlign::Center, "fmt.center"), (HAlign::Right, "fmt.right")] {
-                        if ui.selectable_label(c == Some(a), tr(lang, t)).clicked() {
-                            ch.push(Box::new(move |s: &mut Style| s.text.halign = a));
-                        }
-                    }
-                });
-                ui.end_row();
-                ui.label(tr(lang, "fmt.valign"));
-                ui.horizontal(|ui| {
-                    let c = common(&st, |s| s.text.valign);
-                    for (a, t) in [(VAlign::Top, "fmt.top"), (VAlign::Middle, "fmt.middle"), (VAlign::Bottom, "fmt.bottom")] {
-                        if ui.selectable_label(c == Some(a), tr(lang, t)).clicked() {
-                            ch.push(Box::new(move |s: &mut Style| s.text.valign = a));
-                        }
-                    }
-                });
-                ui.end_row();
-                ui.label(tr(lang, "fmt.margin"));
-                let cm = common(&st, |s| s.text.margin);
-                let mut m = cm.unwrap_or(first.text.margin);
-                if ui.add(num(&mut m, cm.is_none(), " mm", 0.1, 0.0..=100.0)).changed() {
-                    ch.push(Box::new(move |s: &mut Style| s.text.margin = m));
-                }
-                ui.end_row();
-            });
-        });
-
         ui.add_space(6.0);
         if ui.button(tr(lang, "fmt.as_default")).on_hover_text(tr(lang, "fmt.as_default_tip")).clicked() {
             let mut d = first.clone();
@@ -1937,7 +1947,11 @@ impl ShapeApp {
                 }
             });
         });
-        if take && d.target.is_setting() {
+        if take && d.target == Target::Layer {
+            let c = d.rgb();
+            self.layer_color_taken(c);
+            self.add_recent(c);
+        } else if take && d.target.is_setting() {
             // A colour of the settings window: into its page settings, keeping the transparency.
             let c = d.rgb();
             if let Some(crate::dialogs::Dialog::Settings(st)) = &mut self.dialog

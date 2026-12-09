@@ -199,7 +199,6 @@ pub const COMMANDS: &[Cmd] = &[
     // Tools
     c("tools.snap", "magnet"),
     c("tools.ruler_grid", "ruler"),
-    c("tools.layer_props", "layers"),
     // Snap & Glue switches (status bar and Tools tab)
     c("snap.enabled", "magnet"),
     c("glue.enabled", "paperclip"),
@@ -599,7 +598,7 @@ pub const TABS: &[Tab] = &[
         title: "tab.format",
         groups: &[
             Group { title: "grp.shape_format", items: &[Small(&["format.text", "format.line", "format.fill"]), Small(&["format.corners", "format.shadow"])] },
-            Group { title: "grp.styles", items: &[Stack(&[&[Combo("style.line", "", 120.0)], &[Combo("style.fill", "", 120.0)], &[Combo("style.text", "", 120.0)]]), Small(&["format.style", "format.style_define", "shape.layer"])] },
+            Group { title: "grp.styles", items: &[Stack(&[&[Combo("style.line", "", 120.0)], &[Combo("style.fill", "", 120.0)], &[Combo("style.text", "", 120.0)]]), Small(&["format.style", "format.style_define"])] },
             Group {
                 title: "grp.behavior_protection",
                 items: &[Small(&["format.behavior", "format.double_click"]), Small(&["format.protection", "format.special"])],
@@ -616,6 +615,7 @@ pub const TABS: &[Tab] = &[
         groups: &[
             Group { title: "grp.order", items: &[IconRows(&[&["shape.front", "shape.forward"], &["shape.back", "shape.backward"]])] },
             Group { title: "grp.group", items: &[IconRows(&[&["shape.group", "shape.ungroup", "shape.add_to_group"]])] },
+            Group { title: "grp.layers", items: &[Small(&["shape.layer", "edit.layers"])] },
             Group {
                 title: "grp.rotate_flip",
                 items: &[IconRows(&[
@@ -682,7 +682,7 @@ pub const TABS: &[Tab] = &[
                     IconRows(&[&["snap.enabled", "glue.enabled", "snap.to_grid", "snap.to_intersections"], &["snap.to_extensions", "draw.ortho", "draw.polar"]]),
                 ],
             },
-            Group { title: "grp.settings", items: &[Small(&["tools.ruler_grid", "tools.layer_props", "tools.options"])] },
+            Group { title: "grp.settings", items: &[Small(&["tools.ruler_grid", "tools.options"])] },
             Group { title: "grp.language", items: &[Language] },
             Group { title: "grp.interface", items: &[Large("tools.open_cad")] },
         ],
@@ -880,7 +880,6 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("draw.polar"),
             S,
             M("tools.ruler_grid"),
-            M("tools.layer_props"),
             S,
             MenuEntry::Language,
             M("tools.open_cad"),
@@ -1080,7 +1079,7 @@ mod tests {
         // Reached by the Quick Access Toolbar and the help button instead.
         // The ribbon collapses with the small arrow in the header.
         let mut elsewhere =
-            vec!["edit.undo", "edit.redo", "edit.delete", "edit.select_all", "help.commands", "view.ribbon_collapse", "edit.text", "edit.paste_here", "edit.layers"];
+            vec!["edit.undo", "edit.redo", "edit.delete", "edit.select_all", "help.commands", "view.ribbon_collapse", "edit.text", "edit.paste_here"];
         // Reached through the menus of the "Ausrichten" and "Verteilen" buttons.
         for id in ["shape.align", "shape.distribute", "edit.select"] {
             menu_ids(submenu(id).unwrap_or(&[]), &mut elsewhere);

@@ -182,7 +182,6 @@ pub const HELP: &[(&str, &str, &str)] = &[
     // Extras
     ("tools.snap", "Öffnet die Einstellungen für Fangen und Kleben.", "Opens the snap and glue settings."),
     ("tools.ruler_grid", "Stellt Linealteilung, Raster und Nullpunkt ein.", "Sets the ruler subdivisions, grid and origin."),
-    ("tools.layer_props", "Stellt sichtbar, druckbar, gesperrt und Farbe der Ebenen ein.", "Sets whether layers are visible, printable, locked and their colour."),
     ("snap.enabled", "Schaltet das Fangen insgesamt ein oder aus.", "Turns snapping on or off altogether."),
     ("glue.enabled", "Schaltet das Kleben insgesamt ein oder aus.", "Turns gluing on or off altogether."),
     ("snap.to_ruler", "Fängt an den Teilungen der Lineale.", "Snaps to the ruler subdivisions."),
