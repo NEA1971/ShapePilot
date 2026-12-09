@@ -568,6 +568,7 @@ impl ShapeApp {
             }
             None => {
                 let (pw, ph) = self.page.size_mm();
+                let (pw, ph) = (f64::from(pw), f64::from(ph));
                 (pw / 2.0 - (b.2 - b.0) / 2.0, ph / 2.0 + (b.3 - b.1) / 2.0)
             }
         };
