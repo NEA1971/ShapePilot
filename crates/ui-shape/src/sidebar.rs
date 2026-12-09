@@ -77,6 +77,9 @@ const LAYOUT_V2: &str = "V:2";
 /// Width of the grip at the left of a content's title.
 const GRIP_W: f32 = 12.0;
 
+/// How many contents there are.
+const N_CONTENT: usize = 9;
+
 /// What a bar can show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Content {
@@ -92,7 +95,7 @@ pub enum Content {
 }
 
 impl Content {
-    pub const ALL: [Content; 9] = [
+    pub const ALL: [Content; N_CONTENT] = [
         Content::Stencils,
         Content::SizePosition,
         Content::Props,
@@ -195,13 +198,13 @@ pub struct Sidebars {
     /// Contents in their own windows.
     pub floating: Vec<Content>,
     /// Where each content was last docked (for docking it back or showing it again).
-    last: [Side; 8],
+    last: [Side; N_CONTENT],
     /// Whether a content was floating when it was hidden.
-    was_float: [bool; 8],
+    was_float: [bool; N_CONTENT],
     /// Where a floating window opens.
-    spawn: [Option<Geom>; 8],
+    spawn: [Option<Geom>; N_CONTENT],
     /// Where floating windows are now (stored on exit).
-    geom: [Option<Geom>; 8],
+    geom: [Option<Geom>; N_CONTENT],
     /// Unpinned bars that are open because the pointer is over them, and their overlay rect.
     hover: [Option<Rect>; 4],
     /// The content being dragged by its grip.
@@ -239,9 +242,9 @@ impl Default for Sidebars {
             bars: [bar(true, vec![Content::Stencils]), bar(false, vec![Content::SizePosition]), bar(false, vec![]), bar(false, vec![])],
             floating: Vec::new(),
             last: Content::ALL.map(Content::home),
-            was_float: [false; 8],
-            spawn: [None; 8],
-            geom: [None; 8],
+            was_float: [false; N_CONTENT],
+            spawn: [None; N_CONTENT],
+            geom: [None; N_CONTENT],
             hover: [None; 4],
             dnd: None,
             item_rects: Vec::new(),
