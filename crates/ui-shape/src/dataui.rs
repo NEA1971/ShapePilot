@@ -317,7 +317,7 @@ impl ShapeApp {
 
     /// The windows of this module.
     pub(crate) fn data_windows(&mut self, ctx: &egui::Context) {
-        self.define_window(ctx);
+        self.data_define_window(ctx);
         self.field_window(ctx);
     }
 
@@ -473,7 +473,7 @@ impl ShapeApp {
         });
     }
 
-    fn define_window(&mut self, ctx: &egui::Context) {
+    fn data_define_window(&mut self, ctx: &egui::Context) {
         let Some(mut d) = self.tdata.define.clone() else { return };
         let lang = self.lang;
         let (mut ok, mut cancel, mut open) = (false, false, true);
