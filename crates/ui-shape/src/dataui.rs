@@ -348,17 +348,19 @@ impl ShapeApp {
                         rows.remove(*at);
                         *at = (*at).min(rows.len().saturating_sub(1));
                     }
-                    if ui.add_enabled(*at > 0 && *at < rows.len(), egui::Button::new("↑").small()).on_hover_text(tr(lang, "data.up")).clicked() {
+                    let up = *at > 0 && *at < rows.len();
+                    if crate::widgets::icon_button(ui, "chevron-up", up).on_hover_text(tr(lang, "data.up")).clicked() && up {
                         rows.swap(*at, *at - 1);
                         *at -= 1;
                     }
-                    if ui.add_enabled(*at + 1 < rows.len(), egui::Button::new("↓").small()).on_hover_text(tr(lang, "data.down")).clicked() {
+                    let down = *at + 1 < rows.len();
+                    if crate::widgets::icon_button(ui, "chevron-down", down).on_hover_text(tr(lang, "data.down")).clicked() && down {
                         rows.swap(*at, *at + 1);
                         *at += 1;
                     }
                 });
             });
-            ui.separator();
+            ui.add_space(12.0);
             let names: Vec<String> = rows.iter().map(|r| r.f.name.clone()).collect();
             let Some(r) = rows.get_mut(*at) else { return };
             ui.vertical(|ui| {
@@ -430,10 +432,12 @@ impl ShapeApp {
                             ui.label(tr(lang, "data.format"));
                             ui.horizontal(|ui| {
                                 ui.add(egui::TextEdit::singleline(&mut r.f.format).desired_width(150.0));
-                                egui::ComboBox::from_id_salt((salt, "datepic")).width(20.0).selected_text("").show_ui(ui, |ui| {
+                                let b = crate::widgets::icon_button(ui, "chevron-down", true).on_hover_text(tr(lang, "data.choose"));
+                                egui::Popup::menu(&b).show(|ui| {
                                     for p in DATE_PICS {
                                         if ui.selectable_label(r.f.format == p, p).clicked() {
                                             r.f.format = p.into();
+                                            ui.close();
                                         }
                                     }
                                 });
@@ -477,9 +481,12 @@ impl ShapeApp {
         let Some(mut d) = self.tdata.define.clone() else { return };
         let lang = self.lang;
         let (mut ok, mut cancel, mut open) = (false, false, true);
-        egui::Window::new(tr(lang, "data.define_title")).id(egui::Id::new("sp_data_define")).collapsible(false).resizable(false).open(&mut open).show(
-            ctx,
-            |ui| {
+        egui::Window::new(tr(lang, "data.define_title"))
+            .id(egui::Id::new("sp_data_define"))
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_enabled_ui(!d.ids.is_empty(), |ui| {
                         ui.selectable_value(&mut d.tab, 0, tr(lang, "data.tab_shapes"));
@@ -554,7 +561,7 @@ impl ShapeApp {
                                 }
                             });
                         });
-                        ui.separator();
+                        ui.add_space(12.0);
                         ui.vertical(|ui| {
                             let (set_at, mut set_row) = (d.set_at, d.set_row);
                             if let Some((name, rows)) = d.sets.get_mut(set_at) {
@@ -573,8 +580,7 @@ impl ShapeApp {
                     ok = ui.button(tr(lang, "dlg.ok")).clicked();
                     cancel = ui.button(tr(lang, "dlg.cancel")).clicked();
                 });
-            },
-        );
+            });
         if ok {
             self.define_done(&d);
         }
@@ -713,10 +719,12 @@ impl ShapeApp {
                                 set = Some((d.name.clone(), buf.clone(), for_ids));
                             }
                             if d.kind == 4 {
-                                egui::ComboBox::from_id_salt(("sp_data_varlist", &d.name)).width(18.0).selected_text("").show_ui(ui, |ui| {
+                                let b = crate::widgets::icon_button(ui, "chevron-down", true).on_hover_text(tr(lang, "data.choose"));
+                                egui::Popup::menu(&b).show(|ui| {
                                     for o in &options {
                                         if ui.selectable_label(d.value == *o, o).clicked() {
                                             set = Some((d.name.clone(), o.clone(), ids.clone()));
+                                            ui.close();
                                         }
                                     }
                                 });
@@ -865,7 +873,7 @@ impl ShapeApp {
                             }
                         }
                     });
-                    ui.separator();
+                    ui.add_space(12.0);
                     ui.vertical(|ui| {
                         ui.set_width(230.0);
                         ui.label(RichText::new(tr(lang, "fld.field")).strong());
@@ -895,11 +903,13 @@ impl ShapeApp {
                     ui.label(tr(lang, "data.format"));
                     ui.horizontal(|ui| {
                         ui.add(egui::TextEdit::singleline(&mut d.format).desired_width(200.0)).on_hover_text(tr(lang, "data.format_tip"));
-                        egui::ComboBox::from_id_salt("sp_fld_pic").width(20.0).selected_text("").show_ui(ui, |ui| {
+                        let b = crate::widgets::icon_button(ui, "chevron-down", true).on_hover_text(tr(lang, "data.choose"));
+                        egui::Popup::menu(&b).show(|ui| {
                             for p in ["", "0", "0.0", "0.00", "0.00\" mm\""].iter().chain(DATE_PICS.iter()) {
                                 let shown = if p.is_empty() { tr(lang, "fld.as_is").to_string() } else { (*p).to_string() };
                                 if ui.selectable_label(d.format == *p, shown).clicked() {
                                     d.format = (*p).to_string();
+                                    ui.close();
                                 }
                             }
                         });
