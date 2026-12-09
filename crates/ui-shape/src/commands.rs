@@ -182,6 +182,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("window.doc_stencil", "book-open"),
     c("window.size_position", "move"),
     c("window.format", "paint-bucket"),
+    c("window.props", "sliders-horizontal"),
     c("window.lines", "list"),
     c("window.float_home", "app-window"),
     c("window.shape_data", "table-2"),
@@ -600,10 +601,6 @@ pub const TABS: &[Tab] = &[
             Group { title: "grp.shape_format", items: &[Small(&["format.text", "format.line", "format.fill"]), Small(&["format.corners", "format.shadow"])] },
             Group { title: "grp.styles", items: &[Stack(&[&[Combo("style.line", "", 120.0)], &[Combo("style.fill", "", 120.0)], &[Combo("style.text", "", 120.0)]]), Small(&["format.style", "format.style_define"])] },
             Group {
-                title: "grp.behavior_protection",
-                items: &[Small(&["format.behavior", "format.double_click"]), Small(&["format.protection", "format.special"])],
-            },
-            Group {
                 title: "grp.page_setup",
                 items: &[Large("page.size"), Small(&["page.orientation", "page.rotate", "page.scale"]), Small(&["page.units"])],
             },
@@ -616,6 +613,10 @@ pub const TABS: &[Tab] = &[
             Group { title: "grp.order", items: &[IconRows(&[&["shape.front", "shape.forward"], &["shape.back", "shape.backward"]])] },
             Group { title: "grp.group", items: &[IconRows(&[&["shape.group", "shape.ungroup", "shape.add_to_group"]])] },
             Group { title: "grp.layers", items: &[Small(&["shape.layer", "edit.layers"])] },
+            Group {
+                title: "grp.behavior_protection",
+                items: &[Small(&["format.behavior", "format.double_click"]), Small(&["format.protection", "format.special"])],
+            },
             Group {
                 title: "grp.rotate_flip",
                 items: &[IconRows(&[
@@ -659,9 +660,9 @@ pub const TABS: &[Tab] = &[
                 items: &[
                     Large("window.stencils"),
                     IconRows(&[
-                        &["window.size_position", "window.format", "window.shape_data"],
-                        &["window.layers", "window.pan_zoom", "window.explorer"],
-                        &["window.lines", "window.doc_stencil", "window.float_home"],
+                        &["window.size_position", "window.props", "window.format", "window.shape_data"],
+                        &["window.layers", "window.pan_zoom", "window.explorer", "window.lines"],
+                        &["window.doc_stencil", "window.float_home"],
                     ]),
                 ],
             },
@@ -828,11 +829,6 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("format.style"),
             M("format.style_define"),
             S,
-            M("format.behavior"),
-            M("format.double_click"),
-            M("format.protection"),
-            M("format.special"),
-            S,
             M("font.bold"),
             M("font.grow"),
             M("font.shrink"),
@@ -894,6 +890,12 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("shape.ungroup"),
             M("shape.add_to_group"),
             S,
+            M("shape.layer"),
+            M("format.behavior"),
+            M("format.double_click"),
+            M("format.protection"),
+            M("format.special"),
+            S,
             Sub("grp.order", &[M("shape.front"), M("shape.back"), M("shape.forward"), M("shape.backward")]),
             Sub(
                 "grp.rotate_flip",
@@ -949,6 +951,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             Sub("grp.dock", &[M("dock.left"), M("dock.right"), M("dock.top"), M("dock.bottom")]),
             S,
             M("window.size_position"),
+            M("window.props"),
             M("window.format"),
             M("window.shape_data"),
             M("window.layers"),

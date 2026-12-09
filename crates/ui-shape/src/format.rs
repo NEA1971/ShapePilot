@@ -138,6 +138,8 @@ pub struct FormatState {
     pub all: Option<bool>,
     /// The same for the frame being drawn.
     pub all_now: Option<bool>,
+    /// Open or close all groups of the object properties on the next frame.
+    pub props_all: Option<bool>,
 }
 
 /// A colour for egui.
@@ -1526,10 +1528,31 @@ impl ShapeApp {
         self.conn_sel = None;
     }
 
-    /// The Format window: fill, line and text of the selected shapes.
+    /// The object properties: what the selected shapes are and how they behave.
+    pub(crate) fn props_ui(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        let sel: Vec<Shape> = self.fmt_shapes().into_iter().cloned().collect();
+        self.fmt.all_now = self.fmt.props_all.take();
+        if sel.is_empty() {
+            ui.label(RichText::new(tr(lang, "fmt.nosel")).small().weak());
+            return;
+        }
+        // Order: Shape, Ebenen, Verbindungspunkte, Verbinder, Hyperlinks, Verhalten,
+        // Doppelklick, Schutz, Spezial.
+        self.shape_info_ui(ui, &sel);
+        self.layers_section(ui, &sel);
+        if let [one] = sel.as_slice() {
+            self.conn_ui(ui, one);
+        }
+        self.link_ui(ui);
+        self.props_sections(ui, &sel);
+    }
+
+    /// The Format window: style, text, fill, line and shadow of the selected shapes.
     pub(crate) fn format_ui(&mut self, ui: &mut Ui) {
         let lang = self.lang;
         let sel: Vec<Shape> = self.fmt_shapes().into_iter().cloned().collect();
+        self.fmt.all_now = self.fmt.all.take();
         if sel.is_empty() {
             ui.label(RichText::new(tr(lang, "fmt.nosel")).small().weak());
             return;
@@ -1557,17 +1580,12 @@ impl ShapeApp {
         let any_rect = parts.iter().any(|s| matches!(s.kind, Kind::Rect | Kind::Poly));
         let focus = self.fmt.focus.take();
         let mut ch: Vec<Change> = Vec::new();
-        self.fmt.all_now = self.fmt.all.take();
         let all = self.fmt.all_now;
         let force = |i: usize| (focus == Some(i)).then_some(true).or(all);
 
-        // Order: Shape, Ebenen, Verbindungspunkte, Textblock, Text, Füllung, Linie, Schatten.
-        self.shape_info_ui(ui, &sel);
-        self.layers_section(ui, &sel);
-        self.link_ui(ui);
+        // Order: Formatvorlage, Textblock, Text, Füllung, Linie, Schatten, Bild.
+        self.style_section(ui);
         if let [one] = sel.as_slice() {
-            self.picture_ui(ui, one);
-            self.conn_ui(ui, one);
             self.text_block_ui(ui, one);
         }
         // "Füllbereich…", "Linie…", "Text…": the section comes into view.
@@ -1867,6 +1885,9 @@ impl ShapeApp {
         });
 
         ui.add_space(6.0);
+        if let [one] = sel.as_slice() {
+            self.picture_ui(ui, one);
+        }
         if ui.button(tr(lang, "fmt.as_default")).on_hover_text(tr(lang, "fmt.as_default_tip")).clicked() {
             let mut d = first.clone();
             if sel[0].kind == Kind::Text {

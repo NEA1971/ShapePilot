@@ -258,6 +258,243 @@ impl ShapeApp {
         }
     }
 
+    /// The group "Formatvorlage" of the format: line, fill and text style.
+    pub(crate) fn style_section(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        egui::CollapsingHeader::new(tr(lang, "fmt.styles")).id_salt("fmt_styles").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
+            egui::Grid::new("fmt_styles_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                for (_, id) in PART_TEXT {
+                    ui.label(tr(lang, id));
+                    self.style_combo(ui, id, 130.0);
+                    ui.end_row();
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                if ui.small_button(tr(lang, "format.style")).clicked() {
+                    self.run("format.style");
+                }
+                if ui.small_button(tr(lang, "format.style_define")).clicked() {
+                    self.run("format.style_define");
+                }
+            });
+        });
+    }
+
+    /// Change the selected shapes from the object properties (one undo step per second).
+    fn edit_selected(&mut self, ui: &Ui, f: impl Fn(&mut Shape)) {
+        let now = ui.input(|i| i.time);
+        if now - self.fmt.last_change > 1.0 {
+            self.remember();
+        }
+        self.fmt.last_change = now;
+        let sel = self.sel.clone();
+        for s in self.shapes.iter_mut().filter(|s| sel.contains(&s.id)) {
+            f(s);
+        }
+    }
+
+    /// The groups of the object properties after the connection points: hyperlinks,
+    /// behaviour, double click, protection, special.
+    pub(crate) fn props_sections(&mut self, ui: &mut Ui, sel: &[Shape]) {
+        if let [one] = sel {
+            self.hyperlinks_section(ui, one);
+        }
+        self.behavior_section(ui, sel);
+        self.double_click_section(ui, sel);
+        self.protect_section(ui, sel);
+        if let [one] = sel {
+            self.special_section(ui, one);
+        }
+    }
+
+    fn hyperlinks_section(&mut self, ui: &mut Ui, s: &Shape) {
+        let lang = self.lang;
+        let links = self.shape_links(s.id);
+        let mut follow = None;
+        let mut edit = false;
+        egui::CollapsingHeader::new(tr(lang, "hl.menu")).id_salt("fmt_hyperlinks").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
+            if links.is_empty() {
+                ui.label(RichText::new(tr(lang, "hl.none_here")).small().weak());
+            }
+            for l in &links {
+                let target = if l.address.trim().is_empty() { l.page.clone() } else { l.address.clone() };
+                if ui.link(l.label()).on_hover_text(target).clicked() {
+                    follow = Some(l.clone());
+                }
+            }
+            edit = ui.small_button(tr(lang, "insert.hyperlink")).clicked();
+        });
+        if let Some(l) = follow {
+            self.follow_link(&l);
+        }
+        if edit {
+            self.run("insert.hyperlink");
+        }
+    }
+
+    fn behavior_section(&mut self, ui: &mut Ui, sel: &[Shape]) {
+        let lang = self.lang;
+        let Some(first) = sel.first().map(|s| s.behavior.clone()) else { return };
+        let mut b = first.clone();
+        let group = sel.iter().any(|s| s.kind == Kind::Group);
+        egui::CollapsingHeader::new(tr(lang, "beh.tab")).id_salt("fmt_behavior").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
+            ui.label(RichText::new(tr(lang, "beh.style")).strong());
+            ui.radio_value(&mut b.as_line, None, tr(lang, "beh.auto"));
+            ui.radio_value(&mut b.as_line, Some(true), tr(lang, "beh.line"));
+            ui.radio_value(&mut b.as_line, Some(false), tr(lang, "beh.box"));
+            ui.checkbox(&mut b.handles, tr(lang, "beh.handles"));
+            ui.add_enabled_ui(group, |ui| {
+                ui.label(RichText::new(tr(lang, "beh.group")).strong());
+                ui.radio_value(&mut b.group_select, GroupSelect::GroupFirst, tr(lang, "beh.group_first"));
+                ui.radio_value(&mut b.group_select, GroupSelect::MembersFirst, tr(lang, "beh.members_first"));
+                ui.radio_value(&mut b.group_select, GroupSelect::GroupOnly, tr(lang, "beh.group_only"));
+                ui.checkbox(&mut b.group_text, tr(lang, "beh.group_text"));
+            });
+            ui.label(RichText::new(tr(lang, "beh.later")).small().weak());
+        });
+        // Only what was changed goes to all selected shapes.
+        if b.as_line != first.as_line {
+            let v = b.as_line;
+            self.edit_selected(ui, |s| s.behavior.as_line = v);
+        }
+        if b.handles != first.handles {
+            let v = b.handles;
+            self.edit_selected(ui, |s| s.behavior.handles = v);
+        }
+        if b.group_select != first.group_select {
+            let v = b.group_select;
+            self.edit_selected(ui, |s| s.behavior.group_select = v);
+        }
+        if b.group_text != first.group_text {
+            let v = b.group_text;
+            self.edit_selected(ui, |s| s.behavior.group_text = v);
+        }
+    }
+
+    fn double_click_section(&mut self, ui: &mut Ui, sel: &[Shape]) {
+        let lang = self.lang;
+        let Some(first) = sel.first().map(|s| s.behavior.double_click.clone()) else { return };
+        let pages: Vec<String> = self.pages.iter().map(|p| p.name.clone()).collect();
+        let mixed = sel.iter().any(|s| s.behavior.double_click != first);
+        let was = match &first {
+            DoubleClick::Nothing => 0,
+            DoubleClick::EditText => 1,
+            DoubleClick::OpenGroup => 2,
+            DoubleClick::FollowLink => 3,
+            DoubleClick::Format => 4,
+            DoubleClick::Page(_) => 5,
+        };
+        let mut k = was;
+        let mut page = match &first {
+            DoubleClick::Page(p) => p.clone(),
+            _ => String::new(),
+        };
+        let old_page = page.clone();
+        egui::CollapsingHeader::new(tr(lang, "beh.dbl_tab")).id_salt("fmt_double_click").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
+            if mixed {
+                ui.label(RichText::new(tr(lang, "fmt.mixed")).small().weak());
+            }
+            for (i, t) in ["dbl.nothing", "dbl.text", "dbl.group", "dbl.link", "dbl.format", "dbl.page"].iter().enumerate() {
+                ui.radio_value(&mut k, i, tr(lang, t));
+            }
+            ui.add_enabled_ui(k == 5, |ui| {
+                let shown = if page.is_empty() { "–".to_string() } else { page.clone() };
+                egui::ComboBox::from_id_salt("fmt_dbl_page").width(150.0).selected_text(shown).show_ui(ui, |ui| {
+                    for p in &pages {
+                        ui.selectable_value(&mut page, p.clone(), p);
+                    }
+                });
+            });
+        });
+        if k == 5 && page.is_empty() {
+            page = pages.first().cloned().unwrap_or_default();
+        }
+        if k != was || (k == 5 && page != old_page) {
+            let d = match k {
+                0 => DoubleClick::Nothing,
+                2 => DoubleClick::OpenGroup,
+                3 => DoubleClick::FollowLink,
+                4 => DoubleClick::Format,
+                5 => DoubleClick::Page(page),
+                _ => DoubleClick::EditText,
+            };
+            self.edit_selected(ui, move |s| s.behavior.double_click = d.clone());
+        }
+    }
+
+    fn protect_section(&mut self, ui: &mut Ui, sel: &[Shape]) {
+        let lang = self.lang;
+        let n = Lock::default().fields().len();
+        // Per protection: Some(on) for all selected shapes, None when mixed.
+        let on: Vec<Option<bool>> = (0..n)
+            .map(|k| {
+                let vals: Vec<bool> = sel.iter().map(|s| s.lock.clone().fields().get(k).is_some_and(|f| *f.1)).collect();
+                if vals.iter().all(|v| *v) {
+                    Some(true)
+                } else if vals.iter().all(|v| !*v) {
+                    Some(false)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let names: Vec<&'static str> = Lock::default().fields().iter().map(|f| f.0).collect();
+        let mut set: Vec<(usize, bool)> = Vec::new();
+        egui::CollapsingHeader::new(tr(lang, "lock.section")).id_salt("fmt_protect").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
+            for (k, name) in names.iter().enumerate() {
+                let cur = on.get(k).copied().flatten();
+                let mut v = cur.unwrap_or(false);
+                if ui.add(egui::Checkbox::new(&mut v, tr(lang, name)).indeterminate(cur.is_none())).changed() {
+                    set.push((k, v));
+                }
+            }
+            ui.horizontal(|ui| {
+                if ui.small_button(tr(lang, "lock.all")).clicked() {
+                    set = (0..n).map(|k| (k, true)).collect();
+                }
+                if ui.small_button(tr(lang, "lock.none")).clicked() {
+                    set = (0..n).map(|k| (k, false)).collect();
+                }
+            });
+            ui.label(RichText::new(tr(lang, "lock.hint")).small().weak());
+        });
+        if !set.is_empty() {
+            self.edit_selected(ui, |s| {
+                for (k, f) in s.lock.fields().into_iter().enumerate() {
+                    if let Some((_, v)) = set.iter().find(|(i, _)| *i == k) {
+                        *f.1 = *v;
+                    }
+                }
+            });
+            // The new protection holds from now on, not the old one.
+            self.tsheet.fresh = true;
+        }
+    }
+
+    fn special_section(&mut self, ui: &mut Ui, s: &Shape) {
+        let lang = self.lang;
+        let mut sp = s.special.clone();
+        egui::CollapsingHeader::new(tr(lang, "spec.section")).id_salt("fmt_special").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
+            egui::Grid::new("fmt_special_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                ui.label(tr(lang, "spec.id"));
+                ui.label(s.id.to_string());
+                ui.end_row();
+                for (t, v) in [("spec.data1", &mut sp.data1), ("spec.data2", &mut sp.data2), ("spec.data3", &mut sp.data3)] {
+                    ui.label(tr(lang, t));
+                    ui.add(egui::TextEdit::singleline(v).desired_width(150.0));
+                    ui.end_row();
+                }
+                ui.label(tr(lang, "spec.help"));
+                ui.add(egui::TextEdit::multiline(&mut sp.help).desired_width(150.0).desired_rows(2));
+                ui.end_row();
+            });
+            ui.label(RichText::new(tr(lang, "spec.help_hint")).small().weak());
+        });
+        if sp != s.special {
+            self.edit_selected(ui, move |x| x.special = sp.clone());
+        }
+    }
+
     /// Whether shape `s` of this page can be picked (visible, not on a locked layer, not
     /// protected against selection).
     pub(crate) fn pickable(&self, s: &Shape) -> bool {

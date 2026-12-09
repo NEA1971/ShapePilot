@@ -71,11 +71,18 @@ impl Side {
     }
 }
 
+/// Marks a layout saved since 1.7.2 (format and object properties separate).
+const LAYOUT_V2: &str = "V:2";
+
+/// Width of the grip at the left of a content's title.
+const GRIP_W: f32 = 12.0;
+
 /// What a bar can show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Content {
     Stencils,
     SizePosition,
+    Props,
     Format,
     ShapeData,
     Layers,
@@ -85,8 +92,17 @@ pub enum Content {
 }
 
 impl Content {
-    pub const ALL: [Content; 8] =
-        [Content::Stencils, Content::SizePosition, Content::Format, Content::ShapeData, Content::Layers, Content::PanZoom, Content::Explorer, Content::Lines];
+    pub const ALL: [Content; 9] = [
+        Content::Stencils,
+        Content::SizePosition,
+        Content::Props,
+        Content::Format,
+        Content::ShapeData,
+        Content::Layers,
+        Content::PanZoom,
+        Content::Explorer,
+        Content::Lines,
+    ];
 
     fn i(self) -> usize {
         Content::ALL.iter().position(|c| *c == self).unwrap_or(0)
@@ -97,6 +113,7 @@ impl Content {
         match self {
             Content::Stencils => "window.stencils",
             Content::SizePosition => "window.size_position",
+            Content::Props => "window.props",
             Content::Format => "window.format",
             Content::ShapeData => "window.shape_data",
             Content::Layers => "window.layers",
@@ -114,6 +131,7 @@ impl Content {
         match self {
             Content::Stencils => "stencils",
             Content::SizePosition => "size",
+            Content::Props => "props",
             Content::Format => "format",
             Content::ShapeData => "data",
             Content::Layers => "layers",
@@ -290,6 +308,7 @@ fn bar_menu_items(ui: &mut Ui, lang: crate::Lang, m: &BarMenu) -> Option<Act> {
         let all = match c {
             Content::Stencils => Some(Act::StencilsAll as fn(bool) -> Act),
             Content::Format => Some(Act::FormatAll as fn(bool) -> Act),
+            Content::Props => Some(Act::PropsAll as fn(bool) -> Act),
             _ => None,
         };
         if let Some(f) = all {
@@ -348,8 +367,10 @@ enum Act {
     CollapseAll(Side, bool),
     /// Open (true) or close all stencils in the Schablonen content.
     StencilsAll(bool),
-    /// Open or close all groups of the object properties.
+    /// Open or close all groups of the format.
     FormatAll(bool),
+    /// Open or close all groups of the object properties.
+    PropsAll(bool),
     StartDrag(Content),
     Float(Content),
     DockBack(Content),
@@ -525,11 +546,15 @@ impl Sidebars {
             })
             .collect();
         parts.push(format!("F:{}", floats.join("+")));
+        parts.push(LAYOUT_V2.to_string());
         parts.join("/")
     }
 
     /// From [`Self::to_code`]; unknown parts are left out, every content appears at most once.
     pub fn from_code(text: &str) -> Sidebars {
+        // Up to 1.7.1 "Objekteigenschaften" held the format too; it is now two contents, and
+        // where the old one was, the object properties come first and the format below.
+        let split = !text.split('/').any(|p| p.trim() == LAYOUT_V2);
         let mut out = Sidebars::default();
         for b in &mut out.bars {
             b.items.clear();
@@ -549,6 +574,9 @@ impl Sidebars {
                         let g = Geom { pos: (x.clamp(-20_000.0, 20_000.0), y.clamp(-20_000.0, 20_000.0)), size: (w.clamp(150.0, 4000.0), h.clamp(100.0, 4000.0)) };
                         out.spawn[c.i()] = Some(g);
                     }
+                    if split && c == Content::Format && !out.floating.contains(&Content::Props) && out.locate(Content::Props).is_none() {
+                        out.floating.push(Content::Props);
+                    }
                     out.floating.push(c);
                 }
                 continue;
@@ -562,6 +590,11 @@ impl Sidebars {
                 if let Some(c) = Content::from_code(code.trim()) {
                     let seen = out.bars.iter().any(|b| b.items.iter().any(|x| x.content == c)) || out.floating.contains(&c);
                     if !seen {
+                        let props_seen = out.bars.iter().any(|b| b.items.iter().any(|x| x.content == Content::Props)) || out.floating.contains(&Content::Props);
+                        if split && c == Content::Format && !props_seen {
+                            out.bars[side.i()].items.push(Item { content: Content::Props, collapsed: collapsed.trim() == "1" });
+                            out.last[Content::Props.i()] = side;
+                        }
                         out.bars[side.i()].items.push(Item { content: c, collapsed: collapsed.trim() == "1" });
                         out.last[c.i()] = side;
                     }
@@ -587,7 +620,7 @@ impl Sidebars {
                     it.collapsed = !it.collapsed;
                 }
             }
-            Act::StencilsAll(_) | Act::FormatAll(_) => {}
+            Act::StencilsAll(_) | Act::FormatAll(_) | Act::PropsAll(_) => {}
             Act::CollapseAll(s, on) => {
                 for it in &mut self.bars[s.i()].items {
                     it.collapsed = on;
@@ -646,6 +679,7 @@ impl ShapeApp {
             match a {
                 Act::StencilsAll(open) => self.stencils.set_all = Some(open),
                 Act::FormatAll(open) => self.fmt.all = Some(open),
+                Act::PropsAll(open) => self.fmt.props_all = Some(open),
                 a => self.bars.apply(a),
             }
         }
@@ -840,7 +874,7 @@ impl ShapeApp {
         let lang = self.lang;
         let dragging = self.bars.dnd == Some(it.content);
         ui.horizontal(|ui| {
-            let (grect, grip) = ui.allocate_exact_size(vec2(12.0, 20.0), Sense::drag());
+            let (grect, grip) = ui.allocate_exact_size(vec2(GRIP_W, 20.0), Sense::drag());
             let gcol = if dragging || grip.hovered() { accent() } else { Color32::from_gray(150) };
             icons::paint(ui.painter(), "grip-vertical", grect.expand2(vec2(3.0, 0.0)), gcol);
             let grip = grip.on_hover_text(tr(lang, "bar.grip"));
@@ -947,6 +981,7 @@ impl ShapeApp {
             match a {
                 Act::StencilsAll(open) => self.stencils.set_all = Some(open),
                 Act::FormatAll(open) => self.fmt.all = Some(open),
+                Act::PropsAll(open) => self.fmt.props_all = Some(open),
                 a => self.bars.apply(a),
             }
         }
@@ -957,7 +992,7 @@ impl ShapeApp {
         let lang = self.lang;
         let mut grabbed: Option<Vec2> = None;
         ui.horizontal(|ui| {
-            let (grect, grip) = ui.allocate_exact_size(vec2(12.0, 20.0), Sense::drag());
+            let (grect, grip) = ui.allocate_exact_size(vec2(GRIP_W, 20.0), Sense::drag());
             let gcol = if grip.hovered() { accent() } else { Color32::from_gray(150) };
             icons::paint(ui.painter(), "grip-vertical", grect.expand2(vec2(3.0, 0.0)), gcol);
             let grip = grip.on_hover_text(tr(lang, "bar.grip_float"));
@@ -1136,13 +1171,20 @@ impl ShapeApp {
         }
     }
 
+    /// The content, indented past the grip so it starts under the collapse arrow.
     fn content_body(&mut self, ui: &mut Ui, c: Content) {
+        let pad = (GRIP_W + ui.spacing().item_spacing.x).round().clamp(0.0, 60.0) as i8;
+        egui::Frame::NONE.inner_margin(egui::Margin { left: pad, ..egui::Margin::ZERO }).show(ui, |ui| self.content_inner(ui, c));
+    }
+
+    fn content_inner(&mut self, ui: &mut Ui, c: Content) {
         let lang = self.lang;
         match c {
             Content::PanZoom => self.pan_zoom_ui(ui),
             Content::Lines => self.lines_ui(ui),
             Content::SizePosition => self.size_position_ui(ui),
             Content::Format => self.format_ui(ui),
+            Content::Props => self.props_ui(ui),
             Content::Stencils => self.stencils_ui(ui),
             Content::Layers => self.layers_ui(ui),
             _ => {
@@ -1390,6 +1432,21 @@ mod tests {
         assert_eq!(s.drop_target(pos2(990.0, 400.0), screen), Target::Append(Side::Right));
         assert_eq!(s.drop_target(pos2(500.0, 795.0), screen), Target::Append(Side::Bottom));
         assert_eq!(s.drop_target(pos2(500.0, 400.0), screen), Target::Float(pos2(500.0, 400.0)));
+    }
+
+    #[test]
+    fn old_object_properties_become_two_contents() {
+        // Saved by 1.7.1: the right bar with size/position and the old object properties.
+        let t = Sidebars::from_code("L:1:1:stencils.0/R:1:1:size.0+format.1");
+        let order: Vec<Content> = t.bar(Side::Right).items.iter().map(|i| i.content).collect();
+        assert_eq!(order, vec![Content::SizePosition, Content::Props, Content::Format]);
+        assert!(t.bar(Side::Right).items[1].collapsed);
+        // Saved with both: nothing is added.
+        let mut s = Sidebars::default();
+        s.add(Side::Right, Content::Format);
+        let t = Sidebars::from_code(&s.to_code());
+        assert_eq!(t.locate(Content::Props), None);
+        assert!(t.locate(Content::Format).is_some());
     }
 
     #[test]

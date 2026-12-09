@@ -37,28 +37,42 @@ impl ShapeApp {
                 ui.close();
             }
             self.menu_cmd(ui, "format.text_path", &mut chosen);
-            // Hyperlinks: open one, or change them.
-            let links = self.sel.first().map(|id| self.shape_links(*id)).unwrap_or_default();
-            ui.menu_button(tr(lang, "hl.menu"), |ui| {
-                for l in &links {
-                    if ui.button(format!("🔗 {}", l.label())).clicked() {
-                        follow = Some(l.clone());
-                        ui.close();
-                    }
-                }
-                if !links.is_empty() {
-                    ui.separator();
-                }
-                self.menu_cmd(ui, "insert.hyperlink", &mut chosen);
-            });
         }
-        // Format: style, behaviour, double click, protection, special; and the layers.
+        // Format: how it looks. Object properties: what it is and how it behaves (the same
+        // split as in the sidebar).
         ui.menu_button(tr(lang, "ctx.format_menu"), |ui| {
-            for c in ["format.style", "format.behavior", "format.double_click", "format.protection", "format.special"] {
+            self.menu_cmd(ui, "format.style", &mut chosen);
+            ui.separator();
+            ui.menu_button(tr(lang, "ctx.fill"), |ui| self.color_menu(ui, Target::Fill));
+            ui.menu_button(tr(lang, "ctx.line"), |ui| self.color_menu(ui, Target::Line));
+            ui.menu_button(tr(lang, "ctx.text"), |ui| self.color_menu(ui, Target::Text));
+            self.menu_cmd(ui, "format.shadow", &mut chosen);
+            ui.separator();
+            self.menu_cmd(ui, "format.text", &mut chosen);
+        });
+        ui.menu_button(tr(lang, "ctx.props_menu"), |ui| {
+            self.menu_cmd(ui, "shape.layer", &mut chosen);
+            if n == 1 {
+                // Hyperlinks: open one, or change them.
+                let links = self.sel.first().map(|id| self.shape_links(*id)).unwrap_or_default();
+                ui.menu_button(tr(lang, "hl.menu"), |ui| {
+                    for l in &links {
+                        if ui.button(format!("🔗 {}", l.label())).clicked() {
+                            follow = Some(l.clone());
+                            ui.close();
+                        }
+                    }
+                    if !links.is_empty() {
+                        ui.separator();
+                    }
+                    self.menu_cmd(ui, "insert.hyperlink", &mut chosen);
+                });
+            }
+            ui.separator();
+            for c in ["format.behavior", "format.double_click", "format.protection", "format.special"] {
                 self.menu_cmd(ui, c, &mut chosen);
             }
         });
-        self.menu_cmd(ui, "shape.layer", &mut chosen);
         if closable && !self.only_links_selected() {
             self.menu_cmd(ui, "shape.close", &mut chosen);
         }
@@ -115,10 +129,6 @@ impl ShapeApp {
                 self.menu_cmd(ui, "shape.add_to_group", &mut chosen);
             }
         }
-        ui.separator();
-        ui.menu_button(tr(lang, "ctx.fill"), |ui| self.color_menu(ui, Target::Fill));
-        ui.menu_button(tr(lang, "ctx.line"), |ui| self.color_menu(ui, Target::Line));
-        ui.menu_button(tr(lang, "ctx.text"), |ui| self.color_menu(ui, Target::Text));
         ui.separator();
         if ui.button(tr(lang, "ctx.size_position")).clicked() {
             if !self.bars.shown(crate::sidebar::Content::SizePosition) {
