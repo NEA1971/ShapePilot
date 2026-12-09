@@ -220,6 +220,44 @@ impl ShapeApp {
         }
     }
 
+    /// The section "Ebenen" of the object properties: each layer of the page as a tick box.
+    pub(crate) fn layers_section(&mut self, ui: &mut Ui, sel: &[Shape]) {
+        let lang = self.lang;
+        let mut change: Option<(u32, bool)> = None;
+        let list = self.page.layers.list.clone();
+        let mut props = false;
+        egui::CollapsingHeader::new(tr(lang, "fmt.layers")).id_salt("fmt_layers").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
+            if list.is_empty() {
+                ui.label(RichText::new(tr(lang, "layer.none")).small().weak());
+            }
+            for l in &list {
+                let n = sel.iter().filter(|s| s.layers.contains(&l.id)).count();
+                let mut v = n == sel.len() && n > 0;
+                let mixed = n > 0 && n < sel.len();
+                if ui.add(egui::Checkbox::new(&mut v, &l.name).indeterminate(mixed)).changed() {
+                    change = Some((l.id, v));
+                }
+            }
+            if ui.small_button(tr(lang, "layer.props")).clicked() {
+                props = true;
+            }
+        });
+        if props {
+            self.tsheet.layers = Some(LayersDlg { layers: self.page.layers.clone() });
+        }
+        if let Some((id, on)) = change {
+            self.remember();
+            let ids: Vec<u64> = sel.iter().map(|s| s.id).collect();
+            for s in self.shapes.iter_mut().filter(|s| ids.contains(&s.id)) {
+                if on && !s.layers.contains(&id) {
+                    s.layers.push(id);
+                } else if !on {
+                    s.layers.retain(|x| *x != id);
+                }
+            }
+        }
+    }
+
     /// Whether shape `s` of this page can be picked (visible, not on a locked layer, not
     /// protected against selection).
     pub(crate) fn pickable(&self, s: &Shape) -> bool {
