@@ -1376,13 +1376,13 @@ impl ShapeApp {
             let combo = egui::ComboBox::from_id_salt(("sp_combo", id)).width(width);
             if id == "font.name" {
                 let shown = match &t {
-                    Some(t) if t.font.is_empty() => self.t("fmt.font_builtin").to_string(),
+                    Some(t) if t.font.is_empty() => self.builtin_font(),
                     Some(t) => t.font.clone(),
                     None => value.to_string(),
                 };
                 let names = self.fonts.names();
                 combo.height(320.0).selected_text(shown).show_ui(ui, |ui| {
-                    if ui.selectable_label(t.as_ref().is_some_and(|t| t.font.is_empty()), tr(lang, "fmt.font_builtin")).clicked() {
+                    if ui.selectable_label(t.as_ref().is_some_and(|t| t.font.is_empty()), self.builtin_font()).clicked() {
                         pick = Some(Box::new(|s: &mut style::Style| s.text.font.clear()));
                     }
                     for n in names {

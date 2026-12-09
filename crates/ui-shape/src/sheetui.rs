@@ -718,6 +718,7 @@ impl ShapeApp {
         let locked = self.protect;
         let (mut ok, mut cancel, mut open, mut take) = (false, false, true, false);
         let fonts = self.fonts.names();
+        let builtin = self.builtin_font();
         egui::Window::new(tr(lang, "format.style_define")).id(egui::Id::new("sp_style_define")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
             if locked {
                 ui.label(RichText::new(tr(lang, "set.protected_note")).color(Color32::from_rgb(180, 60, 40)));
@@ -806,9 +807,9 @@ impl ShapeApp {
                                 if s.text {
                                     ui.label(RichText::new(tr(lang, "style.text")).strong());
                                     ui.horizontal(|ui| {
-                                        let shown = if st.text.font.is_empty() { tr(lang, "fmt.font_builtin").to_string() } else { st.text.font.clone() };
+                                        let shown = if st.text.font.is_empty() { builtin.clone() } else { st.text.font.clone() };
                                         egui::ComboBox::from_id_salt("sp_style_font").width(130.0).selected_text(shown).show_ui(ui, |ui| {
-                                            ui.selectable_value(&mut st.text.font, String::new(), tr(lang, "fmt.font_builtin"));
+                                            ui.selectable_value(&mut st.text.font, String::new(), &builtin);
                                             for f in &fonts {
                                                 ui.selectable_value(&mut st.text.font, f.clone(), f);
                                             }

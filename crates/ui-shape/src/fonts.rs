@@ -10,6 +10,29 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+impl crate::ShapeApp {
+    /// The font a text without its own font is shown in, with "(Standard)": the first face of
+    /// the proportional family (egui's Ubuntu Light, or the system font put before it).
+    pub(crate) fn builtin_font(&self) -> String {
+        let first = self
+            .last_ctx
+            .as_ref()
+            .and_then(|c| c.fonts(|f| f.definitions().families.get(&egui::FontFamily::Proportional).and_then(|v| v.first().cloned())));
+        let name = match first.as_deref() {
+            None | Some("Ubuntu-Light") => "Ubuntu Light".to_string(),
+            Some("system-ui") => {
+                if cfg!(windows) {
+                    "Segoe UI".to_string()
+                } else {
+                    "DejaVu Sans".to_string()
+                }
+            }
+            Some(n) => n.replace(['-', '_'], " "),
+        };
+        format!("{name} ({})", self.t("fmt.font_builtin"))
+    }
+}
+
 /// One face in a font file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Face {

@@ -1592,19 +1592,20 @@ impl ShapeApp {
         if focus == Some(2) {
             ui.scroll_to_cursor(Some(egui::Align::Min));
         }
+        let builtin = self.builtin_font();
         egui::CollapsingHeader::new(tr(lang, "fmt.text")).id_salt("fmt_text").default_open(false).open(force(2)).show(ui, |ui| {
             egui::Grid::new("fmt_text_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
                 ui.label(tr(lang, "fmt.font"));
                 let cf = common(&st, |s| s.text.font.clone());
                 let shown = match &cf {
-                    Some(f) if f.is_empty() => tr(lang, "fmt.font_builtin").to_string(),
+                    Some(f) if f.is_empty() => builtin.clone(),
                     Some(f) => f.clone(),
                     None => String::new(),
                 };
                 let names = self.fonts.names();
                 let ready = self.fonts.ready();
                 egui::ComboBox::from_id_salt("fmt_font").width(170.0).height(320.0).selected_text(shown).show_ui(ui, |ui| {
-                    if ui.selectable_label(cf.as_deref() == Some(""), tr(lang, "fmt.font_builtin")).clicked() {
+                    if ui.selectable_label(cf.as_deref() == Some(""), &builtin).clicked() {
                         ch.push(Box::new(|s: &mut Style| s.text.font.clear()));
                     }
                     if !ready {

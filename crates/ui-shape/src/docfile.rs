@@ -159,7 +159,8 @@ pub fn lock_state(p: &Path) -> LockState {
     if text.lines().next().and_then(|t| t.trim().parse::<u32>().ok()) == Some(std::process::id()) {
         return LockState::Own;
     }
-    let fresh = std::fs::metadata(&l).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e.as_secs_f64() < 3.0 * ALIVE_EVERY);
+    let fresh =
+        std::fs::metadata(&l).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e.as_secs_f64() < 3.0 * ALIVE_EVERY);
     if fresh { LockState::Other } else { LockState::Free }
 }
 
@@ -203,7 +204,11 @@ pub fn file_name(p: &Path) -> String {
 
 /// `path` with extension `ext` if it has none of the drawing extensions.
 fn with_ext(path: PathBuf, ext: &str) -> PathBuf {
-    if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ext)) { path } else { doc::with_suffix(&path, &format!(".{ext}")) }
+    if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
+        path
+    } else {
+        doc::with_suffix(&path, &format!(".{ext}"))
+    }
 }
 
 impl ShapeApp {
@@ -225,7 +230,13 @@ impl ShapeApp {
 
     /// The recent files and save options to store under [`crate::FILES_KEY`].
     pub fn files_json(&self) -> String {
-        serde_json::to_string(&Stored { opts: self.files.opts.clone(), recent: self.files.recent.clone(), print: self.output.prefs.clone(), stencils: Some(self.stencil_prefs()) }).unwrap_or_default()
+        serde_json::to_string(&Stored {
+            opts: self.files.opts.clone(),
+            recent: self.files.recent.clone(),
+            print: self.output.prefs.clone(),
+            stencils: Some(self.stencil_prefs()),
+        })
+        .unwrap_or_default()
     }
 
     /// Use stored [`Self::files_json`].
@@ -293,15 +304,25 @@ impl ShapeApp {
         }
     }
 
-    /// The drawing is a new, empty, unchanged one: a file opened goes into this window.
+    /// The drawing is a new, empty one with nothing that would be lost (never saved or taken
+    /// from Visio, one page without shapes, no masters, data sets or reports of its own): a file
+    /// opened goes into this window, and closing it asks nothing.
     pub(crate) fn is_blank(&self) -> bool {
-        self.files.path.is_none() && !self.files.dirty && self.pages.len() == 1 && self.shapes.is_empty() && self.pages.iter().all(|p| p.shapes.is_empty())
+        self.files.path.is_none()
+            && self.files.imported.is_none()
+            && self.pages.len() == 1
+            && self.shapes.is_empty()
+            && self.pages.iter().all(|p| p.shapes.is_empty())
+            && self.doc_masters.is_empty()
+            && self.data_sets.is_empty()
+            && self.reports.is_empty()
     }
 
     /// Open `p` here if this window is blank, else in a new window; not if it is open elsewhere.
     fn open_where(&mut self, p: &Path, template: bool) {
         let template = template || doc::is_template(p);
-        if !template && let Some(cur) = &self.files.path
+        if !template
+            && let Some(cur) = &self.files.path
             && cur == p
         {
             return;
@@ -343,13 +364,28 @@ impl ShapeApp {
                     // A master is being edited: the page as it waits behind it.
                     PageFile { name: e.name.clone(), settings: settings.clone(), frame: e.frame.clone(), view: Some(view), shapes: shapes.to_vec() }
                 } else if i == self.current {
-                    PageFile { name: e.name.clone(), settings: self.page.clone(), frame: e.frame.clone(), view: Some(self.canvas.view), shapes: self.shapes.clone() }
+                    PageFile {
+                        name: e.name.clone(),
+                        settings: self.page.clone(),
+                        frame: e.frame.clone(),
+                        view: Some(self.canvas.view),
+                        shapes: self.shapes.clone(),
+                    }
                 } else {
                     PageFile { name: e.name.clone(), settings: e.settings.clone(), frame: e.frame.clone(), view: e.view, shapes: e.shapes.clone() }
                 }
             })
             .collect();
-        let meta = Meta { program: format!("ShapePilot {}", self.version), current: self.current, props: self.doc.clone(), styles: self.styles.clone(), protect: self.protect, data_sets: self.data_sets.clone(), reports: self.reports.clone(), ..Meta::default() };
+        let meta = Meta {
+            program: format!("ShapePilot {}", self.version),
+            current: self.current,
+            props: self.doc.clone(),
+            styles: self.styles.clone(),
+            protect: self.protect,
+            data_sets: self.data_sets.clone(),
+            reports: self.reports.clone(),
+            ..Meta::default()
+        };
         Drawing { meta, pages, frames: self.frames.clone(), masters: self.doc_masters.clone() }
     }
 
@@ -380,6 +416,10 @@ impl ShapeApp {
         match &self.files.saved {
             None => self.files.saved = Some(key),
             Some(s) => self.files.dirty = *s != key,
+        }
+        // An empty drawing has nothing to save.
+        if self.is_blank() {
+            self.files.dirty = false;
         }
     }
 
@@ -469,7 +509,10 @@ impl ShapeApp {
                     title: self.t("file.open"),
                     dir: self.files.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)),
                     name: String::new(),
-                    filters: vec![(self.t("file.filter_any"), vec![doc::EXT.into(), doc::TEMPLATE_EXT.into(), doc::VISIO_EXT.into()]), (self.t("file.filter_visio"), vec![doc::VISIO_EXT.into()])],
+                    filters: vec![
+                        (self.t("file.filter_any"), vec![doc::EXT.into(), doc::TEMPLATE_EXT.into(), doc::VISIO_EXT.into()]),
+                        (self.t("file.filter_visio"), vec![doc::VISIO_EXT.into()]),
+                    ],
                 };
                 if let Some(p) = self.ask_file(&ask) {
                     self.open_where(&p, false);
@@ -533,7 +576,8 @@ impl ShapeApp {
     /// Open a Visio drawing: it becomes a new ShapePilot drawing (saved as .spdx, exported back to
     /// Visio separately); the Visio file stays as it is.
     pub(crate) fn open_visio(&mut self, p: &Path) {
-        let result = std::fs::read(p).map_err(|e| e.to_string()).and_then(|b| crate::visio::import_vsdx(&b, &self.default_page, &self.t("st.picture")));
+        let result =
+            std::fs::read(p).map_err(|e| e.to_string()).and_then(|b| crate::visio::import_vsdx(&b, &self.default_page, &self.t("st.picture")));
         match result {
             Ok((mut d, rep)) => {
                 d.meta.props = crate::frames::DocProps { english: self.default_english, date_fmt: self.default_date, ..Default::default() };
@@ -640,7 +684,8 @@ impl ShapeApp {
             (None, Some(v)) => format!("{}.{}", v.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(), doc::EXT),
             (None, None) => format!("{}.{}", self.t("file.untitled"), doc::EXT),
         };
-        let ask = FileAsk { save: true, title: self.t("file.save_as"), dir, name, filters: vec![(self.t("file.filter_drawing"), vec![doc::EXT.into()])] };
+        let ask =
+            FileAsk { save: true, title: self.t("file.save_as"), dir, name, filters: vec![(self.t("file.filter_drawing"), vec![doc::EXT.into()])] };
         match self.ask_file(&ask) {
             Some(p) => self.save_to(&with_ext(p, doc::EXT), false),
             None => false,
@@ -649,7 +694,8 @@ impl ShapeApp {
 
     /// Save as template (into the template folder by default).
     pub(crate) fn save_template(&mut self) {
-        let stem = self.files.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| self.t("file.untitled"));
+        let stem =
+            self.files.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| self.t("file.untitled"));
         let dir = self.template_dir();
         if let Some(d) = &dir {
             let _ = std::fs::create_dir_all(d);
@@ -736,7 +782,9 @@ impl ShapeApp {
         let Some(dir) = self.files.data_dir.as_ref().map(|d| d.join("recovery")) else { return };
         let Ok(rd) = std::fs::read_dir(&dir) else { return };
         let own = format!("recovery-{}.spdx", std::process::id());
-        let fresh = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e.as_secs_f64() < 3.0 * ALIVE_EVERY);
+        let fresh = |p: &Path| {
+            std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e.as_secs_f64() < 3.0 * ALIVE_EVERY)
+        };
         let mut found = Vec::new();
         for e in rd.flatten() {
             let p = e.path();
@@ -800,21 +848,26 @@ impl ShapeApp {
         let lang = self.lang;
         if let Some(after) = self.files.ask.clone() {
             let mut choice = None;
-            egui::Window::new(tr(lang, "file.ask_title")).id(egui::Id::new("sp_ask_save")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-                ui.label(tr(lang, "file.ask").replace("{}", &self.doc_name()));
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button(tr(lang, "file.ask_save")).clicked() {
-                        choice = Some(0);
-                    }
-                    if ui.button(tr(lang, "file.ask_discard")).clicked() {
-                        choice = Some(1);
-                    }
-                    if ui.button(tr(lang, "dlg.cancel")).clicked() {
-                        choice = Some(2);
-                    }
+            egui::Window::new(tr(lang, "file.ask_title"))
+                .id(egui::Id::new("sp_ask_save"))
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ctx, |ui| {
+                    ui.label(tr(lang, "file.ask").replace("{}", &self.doc_name()));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(tr(lang, "file.ask_save")).clicked() {
+                            choice = Some(0);
+                        }
+                        if ui.button(tr(lang, "file.ask_discard")).clicked() {
+                            choice = Some(1);
+                        }
+                        if ui.button(tr(lang, "dlg.cancel")).clicked() {
+                            choice = Some(2);
+                        }
+                    });
                 });
-            });
             match choice {
                 Some(0) => {
                     self.files.ask = None;
@@ -832,24 +885,29 @@ impl ShapeApp {
         }
         if let Some(r) = self.files.recovery.first().cloned() {
             let mut choice = None;
-            egui::Window::new(tr(lang, "file.recover_title")).id(egui::Id::new("sp_recover")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-                ui.label(tr(lang, "file.recover"));
-                ui.add_space(4.0);
-                let name = r.original.as_deref().map(file_name).unwrap_or_else(|| tr(lang, "file.untitled").to_string());
-                ui.strong(name);
-                if let Some(t) = std::fs::metadata(&r.file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()) {
-                    ui.label(RichText::new(tr(lang, "file.recover_age").replace("{}", &(t.as_secs() / 60).to_string())).small().weak());
-                }
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button(tr(lang, "file.recover_yes")).clicked() {
-                        choice = Some(true);
+            egui::Window::new(tr(lang, "file.recover_title"))
+                .id(egui::Id::new("sp_recover"))
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ctx, |ui| {
+                    ui.label(tr(lang, "file.recover"));
+                    ui.add_space(4.0);
+                    let name = r.original.as_deref().map(file_name).unwrap_or_else(|| tr(lang, "file.untitled").to_string());
+                    ui.strong(name);
+                    if let Some(t) = std::fs::metadata(&r.file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()) {
+                        ui.label(RichText::new(tr(lang, "file.recover_age").replace("{}", &(t.as_secs() / 60).to_string())).small().weak());
                     }
-                    if ui.button(tr(lang, "file.recover_no")).clicked() {
-                        choice = Some(false);
-                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(tr(lang, "file.recover_yes")).clicked() {
+                            choice = Some(true);
+                        }
+                        if ui.button(tr(lang, "file.recover_no")).clicked() {
+                            choice = Some(false);
+                        }
+                    });
                 });
-            });
             match choice {
                 Some(true) => {
                     self.files.recovery.remove(0);
@@ -878,11 +936,16 @@ impl ShapeApp {
         }
         if let Some(e) = self.files.error.clone() {
             let mut ok = false;
-            egui::Window::new(tr(lang, "file.error_title")).id(egui::Id::new("sp_file_error")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-                ui.label(e);
-                ui.add_space(8.0);
-                ok = ui.button(tr(lang, "dlg.ok")).clicked();
-            });
+            egui::Window::new(tr(lang, "file.error_title"))
+                .id(egui::Id::new("sp_file_error"))
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ctx, |ui| {
+                    ui.label(e);
+                    ui.add_space(8.0);
+                    ok = ui.button(tr(lang, "dlg.ok")).clicked();
+                });
             if ok {
                 self.files.error = None;
             }
@@ -954,7 +1017,8 @@ impl ShapeApp {
                         }
                         let exists = r.path.is_file();
                         ui.horizontal(|ui| {
-                            let pin = crate::widgets::icon_button(ui, if r.pinned { "pin" } else { "pin-off" }, true).on_hover_text(tr(lang, if r.pinned { "file.unpin" } else { "file.pin" }));
+                            let pin = crate::widgets::icon_button(ui, if r.pinned { "pin" } else { "pin-off" }, true)
+                                .on_hover_text(tr(lang, if r.pinned { "file.unpin" } else { "file.pin" }));
                             if pin.clicked() {
                                 act = Some(FileAct::Pin(r.path.clone()));
                             }
@@ -1234,8 +1298,21 @@ impl ShapeApp {
     pub(crate) fn export_visio(&mut self) {
         let d = self.drawing();
         let dir = self.files.path.as_ref().or(self.files.imported.as_ref()).and_then(|p| p.parent().map(Path::to_path_buf));
-        let stem = self.files.path.as_ref().or(self.files.imported.as_ref()).and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| self.t("file.untitled"));
-        let ask = FileAsk { save: true, title: self.t("file.export_visio"), dir, name: format!("{stem}.vsdx"), filters: vec![(self.t("file.filter_visio"), vec!["vsdx".into()])] };
+        let stem = self
+            .files
+            .path
+            .as_ref()
+            .or(self.files.imported.as_ref())
+            .and_then(|p| p.file_stem())
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| self.t("file.untitled"));
+        let ask = FileAsk {
+            save: true,
+            title: self.t("file.export_visio"),
+            dir,
+            name: format!("{stem}.vsdx"),
+            filters: vec![(self.t("file.filter_visio"), vec!["vsdx".into()])],
+        };
         let Some(path) = self.ask_file(&ask) else { return };
         let path = with_ext(path, "vsdx");
         // Background pages: one per frame (and paper size) the pages use.
@@ -1268,7 +1345,11 @@ impl ShapeApp {
         }
         // Text along an outline: Visio has none, so each character becomes a turned text shape.
         let (styles, protect) = (self.styles.clone(), self.protect);
-        let converted: Vec<Vec<crate::shapes::Shape>> = d.pages.iter().map(|p| self.last_ctx.as_ref().map_or_else(|| p.shapes.clone(), |c| crate::richtext::letters_for_export(c, &p.shapes, &self.fonts))).collect();
+        let converted: Vec<Vec<crate::shapes::Shape>> = d
+            .pages
+            .iter()
+            .map(|p| self.last_ctx.as_ref().map_or_else(|| p.shapes.clone(), |c| crate::richtext::letters_for_export(c, &p.shapes, &self.fonts)))
+            .collect();
         let pages: Vec<cadcraft_shapes::visio_out::OutPage<'_>> = d
             .pages
             .iter()
@@ -1276,7 +1357,10 @@ impl ShapeApp {
             .zip(&converted)
             .map(|((p, b), shapes)| cadcraft_shapes::visio_out::OutPage { name: &p.name, settings: &p.settings, shapes, background: *b })
             .collect();
-        let to_png = |b: &[u8]| crate::pictures::rgba(b).and_then(|(px, (w, h))| crate::pictures::png_of(&egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px)));
+        let to_png = |b: &[u8]| {
+            crate::pictures::rgba(b)
+                .and_then(|(px, (w, h))| crate::pictures::png_of(&egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px)))
+        };
         match cadcraft_shapes::visio_out::export_vsdx_doc(&pages, &backs, &styles, protect, &to_png) {
             Ok((bytes, rep)) => match std::fs::write(&path, bytes) {
                 Ok(()) => {
@@ -1287,7 +1371,12 @@ impl ShapeApp {
                         .replace("{c}", &rep.connectors.to_string())
                         .replace("{b}", &rep.pictures.to_string())
                         .replace("{f}", &rep.foreign.to_string());
-                    for (n, id) in [(rep.lines_dropped, "visio.lines_dropped"), (rep.loose, "visio.loose"), (rep.converted, "visio.converted"), (rep.missing, "visio.missing")] {
+                    for (n, id) in [
+                        (rep.lines_dropped, "visio.lines_dropped"),
+                        (rep.loose, "visio.loose"),
+                        (rep.converted, "visio.converted"),
+                        (rep.missing, "visio.missing"),
+                    ] {
                         if n > 0 {
                             msg.push_str(" · ");
                             msg.push_str(&self.t(id).replace("{n}", &n.to_string()));

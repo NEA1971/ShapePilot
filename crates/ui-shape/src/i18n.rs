@@ -828,7 +828,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("fmt.size.large", "groß", "large"),
     ("fmt.radius", "Eckenradius", "Corner radius"),
     ("fmt.font", "Schriftart", "Font"),
-    ("fmt.font_builtin", "(eingebaute Schrift)", "(built-in font)"),
+    ("fmt.font_builtin", "Standard", "default"),
     ("fmt.font_wait", "Schriften werden gesucht …", "Looking for fonts …"),
     ("fmt.size", "Größe", "Size"),
     ("fmt.style", "Schnitt", "Style"),

@@ -727,7 +727,7 @@ impl ShapeApp {
                         ui.separator();
                         ui.label(RichText::new(tr(lang, "datax.columns")).strong());
                         let avail: Vec<String> = SPECIAL.iter().map(|s| (*s).to_string()).chain(fields.iter().map(|(n, _)| n.clone())).collect();
-                        egui::ScrollArea::vertical().id_salt("sp_rep_cols").max_height(160.0).show(ui, |ui| {
+                        egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("sp_rep_cols").max_height(160.0).show(ui, |ui| {
                             egui::Grid::new("sp_rep_cols_g").num_columns(2).show(ui, |ui| {
                                 for (k, c) in avail.iter().enumerate() {
                                     let mut on = r.columns.contains(c);

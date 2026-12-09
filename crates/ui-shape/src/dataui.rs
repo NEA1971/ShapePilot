@@ -510,7 +510,7 @@ impl ShapeApp {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(170.0);
-                egui::ScrollArea::vertical().id_salt((salt, "list")).max_height(260.0).show(ui, |ui| {
+                egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt((salt, "list")).max_height(260.0).show(ui, |ui| {
                     if rows.is_empty() {
                         ui.label(RichText::new(tr(lang, "data.no_fields")).small().weak());
                     }
@@ -1142,7 +1142,7 @@ impl ShapeApp {
                     ui.vertical(|ui| {
                         ui.set_width(230.0);
                         ui.label(RichText::new(tr(lang, "fld.field")).strong());
-                        egui::ScrollArea::vertical().id_salt("sp_fld_items").max_height(220.0).show(ui, |ui| {
+                        egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("sp_fld_items").max_height(220.0).show(ui, |ui| {
                             if items.is_empty() && d.cat == 0 {
                                 ui.label(RichText::new(tr(lang, "data.none_here")).small().weak());
                             }
