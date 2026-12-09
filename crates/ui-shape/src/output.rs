@@ -794,8 +794,13 @@ impl ShapeApp {
         let routing = settings.routing;
         let jumps = crate::route::jumps(&shapes, &routing);
         for s in &shapes {
+            // Shapes on layers that are not printed stay off paper and PDF.
+            if !settings.layers.printed(&s.layers) {
+                continue;
+            }
             let j = jumps.get(&s.id).map(|list| crate::format::Jumps { list, routing: &routing });
-            crate::format::paint_shape_jumping(&painter, &styled(s, mode), &to64, z, &self.fonts, false, exact, j);
+            let coloured = crate::sheetui::layer_colored(&settings.layers, s);
+            crate::format::paint_shape_jumping(&painter, &styled(coloured.as_ref().unwrap_or(s), mode), &to64, z, &self.fonts, false, exact, j);
         }
         let out = ctx.graphics(|g| g.get(layer).map(|l| l.all_entries().map(|c| c.shape.clone()).collect()).unwrap_or_default());
         ((w, h), out)

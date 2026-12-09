@@ -383,6 +383,79 @@ fn own_cell<'a>(el: &'a Node, name: &str) -> Option<&'a str> {
     el.all("Cell").find(|c| c.attr("N") == Some(name)).and_then(|c| c.attr("V"))
 }
 
+/// Protection, behaviour, layers and special fields of a shape element (its own cells).
+fn sheet_of(el: &Node, s: &mut Shape) {
+    let on = |n: &str| own_cell(el, n).is_some_and(|v| num(Some(v), 0.0) > 0.5);
+    let l = &mut s.lock;
+    l.width = on("LockWidth");
+    l.height = on("LockHeight");
+    l.aspect = on("LockAspect");
+    l.x = on("LockMoveX");
+    l.y = on("LockMoveY");
+    l.rotate = on("LockRotate");
+    l.begin = on("LockBegin");
+    l.end = on("LockEnd");
+    l.text = on("LockTextEdit");
+    l.format = on("LockFormat");
+    l.delete = on("LockDelete");
+    l.select = on("LockSelect");
+    if let Some(m) = own_cell(el, "LayerMember") {
+        s.layers = m.split(';').filter_map(|x| x.trim().parse().ok()).take(100).collect();
+    }
+    let b = &mut s.behavior;
+    if let Some(v) = own_cell(el, "SelectMode") {
+        b.group_select = match num(Some(v), 1.0) as i64 {
+            0 => crate::sheet::GroupSelect::GroupOnly,
+            2 => crate::sheet::GroupSelect::MembersFirst,
+            _ => crate::sheet::GroupSelect::GroupFirst,
+        };
+    }
+    b.group_text = own_cell(el, "IsTextEditTarget").is_none_or(|v| num(Some(v), 1.0) > 0.5);
+    b.handles = !on("NoObjHandles");
+    if let Some(f) = own_formula(el, "EventDblClick") {
+        let u = f.to_uppercase();
+        b.double_click = if u.contains("OPENGROUPWIN") {
+            crate::sheet::DoubleClick::OpenGroup
+        } else if let Some(i) = u.find("GOTOPAGE(") {
+            let rest = &f[i + 9..];
+            crate::sheet::DoubleClick::Page(rest.trim_end_matches(')').trim_matches('"').chars().take(200).collect())
+        } else if f.trim() == "0" || u.contains("NOEVENT") {
+            crate::sheet::DoubleClick::Nothing
+        } else {
+            crate::sheet::DoubleClick::EditText
+        };
+    }
+    let t = |n: &str| el.first(n).map(|d| d.text().chars().take(2000).collect::<String>()).unwrap_or_default();
+    s.special = crate::sheet::Special { data1: t("Data1"), data2: t("Data2"), data3: t("Data3"), help: String::new() };
+    let st = |n: &str| el.attr(n).and_then(|v| v.parse().ok());
+    s.styles = crate::sheet::StyleRefs { line: st("LineStyle"), fill: st("FillStyle"), text: st("TextStyle") };
+}
+
+/// The styles of a document (Visio: StyleSheets).
+fn styles_of(doc: &Doc) -> Vec<crate::sheet::StyleDef> {
+    let has = |n: &Node, names: &[&str]| n.all("Cell").any(|c| c.attr("N").is_some_and(|x| names.contains(&x)));
+    let mut v: Vec<crate::sheet::StyleDef> = doc
+        .sheets
+        .iter()
+        .filter_map(|(id, n)| {
+            let id: u32 = id.parse().ok()?;
+            let own: u32 = id;
+            let parent = ["LineStyle", "FillStyle", "TextStyle"].iter().filter_map(|a| n.attr(a).and_then(|v| v.parse::<u32>().ok())).find(|p| *p != own);
+            Some(crate::sheet::StyleDef {
+                id,
+                name: n.attr("NameU").or_else(|| n.attr("Name")).unwrap_or("Style").chars().take(200).collect(),
+                based_on: parent,
+                line: has(n, &["LineWeight", "LineColor", "LinePattern"]),
+                fill: has(n, &["FillForegnd", "FillPattern", "FillBkgnd"]),
+                text: section(n, "Character").is_some(),
+                style: style_of(doc, n),
+            })
+        })
+        .collect();
+    v.sort_by_key(|s| s.id);
+    v
+}
+
 /// The formula of a cell of `el` (attribute F), if it has one.
 fn own_formula<'a>(el: &'a Node, name: &str) -> Option<&'a str> {
     el.all("Cell").find(|c| c.attr("N") == Some(name)).and_then(|c| c.attr("F"))
@@ -1263,6 +1336,7 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
     if s.rich.links.is_empty() {
         s.rich.links = links_of(el);
     }
+    sheet_of(el, &mut s);
     s.sanitize();
     Some(s)
 }
@@ -1673,6 +1747,33 @@ fn page_settings(sheet: Option<&Node>, base: &crate::page::PageSettings) -> crat
     use crate::page::PaperFormat;
     let mut p = base.clone();
     let Some(sh) = sheet else { return p };
+    // Layers: rows of the Layer section, numbered by their index.
+    p.layers = crate::sheet::Layers::default();
+    if let Some(sec) = section(sh, "Layer") {
+        for r in sec.all("Row") {
+            let v = |n: &str| own_cell(r, n);
+            let on = |n: &str, d: f64| num(v(n), d) > 0.5;
+            let color = v("Color").filter(|c| c.starts_with('#') && c.len() == 7).and_then(|c| {
+                let x = u32::from_str_radix(&c[1..], 16).ok()?;
+                Some([(x >> 16) as u8, (x >> 8) as u8, x as u8])
+            });
+            let id = ix(r).max(0) as u32;
+            p.layers.list.push(crate::sheet::Layer {
+                id,
+                name: v("Name").or_else(|| v("NameUniv")).unwrap_or("Ebene").chars().take(200).collect(),
+                visible: on("Visible", 1.0),
+                print: on("Print", 1.0),
+                locked: on("Lock", 0.0),
+                snap: on("Snap", 1.0),
+                glue: on("Glue", 1.0),
+                color,
+                transparency: (num(v("ColorTrans"), 0.0) * 100.0).clamp(0.0, 100.0) as u8,
+            });
+            if on("Active", 0.0) {
+                p.layers.active = Some(id);
+            }
+        }
+    }
     // Visio measures a scaled page in drawing units; the paper is that divided by the scale.
     let k = drawing_scale(Some(sh));
     let (w, h) = ((cell_num(sh, "PageWidth", 0.0) * IN / k) as f32, (cell_num(sh, "PageHeight", 0.0) * IN / k) as f32);
@@ -1949,7 +2050,7 @@ pub fn import_vsdx(bytes: &[u8], page: &crate::page::PageSettings, picture: &str
     if out.is_empty() {
         return Err("die Visio-Zeichnung enthält keine Seiten".into());
     }
-    let meta = crate::doc::Meta { pages: Vec::new(), ..crate::doc::Meta::default() };
+    let meta = crate::doc::Meta { pages: Vec::new(), styles: styles_of(cx.doc), ..crate::doc::Meta::default() };
     Ok((crate::doc::Drawing { meta, pages: out, frames: Vec::new(), masters: stencil }, rep))
 }
 

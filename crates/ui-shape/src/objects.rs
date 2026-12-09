@@ -119,6 +119,7 @@ impl ShapeApp {
     pub(crate) fn undo(&mut self) {
         if let Some(s) = self.history.undo(self.shapes.clone()) {
             self.shapes = s;
+            self.tsheet.fresh = true;
             self.keep_selection_valid();
         }
     }
@@ -126,6 +127,7 @@ impl ShapeApp {
     pub(crate) fn redo(&mut self) {
         if let Some(s) = self.history.redo(self.shapes.clone()) {
             self.shapes = s;
+            self.tsheet.fresh = true;
             self.keep_selection_valid();
         }
     }
@@ -207,13 +209,18 @@ impl ShapeApp {
         if self.sel.is_empty() {
             return;
         }
+        let ok = self.deletable();
+        if ok.is_empty() {
+            return;
+        }
         self.remember();
         let sel = std::mem::take(&mut self.sel);
-        self.shapes.retain(|s| !sel.contains(&s.id));
+        self.shapes.retain(|s| !(sel.contains(&s.id) && ok.contains(&s.id)));
+        self.sel = sel.into_iter().filter(|id| !ok.contains(id)).collect();
     }
 
     pub(crate) fn select_all_shapes(&mut self) {
-        self.sel = self.shapes.iter().map(|s| s.id).collect();
+        self.sel = self.shapes.iter().filter(|s| self.pickable(s)).map(|s| s.id).collect();
     }
 
     /// Move the selection by `d` page mm (arrow keys).
@@ -267,7 +274,7 @@ impl ShapeApp {
         let near: Vec<&Shape> = self
             .shapes
             .iter()
-            .filter(|s| !exclude.contains(&s.id))
+            .filter(|s| !exclude.contains(&s.id) && self.page.layers.snaps(&s.layers) && self.page.layers.visible(&s.layers))
             .filter(|s| {
                 let (x0, y0, x1, y1) = s.bounds();
                 r.0 >= x0 - reach && r.0 <= x1 + reach && r.1 >= y0 - reach && r.1 <= y1 + reach
@@ -482,12 +489,12 @@ impl ShapeApp {
 
     fn shape_at(&self, p: shapes::P) -> Option<u64> {
         let tol = f64::from(PICK_PX / self.canvas.view.zoom.max(page::ZOOM_MIN));
-        self.shapes.iter().rev().find(|s| s.hit(p, tol)).map(|s| s.id)
+        self.shapes.iter().rev().find(|s| self.pickable(s) && s.hit(p, tol)).map(|s| s.id)
     }
 
     /// The handle of the single selected shape under screen position `p`.
     fn handle_at(&self, center: (f32, f32), p: Pos2) -> Option<(u64, Handle)> {
-        let s = self.selected_shape()?;
+        let s = self.selected_shape().filter(|s| s.behavior.handles)?;
         let rot_mm = f64::from(ROT_PX / self.canvas.view.zoom.max(page::ZOOM_MIN));
         s.handles(rot_mm).into_iter().find_map(|(h, q)| {
             let sp = self.canvas.view.to_screen(center, p32(q));
@@ -518,7 +525,7 @@ impl ShapeApp {
         if let Some(id) = tip
             && let Some(s) = self.shapes.iter().find(|s| s.id == id)
         {
-            let name = self.shape_name(s);
+            let name = if s.special.help.trim().is_empty() { self.shape_name(s) } else { format!("{}\n{}", self.shape_name(s), s.special.help.trim()) };
             let links = self.shape_links(id);
             if links.is_empty() {
                 resp.clone().on_hover_text_at_pointer(name);
@@ -872,7 +879,9 @@ impl ShapeApp {
         if resp.double_clicked()
             && let Some(id) = hit
         {
-            self.start_text_edit(id);
+            if !self.double_click(id) {
+                self.start_text_edit(id);
+            }
             return true;
         }
         if resp.clicked() {
@@ -979,7 +988,7 @@ impl ShapeApp {
                     .iter()
                     .filter(|s| {
                         let (bx0, by0, bx1, by1) = s.bounds();
-                        bx0 >= x0 && bx1 <= x1 && by0 >= y0 && by1 <= y1
+                        bx0 >= x0 && bx1 <= x1 && by0 >= y0 && by1 <= y1 && self.pickable(s)
                     })
                     .map(|s| s.id)
                     .collect();
@@ -1001,6 +1010,7 @@ impl ShapeApp {
         self.remember();
         s.id = self.new_id();
         s.style = if s.kind == Kind::Text { self.default_style.for_text() } else { self.default_style.clone() };
+        self.on_active_layer(&mut s);
         s.sanitize();
         let id = s.id;
         self.shapes.push(s);
@@ -1014,6 +1024,10 @@ impl ShapeApp {
     }
 
     pub(crate) fn start_text_edit(&mut self, id: u64) {
+        if self.shapes.iter().any(|s| s.id == id && s.lock.text) {
+            self.set_status(self.t("lock.no_text"));
+            return;
+        }
         if let Some(s) = self.shapes.iter().find(|s| s.id == id).cloned() {
             self.text_edit = Some((id, s.text.clone(), true));
             self.sel = vec![id];
@@ -1058,9 +1072,13 @@ impl ShapeApp {
         let routing = self.page.routing;
         let jumps = crate::route::jumps(&self.shapes, &routing);
         for s in &self.shapes {
+            if !self.page.layers.visible(&s.layers) {
+                continue;
+            }
             let editing = self.text_edit.as_ref().is_some_and(|t| t.0 == s.id);
             let j = jumps.get(&s.id).map(|list| crate::format::Jumps { list, routing: &routing });
-            crate::format::paint_shape_jumping(painter, s, &to, zoom, &self.fonts, editing, false, j);
+            let coloured = self.layer_colored(s);
+            crate::format::paint_shape_jumping(painter, coloured.as_ref().unwrap_or(s), &to, zoom, &self.fonts, editing, false, j);
         }
     }
 
@@ -1137,7 +1155,7 @@ impl ShapeApp {
             }
         }
         // With the text block tool the shape's own handles give way to those of its text block.
-        if let Some(s) = self.selected_shape().filter(|_| !self.tb_tool && !self.pts_tool) {
+        if let Some(s) = self.selected_shape().filter(|s| !self.tb_tool && !self.pts_tool && s.behavior.handles) {
             let rot_mm = f64::from(ROT_PX / v.zoom.max(page::ZOOM_MIN));
             for (h, p) in s.handles(rot_mm) {
                 let q = to(p);

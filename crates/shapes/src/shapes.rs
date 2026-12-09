@@ -95,6 +95,25 @@ pub struct Shape {
     /// Formats for parts of the text, paragraph formats, hyperlinks, text along the outline.
     #[serde(default, skip_serializing_if = "crate::rich::Rich::is_empty")]
     pub rich: crate::rich::Rich,
+    /// The styles its line, fill and text come from.
+    #[serde(default, skip_serializing_if = "crate::sheet::StyleRefs::is_empty")]
+    pub styles: crate::sheet::StyleRefs,
+    /// The layers of its page it is on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<u32>,
+    /// What of it is protected.
+    #[serde(default, skip_serializing_if = "is_unlocked")]
+    pub lock: crate::sheet::Lock,
+    /// How it behaves (handles, groups, double click).
+    #[serde(default, skip_serializing_if = "crate::sheet::Behavior::is_default")]
+    pub behavior: crate::sheet::Behavior,
+    /// Its free fields (Format › Special).
+    #[serde(default, skip_serializing_if = "crate::sheet::Special::is_empty")]
+    pub special: crate::sheet::Special,
+}
+
+fn is_unlocked(l: &crate::sheet::Lock) -> bool {
+    !l.any()
 }
 
 /// One shape data field (Visio: a row of the Property section).
@@ -296,6 +315,11 @@ impl Shape {
                 image: None,
                 foreign: None,
                 rich: Default::default(),
+                styles: Default::default(),
+                layers: Vec::new(),
+                lock: Default::default(),
+                behavior: Default::default(),
+                special: Default::default(),
             },
         }
     }
@@ -328,6 +352,11 @@ impl Shape {
             image: None,
             foreign: None,
             rich: Default::default(),
+                styles: Default::default(),
+                layers: Vec::new(),
+                lock: Default::default(),
+                behavior: Default::default(),
+                special: Default::default(),
         }
     }
 
@@ -1232,6 +1261,12 @@ impl Shape {
             self.text.truncate(cut);
         }
         self.rich.clamp(self.text.chars().count());
+        self.layers.truncate(100);
+        for t in [&mut self.special.data1, &mut self.special.data2, &mut self.special.data3, &mut self.special.help] {
+            if t.len() > 4000 {
+                *t = t.chars().take(2000).collect();
+            }
+        }
         self.rich.runs.truncate(10_000);
         self.rich.paras.truncate(10_000);
         self.rich.links.truncate(100);

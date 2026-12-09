@@ -349,7 +349,7 @@ impl ShapeApp {
                 }
             })
             .collect();
-        let meta = Meta { program: format!("ShapePilot {}", self.version), current: self.current, props: self.doc.clone(), ..Meta::default() };
+        let meta = Meta { program: format!("ShapePilot {}", self.version), current: self.current, props: self.doc.clone(), styles: self.styles.clone(), protect: self.protect, ..Meta::default() };
         Drawing { meta, pages, frames: self.frames.clone(), masters: self.doc_masters.clone() }
     }
 
@@ -409,6 +409,9 @@ impl ShapeApp {
         self.frames = d.frames;
         self.doc_masters = d.masters;
         self.doc = d.meta.props;
+        self.styles = if d.meta.styles.is_empty() { crate::sheet::default_styles(self.doc.english) } else { d.meta.styles };
+        self.protect = d.meta.protect;
+        self.tsheet.fresh = true;
         self.next_id = max_id + 1;
         self.sel.clear();
         self.obj_drag = None;
@@ -1250,6 +1253,7 @@ impl ShapeApp {
             page_back.push(Some(keys.len() - 1));
         }
         // Text along an outline: Visio has none, so each character becomes a turned text shape.
+        let (styles, protect) = (self.styles.clone(), self.protect);
         let converted: Vec<Vec<crate::shapes::Shape>> = d.pages.iter().map(|p| self.last_ctx.as_ref().map_or_else(|| p.shapes.clone(), |c| crate::richtext::letters_for_export(c, &p.shapes, &self.fonts))).collect();
         let pages: Vec<cadcraft_shapes::visio_out::OutPage<'_>> = d
             .pages
@@ -1259,7 +1263,7 @@ impl ShapeApp {
             .map(|((p, b), shapes)| cadcraft_shapes::visio_out::OutPage { name: &p.name, settings: &p.settings, shapes, background: *b })
             .collect();
         let to_png = |b: &[u8]| crate::pictures::rgba(b).and_then(|(px, (w, h))| crate::pictures::png_of(&egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px)));
-        match cadcraft_shapes::visio_out::export_vsdx(&pages, &backs, &to_png) {
+        match cadcraft_shapes::visio_out::export_vsdx_doc(&pages, &backs, &styles, protect, &to_png) {
             Ok((bytes, rep)) => match std::fs::write(&path, bytes) {
                 Ok(()) => {
                     let mut msg = self

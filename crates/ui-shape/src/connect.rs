@@ -64,6 +64,10 @@ impl ShapeApp {
         if !self.toggles.contains("glue.enabled") {
             return (None, p);
         }
+        // Shapes on layers without gluing (or hidden) take no connectors.
+        let mut skip = skip.to_vec();
+        skip.extend(self.shapes.iter().filter(|s| !self.page.layers.glues(&s.layers) || !self.page.layers.visible(&s.layers)).map(|s| s.id));
+        let skip = skip.as_slice();
         if self.toggles.contains("glue.to_connection_points")
             && let Some(g) = glue::glue_at(&self.shapes, p, skip)
         {
@@ -152,6 +156,7 @@ impl ShapeApp {
         }
         let mut skip = moving.to_vec();
         skip.extend(glue::followers(&self.shapes, moving));
+        skip.extend(self.shapes.iter().filter(|s| !self.page.layers.snaps(&s.layers) || !self.page.layers.visible(&s.layers)).map(|s| s.id));
         let own: Vec<P> = orig.iter().filter(|s| moving.contains(&s.id) && s.link.is_none()).flat_map(Shape::conn_points).take(2000).collect();
         if own.is_empty() {
             return None;

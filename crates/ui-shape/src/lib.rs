@@ -27,6 +27,7 @@ mod preview;
 mod shapeops;
 mod raster;
 mod richtext;
+mod sheetui;
 mod textui;
 mod format;
 mod framedlg;
@@ -41,6 +42,7 @@ pub mod i18n;
 pub mod icons;
 pub use cadcraft_shapes::page;
 pub use cadcraft_shapes::rich;
+pub use cadcraft_shapes::sheet;
 pub use cadcraft_shapes::route;
 pub use cadcraft_shapes::shapes;
 pub use cadcraft_shapes::stencil;
@@ -274,6 +276,12 @@ pub struct ShapeApp {
     opsui: shapeops::OpsUi,
     /// Text work: formats in the editor, hyperlinks, Find and Replace, text along outlines.
     tui: textui::TextUi,
+    /// Styles, layers, protection, behaviour: windows and held values.
+    tsheet: sheetui::SheetUi,
+    /// The drawing's styles.
+    styles: Vec<sheet::StyleDef>,
+    /// Styles and layers protected.
+    protect: bool,
     /// The window's context, for work outside a frame (text sizes).
     last_ctx: Option<egui::Context>,
 }
@@ -377,6 +385,9 @@ impl ShapeApp {
             route_seen: None,
             opsui: shapeops::OpsUi::default(),
             tui: textui::TextUi::default(),
+            tsheet: sheetui::SheetUi::default(),
+            styles: sheet::default_styles(lang == Lang::En),
+            protect: false,
             last_ctx: None,
         }
     }
@@ -581,6 +592,7 @@ impl ShapeApp {
         self.dialogs(ui.ctx());
         self.ops_frame(ui.ctx());
         self.text_windows(ui.ctx());
+        self.sheet_windows(ui.ctx());
         self.system_frame(ui.ctx());
         self.frame_manager(ui.ctx());
         self.props_dialog(ui.ctx());
@@ -598,6 +610,8 @@ impl ShapeApp {
             self.run(&id);
         }
         self.glue_frame();
+        // Protection: what was changed against it goes back.
+        self.hold_locks();
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
@@ -955,6 +969,7 @@ impl ShapeApp {
             // The language is chosen in its menu; the command itself only opens it.
             "tools.language" => {}
             other if self.run_text(other) => {}
+            other if self.run_sheet(other) => {}
             other if self.run_op(other) => {}
             _ => self.status = Some(format!("{}: {}", tr(self.lang, id).trim_end_matches('…'), self.t("status.soon"))),
         }
@@ -1330,6 +1345,10 @@ impl ShapeApp {
 
     /// Font name or font size of the selected shapes; `value` is shown without a selection.
     fn combo(&mut self, ui: &mut egui::Ui, id: &str, value: &str, width: f32) {
+        if id.starts_with("style.") {
+            self.style_combo(ui, id, width);
+            return;
+        }
         let t = self.first_text();
         let mut pick: Option<Box<dyn Fn(&mut style::Style)>> = None;
         let lang = self.lang;

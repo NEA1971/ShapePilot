@@ -96,6 +96,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("format.double_click", "mouse-pointer-click"),
     c("format.protection", "lock"),
     c("format.special", "sliders-horizontal"),
+    c("shape.layer", "layers"),
     // Arrange
     c("shape.front", "bring-to-front"),
     c("shape.back", "send-to-back"),
@@ -299,6 +300,14 @@ pub fn is_active(id: &str) -> bool {
                 | "font.subscript"
                 | "para.bullets"
                 | "format.text_path"
+                | "format.style"
+                | "format.style_define"
+                | "format.behavior"
+                | "format.double_click"
+                | "format.protection"
+                | "format.special"
+                | "edit.layers"
+                | "shape.layer"
                 | "ops.union"
                 | "ops.combine"
                 | "ops.fragment"
@@ -590,7 +599,7 @@ pub const TABS: &[Tab] = &[
         title: "tab.format",
         groups: &[
             Group { title: "grp.shape_format", items: &[Small(&["format.text", "format.line", "format.fill"]), Small(&["format.corners", "format.shadow"])] },
-            Group { title: "grp.styles", items: &[Small(&["format.style", "format.style_define"])] },
+            Group { title: "grp.styles", items: &[Stack(&[&[Combo("style.line", "", 120.0)], &[Combo("style.fill", "", 120.0)], &[Combo("style.text", "", 120.0)]]), Small(&["format.style", "format.style_define", "shape.layer"])] },
             Group {
                 title: "grp.behavior_protection",
                 items: &[Small(&["format.behavior", "format.double_click"]), Small(&["format.protection", "format.special"])],
@@ -762,6 +771,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("edit.replace"),
             S,
             M("edit.layers"),
+            M("shape.layer"),
         ],
     ),
     (

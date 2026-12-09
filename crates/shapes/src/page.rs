@@ -337,6 +337,9 @@ pub struct PageSettings {
     pub cline_color: [u8; 4],
     /// Layout und Linienführung: connectors around shapes, crossings.
     pub routing: crate::route::Routing,
+    /// The page's layers.
+    #[serde(skip_serializing_if = "crate::sheet::Layers::is_empty")]
+    pub layers: crate::sheet::Layers,
 }
 
 impl Default for PageSettings {
@@ -354,6 +357,7 @@ impl Default for PageSettings {
             clines: Vec::new(),
             cline_color: [180, 40, 160, 210],
             routing: crate::route::Routing::default(),
+            layers: crate::sheet::Layers::default(),
         }
     }
 }

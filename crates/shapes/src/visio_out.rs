@@ -626,7 +626,9 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
     } else {
         "Shape"
     };
-    let _ = write!(o, "<Shape ID='{vid}' Type='{ty}' LineStyle='0' FillStyle='0' TextStyle='0'>");
+    let sid = |v: Option<u32>| v.filter(|x| STYLE_IDS.with(|ids| ids.borrow().contains(x))).map_or(0, style_vid);
+    let _ = write!(o, "<Shape ID='{vid}' Type='{ty}' LineStyle='{}' FillStyle='{}' TextStyle='{}'>", sid(s.styles.line), sid(s.styles.fill), sid(s.styles.text));
+    sheet_cells(o, s);
     let mut secs = String::new();
     // Placement. A 1-D shape (line, connector) runs from its begin to its end.
     let (w_mm, h_mm, angle, outline_local): (f64, f64, f64, Vec<P>);
@@ -869,6 +871,11 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
         secs.push_str("</Section>");
     }
     o.push_str(&secs);
+    for (n, v) in [("Data1", &s.special.data1), ("Data2", &s.special.data2), ("Data3", &s.special.data3)] {
+        if !v.is_empty() {
+            let _ = write!(o, "<{n}>{}</{n}>", esc(v));
+        }
+    }
     // The picture or kept data itself.
     if let Some(p) = picture
         && let Some((path, kind)) = w.pkg.item(&p.id, None, w.rep)
@@ -905,6 +912,55 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
         o.push_str("</Shapes>");
     }
     o.push_str("</Shape>");
+}
+
+/// Visio ids of the styles written (ours plus this), and which of ours exist.
+const STYLE_BASE: u32 = 1000;
+
+/// The Visio id of one of our styles (above the ids Visio itself uses; kept when already there).
+fn style_vid(id: u32) -> u32 {
+    if id >= STYLE_BASE { id } else { id + STYLE_BASE }
+}
+
+thread_local! {
+    static STYLE_IDS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Protection, layers and behaviour of a shape as its own cells.
+fn sheet_cells(o: &mut String, s: &Shape) {
+    let l = s.lock;
+    for (n, on) in [("LockWidth", l.width), ("LockHeight", l.height), ("LockAspect", l.aspect), ("LockMoveX", l.x), ("LockMoveY", l.y), ("LockRotate", l.rotate), ("LockBegin", l.begin), ("LockEnd", l.end), ("LockTextEdit", l.text), ("LockFormat", l.format), ("LockDelete", l.delete), ("LockSelect", l.select)] {
+        if on {
+            cell(o, n, "1");
+        }
+    }
+    if !s.layers.is_empty() {
+        let m: Vec<String> = s.layers.iter().map(u32::to_string).collect();
+        let _ = write!(o, "<Cell N='LayerMember' V='{}'/>", m.join(";"));
+    }
+    let b = &s.behavior;
+    if !b.handles {
+        cell(o, "NoObjHandles", "1");
+    }
+    if s.kind == crate::shapes::Kind::Group {
+        cell(o, "SelectMode", match b.group_select {
+            crate::sheet::GroupSelect::GroupOnly => "0",
+            crate::sheet::GroupSelect::GroupFirst => "1",
+            crate::sheet::GroupSelect::MembersFirst => "2",
+        });
+        if !b.group_text {
+            cell(o, "IsTextEditTarget", "0");
+        }
+    }
+    let f = match &b.double_click {
+        crate::sheet::DoubleClick::Nothing => Some("0".to_string()),
+        crate::sheet::DoubleClick::OpenGroup => Some("OPENGROUPWIN()".to_string()),
+        crate::sheet::DoubleClick::Page(p) => Some(format!("GOTOPAGE(\"{}\")", p.replace('"', ""))),
+        _ => None,
+    };
+    if let Some(f) = f {
+        let _ = write!(o, "<Cell N='EventDblClick' V='0' F='{}'/>", esc(&f));
+    }
 }
 
 /// The angle of a 1-D shape in frame `fr` (degrees).
@@ -1068,6 +1124,24 @@ fn page_sheet(set: &PageSettings) -> (String, f64) {
     };
     cell(&mut o, "LineJumpCode", code);
     cell(&mut o, "LineJumpStyle", if r.jump == crate::route::JumpStyle::Gap { "1" } else { "0" });
+    if !set.layers.list.is_empty() {
+        o.push_str("<Section N='Layer'>");
+        for l in &set.layers.list {
+            let _ = write!(o, "<Row IX='{}'>", l.id);
+            cell(&mut o, "Name", &l.name);
+            cell(&mut o, "NameUniv", &l.name);
+            match l.color {
+                Some(c) => cell(&mut o, "Color", &hex(c)),
+                None => cell(&mut o, "Color", "255"),
+            }
+            cell(&mut o, "ColorTrans", &num(f64::from(l.transparency) / 100.0));
+            for (n, on) in [("Status", false), ("Visible", l.visible), ("Print", l.print), ("Active", set.layers.active == Some(l.id)), ("Lock", l.locked), ("Snap", l.snap), ("Glue", l.glue)] {
+                cell(&mut o, n, if on { "1" } else { "0" });
+            }
+            o.push_str("</Row>");
+        }
+        o.push_str("</Section>");
+    }
     o.push_str("</PageSheet>");
     (o, k / IN)
 }
@@ -1109,6 +1183,12 @@ fn page_xml(pkg: &mut Pkg<'_>, rep: &mut ExportReport, set: &PageSettings, shape
 
 /// Write a Visio drawing. `to_png` turns pictures Visio cannot read (WebP, TIFF) into PNG.
 pub fn export_vsdx(pages: &[OutPage<'_>], backs: &[OutBack], to_png: &dyn Fn(&[u8]) -> Option<Vec<u8>>) -> Result<(Vec<u8>, ExportReport), String> {
+    export_vsdx_doc(pages, backs, &[], false, to_png)
+}
+
+/// As [`export_vsdx`], with the drawing's styles and whether they are protected.
+pub fn export_vsdx_doc(pages: &[OutPage<'_>], backs: &[OutBack], styles: &[crate::sheet::StyleDef], protect: bool, to_png: &dyn Fn(&[u8]) -> Option<Vec<u8>>) -> Result<(Vec<u8>, ExportReport), String> {
+    STYLE_IDS.with(|ids| *ids.borrow_mut() = styles.iter().map(|s| s.id).collect());
     if pages.is_empty() {
         return Err("keine Seiten".into());
     }
@@ -1153,7 +1233,7 @@ pub fn export_vsdx(pages: &[OutPage<'_>], backs: &[OutBack], to_png: &dyn Fn(&[u
     pkg.parts.push(("visio/pages/pages.xml".into(), pages_xml.into_bytes()));
     pkg.parts.push(("visio/pages/_rels/pages.xml.rels".into(), pages_rels.into_bytes()));
     overrides.push(("/visio/pages/pages.xml".into(), "application/vnd.ms-visio.pages+xml"));
-    pkg.parts.push(("visio/document.xml".into(), document_xml().into_bytes()));
+    pkg.parts.push(("visio/document.xml".into(), document_xml(styles, protect).into_bytes()));
     overrides.push(("/visio/document.xml".into(), "application/vnd.ms-visio.drawing.main+xml"));
     pkg.parts.push((
         "visio/_rels/document.xml.rels".into(),
@@ -1219,9 +1299,10 @@ pub fn export_vsdx(pages: &[OutPage<'_>], backs: &[OutBack], to_png: &dyn Fn(&[u
 }
 
 /// The document part: settings and the one style every shape uses (all values on the shapes).
-fn document_xml() -> String {
+fn document_xml(styles: &[crate::sheet::StyleDef], protect: bool) -> String {
+    let protect = u8::from(protect);
     let mut o = format!(
-        "<?xml version='1.0' encoding='utf-8' ?>\n<VisioDocument xmlns='{NS}' xmlns:r='{NS_R}' xml:space='preserve'><DocumentSettings TopPage='0' DefaultTextStyle='0' DefaultLineStyle='0' DefaultFillStyle='0' DefaultGuideStyle='0'><GlueSettings>9</GlueSettings><SnapSettings>65847</SnapSettings><SnapExtensions>34</SnapExtensions><SnapAngles/><DynamicGridEnabled>1</DynamicGridEnabled><ProtectStyles>0</ProtectStyles><ProtectShapes>0</ProtectShapes><ProtectMasters>0</ProtectMasters><ProtectBkgnds>0</ProtectBkgnds></DocumentSettings><FaceNames><FaceName NameU='Calibri'/><FaceName NameU='Arial'/></FaceNames><StyleSheets><StyleSheet ID='0' NameU='No Style' IsCustomNameU='1' Name='No Style' IsCustomName='1'>"
+        "<?xml version='1.0' encoding='utf-8' ?>\n<VisioDocument xmlns='{NS}' xmlns:r='{NS_R}' xml:space='preserve'><DocumentSettings TopPage='0' DefaultTextStyle='0' DefaultLineStyle='0' DefaultFillStyle='0' DefaultGuideStyle='0'><GlueSettings>9</GlueSettings><SnapSettings>65847</SnapSettings><SnapExtensions>34</SnapExtensions><SnapAngles/><DynamicGridEnabled>1</DynamicGridEnabled><ProtectStyles>{protect}</ProtectStyles><ProtectShapes>0</ProtectShapes><ProtectMasters>0</ProtectMasters><ProtectBkgnds>0</ProtectBkgnds></DocumentSettings><FaceNames><FaceName NameU='Calibri'/><FaceName NameU='Arial'/></FaceNames><StyleSheets><StyleSheet ID='0' NameU='No Style' IsCustomNameU='1' Name='No Style' IsCustomName='1'>"
     );
     for pair in NO_STYLE.split(';') {
         let Some((n, v)) = pair.split_once('=') else { continue };
@@ -1239,7 +1320,27 @@ fn document_xml() -> String {
     for (n, v) in [("IndFirst", "0"), ("IndLeft", "0"), ("IndRight", "0"), ("SpLine", "-1.2"), ("SpBefore", "0"), ("SpAfter", "0"), ("HorzAlign", "1"), ("Bullet", "0"), ("BulletStr", ""), ("BulletFont", "0"), ("BulletFontSize", "-1"), ("TextPosAfterBullet", "0"), ("Flags", "0")] {
         cell(&mut o, n, v);
     }
-    o.push_str("</Row></Section><Section N='Tabs'><Row IX='0'/></Section></StyleSheet></StyleSheets>");
+    o.push_str("</Row></Section><Section N='Tabs'><Row IX='0'/></Section></StyleSheet>");
+    // The drawing's styles; what a style does not set comes from the one it builds on.
+    for d in styles.iter().take(1000) {
+        let parent = d.based_on.filter(|b| styles.iter().any(|x| x.id == *b)).map_or(0, style_vid);
+        let own = style_vid(d.id);
+        let _ = write!(o, "<StyleSheet ID='{own}' NameU='{n}' IsCustomNameU='1' Name='{n}' IsCustomName='1' LineStyle='{parent}' FillStyle='{parent}' TextStyle='{parent}'>", n = esc(&d.name));
+        if d.line || d.fill {
+            let mut x = String::new();
+            let _ = style_cells(&mut x, &d.style, d.line, d.fill);
+            o.push_str(&x);
+        }
+        if d.text {
+            o.push_str("<Section N='Character'>");
+            char_row(&mut o, 0, &d.style.text, crate::rich::Script::Normal);
+            o.push_str("</Section><Section N='Paragraph'>");
+            para_row(&mut o, 0, d.style.text.halign, false);
+            o.push_str("</Section>");
+        }
+        o.push_str("</StyleSheet>");
+    }
+    o.push_str("</StyleSheets>");
     // The document sheet, as every file saved by Visio has one.
     o.push_str("<DocumentSheet NameU='TheDoc' IsCustomNameU='1' Name='TheDoc' IsCustomName='1' LineStyle='0' FillStyle='0' TextStyle='0'>");
     for (n, v) in [("OutputFormat", "0"), ("LockPreview", "0"), ("AddMarkup", "0"), ("ViewMarkup", "0"), ("PreviewQuality", "0"), ("PreviewScope", "0"), ("DocLangID", "de-DE")] {
@@ -1457,6 +1558,44 @@ mod tests {
         assert_eq!(got.rich.runs[1].f.script, Some(Script::Super));
         assert!(got.rich.para(1).bullet && got.rich.para(1).halign == Some(HAlign::Left) && !got.rich.para(0).bullet);
         assert_eq!(got.rich.links.first().map(|l| l.text.as_str()), Some("Datenblatt"));
+    }
+
+    #[test]
+    fn styles_layers_and_protection_survive_visio() {
+        use crate::sheet::{DoubleClick, Layer, Lock};
+        let mut set = PageSettings::default();
+        set.layers.list = vec![
+            Layer { id: 0, name: "Kabel".into(), color: Some([255, 0, 0]), transparency: 50, ..Default::default() },
+            Layer { id: 1, name: "Geräte".into(), visible: false, locked: true, ..Default::default() },
+        ];
+        set.layers.active = Some(1);
+        let mut s = Shape::from_drag(1, crate::shapes::Kind::Rect, (10.0, 10.0), (60.0, 30.0));
+        s.layers = vec![0, 1];
+        s.lock = Lock { x: true, delete: true, ..Default::default() };
+        s.styles.line = Some(2);
+        s.styles.text = Some(3);
+        s.special.data1 = "A&B".into();
+        s.behavior.double_click = DoubleClick::Page("Seite-2".into());
+        let shapes = vec![s];
+        let styles = crate::sheet::default_styles(false);
+        let pages = [OutPage { name: "Seite-1", settings: &set, shapes: &shapes, background: None }];
+        let Ok((bytes, _)) = export_vsdx_doc(&pages, &[], &styles, true, &|_| None) else { panic!("exported") };
+        let Ok((d, _)) = crate::visio::import_vsdx(&bytes, &PageSettings::default(), "Bild") else { panic!("imported") };
+        let p = &d.pages[0];
+        assert_eq!(p.settings.layers.list.len(), 2);
+        assert_eq!(p.settings.layers.active, Some(1));
+        assert_eq!(p.settings.layers.list[0].color, Some([255, 0, 0]));
+        assert_eq!(p.settings.layers.list[0].transparency, 50);
+        assert!(!p.settings.layers.list[1].visible && p.settings.layers.list[1].locked);
+        let got = &p.shapes[0];
+        assert_eq!(got.layers, vec![0, 1]);
+        assert!(got.lock.x && got.lock.delete && !got.lock.y);
+        assert_eq!(got.special.data1, "A&B");
+        assert_eq!(got.behavior.double_click, DoubleClick::Page("Seite-2".into()));
+        let normal = d.meta.styles.iter().find(|x| x.name == "Normal").map(|x| x.id);
+        assert!(normal.is_some() && got.styles.line == normal, "{:?} {:?}", got.styles, d.meta.styles.iter().map(|x| (x.id, &x.name)).collect::<Vec<_>>());
+        let text_only = d.meta.styles.iter().find(|x| x.name == "Text ohne Rahmen");
+        assert_eq!(text_only.and_then(|x| x.based_on), normal);
     }
 
     #[test]

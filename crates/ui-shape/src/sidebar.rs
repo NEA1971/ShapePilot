@@ -1132,6 +1132,7 @@ impl ShapeApp {
             Content::SizePosition => self.size_position_ui(ui),
             Content::Format => self.format_ui(ui),
             Content::Stencils => self.stencils_ui(ui),
+            Content::Layers => self.layers_ui(ui),
             _ => {
                 ui.label(RichText::new(tr(lang, "bar.soon")).small().weak());
             }

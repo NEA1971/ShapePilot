@@ -32,6 +32,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("font.subscript", "Stellt den markierten Text tief (z. B. H₂O).", "Lowers the selected text (e.g. H₂O)."),
     ("para.bullets", "Setzt Aufzählungszeichen vor die markierten Absätze.", "Puts bullets in front of the selected paragraphs."),
     ("format.text_path", "Lässt den Text am Umriss des Shapes entlanglaufen: Linie, Bogen, Kreis oder Rechteck.", "Runs the text along the shape's outline: line, arc, circle or rectangle."),
+    ("shape.layer", "Legt fest, auf welchen Ebenen der Seite die markierten Shapes liegen.", "Sets the layers of the page the selected shapes are on."),
     ("edit.find", "Sucht Text in den Shapes und im Zeichnungskopf, auf einer oder allen Seiten.", "Finds text in the shapes and the title block, on one or all pages."),
     ("edit.layers", "Ordnet die markierten Shapes Ebenen zu.", "Assigns the selected shapes to layers."),
     ("edit.text", "Öffnet den Text des markierten Shapes zum Bearbeiten.", "Opens the text of the selected shape for editing."),

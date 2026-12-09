@@ -73,6 +73,7 @@ impl ShapeApp {
         }
         self.sync_page();
         self.current = i;
+        self.tsheet.fresh = true;
         self.page = self.pages[i].settings.clone();
         self.load_page_shapes();
         match self.pages[i].view {

@@ -44,11 +44,17 @@ pub struct Meta {
     pub props: DocProps,
     /// Page files in order.
     pub pages: Vec<String>,
+    /// The drawing's styles.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub styles: Vec<crate::sheet::StyleDef>,
+    /// Styles and layers protected against changes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub protect: bool,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new() }
+        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new(), styles: Vec::new(), protect: false }
     }
 }
 

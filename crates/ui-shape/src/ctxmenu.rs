@@ -52,6 +52,13 @@ impl ShapeApp {
                 self.menu_cmd(ui, "insert.hyperlink", &mut chosen);
             });
         }
+        // Format: style, behaviour, double click, protection, special; and the layers.
+        ui.menu_button(tr(lang, "ctx.format_menu"), |ui| {
+            for c in ["format.style", "format.behavior", "format.double_click", "format.protection", "format.special"] {
+                self.menu_cmd(ui, c, &mut chosen);
+            }
+        });
+        self.menu_cmd(ui, "shape.layer", &mut chosen);
         if closable && !self.only_links_selected() {
             self.menu_cmd(ui, "shape.close", &mut chosen);
         }

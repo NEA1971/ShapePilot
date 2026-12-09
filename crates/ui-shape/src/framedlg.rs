@@ -2,7 +2,7 @@
 //! here and used on one page or all pages of the drawing; and the drawing properties that fill
 //! the title block.
 
-use egui::{DragValue, RichText, Ui};
+use egui::{Color32, DragValue, RichText, Ui};
 
 use crate::frames::{self, DateFmt, DocProps, FoldKind, FrameTemplate, NoticePos, TitleKind};
 use crate::pages::frame_preview;
@@ -407,7 +407,12 @@ impl ShapeApp {
         let mut open = true;
         let mut apply = false;
         let mut close = false;
+        let protected = self.protect;
         egui::Window::new(tr(lang, "file.properties").trim_end_matches('…')).id(egui::Id::new("sp_props")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            if protected {
+                ui.label(RichText::new(format!("🔒 {}", tr(lang, "set.protected_props"))).color(Color32::from_rgb(180, 60, 40)));
+                ui.separator();
+            }
             egui::Grid::new("sp_props_grid").num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| {
                 ui.label(tr(lang, "prop.lang"));
                 ui.horizontal(|ui| {

@@ -61,6 +61,8 @@ pub struct Settings {
     /// The open drawing: page, rulers and grid, language, date format.
     pub page: PageSettings,
     pub english: bool,
+    /// Styles and layers of the drawing protected.
+    pub protect: bool,
     pub date: crate::frames::DateFmt,
     pub save: crate::docfile::SaveOpts,
     /// The own keyboard shortcuts (command → key, "" for none).
@@ -84,7 +86,7 @@ impl Tab {
         match self {
             Tab::General => &["ui", "mouse", "files", "updates"],
             Tab::Tools => &["turn", "snap", "glue", "ext"],
-            Tab::Drawing => &["page", "grid", "rulers", "guides", "clines", "routing", "lang"],
+            Tab::Drawing => &["page", "grid", "rulers", "guides", "clines", "routing", "protect", "lang"],
             Tab::Saving => &["save", "folders"],
             Tab::Keys => &["k_file", "k_edit", "k_tools", "k_shape", "k_text", "k_view", "k_other"],
         }
@@ -109,6 +111,7 @@ fn section_title(lang: Lang, id: &str) -> String {
         "clines" => "dlg.clines",
         "lang" => "set.sec_lang",
         "routing" => "set.sec_routing",
+        "protect" => "set.sec_protect",
         "save" => "opt.save",
         "k_file" => "keys.g_file",
         "k_edit" => "keys.g_edit",
@@ -546,6 +549,7 @@ impl ShapeApp {
             rot_step: self.rot_step,
             page: self.page.clone(),
             english: self.doc.english,
+            protect: self.protect,
             date: self.doc.date_fmt,
             save: self.files.opts.clone(),
             keys: crate::keys::overrides(),
@@ -738,6 +742,9 @@ impl ShapeApp {
                         }
                         head(ui, "routing");
                         routing_ui(ui, lang, &mut st.page.routing);
+                        head(ui, "protect");
+                        ui.checkbox(&mut st.protect, tr(lang, "set.protect"));
+                        ui.label(RichText::new(tr(lang, "set.protect_hint")).small().weak());
                         head(ui, "lang");
                         egui::Grid::new("sp_set_lang").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                             ui.label(tr(lang, "prop.lang"));
@@ -815,6 +822,10 @@ impl ShapeApp {
         self.rot_step = st.rot_step.clamp(0.5, 180.0);
         if st.page != self.page {
             self.apply_page(st.page.clone());
+        }
+        if self.protect != st.protect {
+            self.protect = st.protect;
+            self.files.dirty = true;
         }
         if self.doc.english != st.english || self.doc.date_fmt != st.date {
             self.doc.english = st.english;
