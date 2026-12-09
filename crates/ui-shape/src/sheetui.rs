@@ -18,7 +18,7 @@ pub(crate) struct SheetUi {
     protect: Option<ProtectDlg>,
     special: Option<SpecialDlg>,
     /// Protected shapes as they were at the end of the last frame.
-    snap: Vec<Shape>,
+    pub snap: Vec<Shape>,
     /// Take the protected shapes as they are (after undo, a page change, opening).
     pub fresh: bool,
     /// The layer whose colour the colour window is choosing.

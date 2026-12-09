@@ -436,7 +436,7 @@ pub fn gradient_stops(g: &crate::style::Gradient, first: crate::style::Rgb) -> V
 
 /// Text: the text with fields and the Character/Paragraph marks (`marks`: character position and
 /// the mark, sorted), and the Field section.
-fn text_xml(text: &str, fields: bool, marks: &[(usize, String)]) -> (String, String) {
+fn text_xml(text: &str, fields: bool, marks: &[(usize, String)], flds: &[(usize, usize, String, String)]) -> (String, String) {
     let mut out = String::from("<Text>");
     let mut sec = String::new();
     let mut n = 0;
@@ -453,7 +453,29 @@ fn text_xml(text: &str, fields: bool, marks: &[(usize, String)]) -> (String, Str
         if at >= chars.len() {
             break;
         }
-        let next = marks.get(k).map_or(chars.len(), |(i, _)| (*i).min(chars.len())).max(at + 1);
+        // A text field: its value inside <fld>, its formula in the Field section.
+        if let Some((_, b, f, fmt)) = flds.iter().find(|(a, b, _, _)| *a == at && *b > at) {
+            let b = (*b).min(chars.len());
+            let value: String = chars.get(at..b).unwrap_or(&[]).iter().collect();
+            let _ = write!(out, "<fld IX='{n}'>{}</fld>", esc(&value));
+            if sec.is_empty() {
+                sec.push_str("<Section N='Field'>");
+            }
+            let date = f.to_ascii_uppercase().starts_with("NOW()");
+            let _ = write!(sec, "<Row IX='{n}'>");
+            let _ = write!(sec, "<Cell N='Value' V='' U='{}' F='{}'/>", if date { "DATE" } else { "STR" }, esc(f));
+            cell(&mut sec, "Format", fmt);
+            cell(&mut sec, "Type", if date { "5" } else { "0" });
+            cell(&mut sec, "UICat", "0");
+            cell(&mut sec, "UICod", "0");
+            cell(&mut sec, "UIFmt", "0");
+            sec.push_str("</Row>");
+            n += 1;
+            at = b;
+            continue;
+        }
+        let next_fld = flds.iter().filter(|(a, _, _, _)| *a > at).map(|(a, _, _, _)| *a).min().unwrap_or(chars.len());
+        let next = marks.get(k).map_or(chars.len(), |(i, _)| (*i).min(chars.len())).min(next_fld).max(at + 1);
         let seg: String = chars.get(at..next).unwrap_or(&[]).iter().collect();
         text_fields(&seg, fields, &mut out, &mut sec, &mut n);
         at = next;
@@ -805,7 +827,10 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
         }
         let (rows, marks) = text_rows(text, t, &s.rich);
         secs.push_str(&rows);
-        let (tx, fsec) = text_xml(text, w.fields, &marks);
+        // Fields Visio can work out go as fields; the others as their text.
+        let flds: Vec<(usize, usize, String, String)> =
+            s.rich.fields(text.chars().count()).into_iter().filter_map(|(a, b, f)| crate::formula::to_visio(&f.formula).map(|v| (a, b, v, f.format))).collect();
+        let (tx, fsec) = text_xml(text, w.fields, &marks, &flds);
         secs.push_str(&fsec);
         text_xml_out = Some(tx);
     }
@@ -1558,6 +1583,34 @@ mod tests {
         assert_eq!(got.rich.runs[1].f.script, Some(Script::Super));
         assert!(got.rich.para(1).bullet && got.rich.para(1).halign == Some(HAlign::Left) && !got.rich.para(0).bullet);
         assert_eq!(got.rich.links.first().map(|l| l.text.as_str()), Some("Datenblatt"));
+    }
+
+    #[test]
+    fn text_fields_and_shape_data_survive_visio() {
+        use crate::rich::{CharFmt, TextField};
+        use crate::shapes::DataField;
+        let mut s = Shape::from_drag(1, crate::shapes::Kind::Rect, (10.0, 10.0), (60.0, 30.0));
+        s.data = vec![DataField { name: "Host".into(), label: "Hostname".into(), value: "srv01".into(), ..Default::default() }];
+        let mut text = "Host: ".to_string();
+        let f = TextField { id: 1, formula: "Prop.Host".into(), format: String::new() };
+        s.rich.insert_field(&mut text, 6, "srv01", f);
+        // A field Visio cannot work out goes as its text.
+        let g = TextField { id: 2, formula: "FIELD(\"scale\")".into(), format: String::new() };
+        let end = text.chars().count();
+        s.rich.insert_field(&mut text, end, "1:1", g);
+        s.text = text;
+        let _ = CharFmt::default();
+        let shapes = vec![s];
+        let set = PageSettings::default();
+        let pages = [OutPage { name: "Seite-1", settings: &set, shapes: &shapes, background: None }];
+        let Ok((bytes, _)) = export_vsdx(&pages, &[], &|_| None) else { panic!("exported") };
+        let Ok((d, _)) = crate::visio::import_vsdx(&bytes, &PageSettings::default(), "Bild") else { panic!("imported") };
+        let got = d.pages[0].shapes.iter().find(|x| x.text.starts_with("Host")).cloned().unwrap_or_default();
+        assert_eq!(got.text, "Host: srv011:1");
+        let fl = got.rich.fields(got.text.chars().count());
+        assert_eq!(fl.len(), 1, "{:?}", got.rich.runs);
+        assert_eq!((fl[0].0, fl[0].1, fl[0].2.formula.as_str()), (6, 11, "Prop.Host"));
+        assert_eq!(got.data.first().map(|x| x.label.as_str()), Some("Hostname"));
     }
 
     #[test]

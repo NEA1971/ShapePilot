@@ -1188,6 +1188,7 @@ impl ShapeApp {
             Content::SizePosition => self.size_position_ui(ui),
             Content::Format => self.format_ui(ui),
             Content::Props => self.props_ui(ui),
+            Content::ShapeData => self.data_ui(ui),
             Content::Stencils => self.stencils_ui(ui),
             Content::Layers => self.layers_ui(ui),
             _ => {

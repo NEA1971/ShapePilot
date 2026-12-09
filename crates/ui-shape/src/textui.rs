@@ -22,6 +22,8 @@ pub(crate) struct TextUi {
     pub refocus: bool,
     /// A link under the pointer this frame: where the pointer is and whether Ctrl is held.
     pub link_hover: Option<(egui::Pos2, bool)>,
+    /// Put the editor's caret here (character) on the next frame.
+    pub caret: Option<usize>,
     links: Option<LinkDlg>,
     find: Option<FindDlg>,
     path: Option<PathDlg>,
@@ -171,6 +173,11 @@ impl ShapeApp {
         let n = s.text.chars().count();
         self.tui.sel = (n, n);
         self.tui.typing = None;
+        self.tui.caret = None;
+        // The editor starts afresh, not where it was the last time.
+        if let Some(ctx) = &self.last_ctx {
+            ctx.data_mut(|d| d.remove::<egui::text_edit::TextEditState>(egui::Id::new(("sp_text_edit_box", s.id))));
+        }
     }
 
     /// The text format shown for the selection: in the editor that of the first selected
@@ -353,6 +360,10 @@ impl ShapeApp {
             self.text_edit = None;
             return;
         };
+        // Typed characters never become part of a field.
+        if let Some(t) = &mut self.tui.typing {
+            t.field = None;
+        }
         // Ctrl+B/I/U/K before the editor sees the keys.
         let keys = ui.input_mut(|i| [Key::B, Key::I, Key::U, Key::K].map(|k| i.consume_key(Modifiers::COMMAND, k)));
         for (on, cmd) in keys.into_iter().zip(["font.bold", "font.italic", "font.underline", "insert.hyperlink"]) {
@@ -390,10 +401,16 @@ impl ShapeApp {
             let now = buf.as_str();
             let mut r = r2.clone();
             r.edited(&p2, now, typing.as_ref());
-            crate::richtext::lay_out(ui.painter(), &f2, &t2, now, &r, mm, wrap).galley
+            crate::richtext::with_fields_shaded(|| crate::richtext::lay_out(ui.painter(), &f2, &t2, now, &r, mm, wrap).galley)
         };
+        let te_id = egui::Id::new(("sp_text_edit_box", id));
+        if let Some(at) = self.tui.caret.take() {
+            let mut st = egui::TextEdit::load_state(ui.ctx(), te_id).unwrap_or_default();
+            st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(at))));
+            st.store(ui.ctx(), te_id);
+        }
         egui::Area::new(egui::Id::new(("sp_text_edit", id))).order(egui::Order::Middle).fixed_pos(pos2(c.0 - w / 2.0 - 4.0, c.1 - h / 2.0 - 4.0)).show(ui.ctx(), |ui| {
-            let out = egui::TextEdit::multiline(&mut text).desired_width(w).desired_rows(1).layouter(&mut layouter).show(ui);
+            let out = egui::TextEdit::multiline(&mut text).id(te_id).desired_width(w).desired_rows(1).layouter(&mut layouter).show(ui);
             if refocus {
                 out.response.response.request_focus();
             }
@@ -416,6 +433,12 @@ impl ShapeApp {
             }
         });
         if text != prev {
+            // A field goes as a whole; typing inside one goes behind it.
+            if let Some((fixed, at)) = crate::rich::fix_field_edit(&prev, &text, &rich0) {
+                text = fixed;
+                sel = (at, at);
+                self.tui.caret = Some(at);
+            }
             let typing = self.tui.typing.clone();
             self.tui.rich.edited(&prev, &text, typing.as_ref());
         } else if sel != self.tui.sel {

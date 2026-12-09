@@ -135,6 +135,25 @@ pub struct DataField {
     pub unit: String,
 }
 
+/// A named list of shape data fields that can be given to shapes at once (Visio: shape data set).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DataSet {
+    pub name: String,
+    pub fields: Vec<DataField>,
+}
+
+/// A row name Visio and formulas accept, made from a label: letters, digits and _.
+pub fn data_name(label: &str) -> String {
+    let s: String = label.chars().filter_map(|c| if c.is_alphanumeric() || c == '_' { Some(c) } else if c.is_whitespace() || c == '-' { Some('_') } else { None }).take(60).collect();
+    let s = s.trim_matches('_').to_string();
+    match s.chars().next() {
+        None => "Feld".into(),
+        Some(c) if c.is_ascii_digit() => format!("F{s}"),
+        _ => s,
+    }
+}
+
 /// The text block of a shape: where its text sits, as parts of the shape so it follows the size.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

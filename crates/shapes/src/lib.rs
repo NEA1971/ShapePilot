@@ -3,6 +3,7 @@
 //! the egui interface, file formats, Visio/draw.io import and the MCP server build on this.
 
 pub mod doc;
+pub mod formula;
 pub mod frames;
 pub mod glue;
 pub mod media;

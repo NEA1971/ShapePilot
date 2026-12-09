@@ -28,10 +28,12 @@ mod shapeops;
 mod raster;
 mod richtext;
 mod sheetui;
+mod dataui;
 mod textui;
 mod format;
 mod framedlg;
 pub use cadcraft_shapes::doc;
+pub use cadcraft_shapes::formula;
 pub use cadcraft_shapes::frames;
 pub use cadcraft_shapes::glue;
 pub use cadcraft_shapes::media;
@@ -282,6 +284,9 @@ pub struct ShapeApp {
     styles: Vec<sheet::StyleDef>,
     /// Styles and layers protected.
     protect: bool,
+    /// Shape data: the drawing's data sets and the windows.
+    data_sets: Vec<shapes::DataSet>,
+    tdata: dataui::DataUi,
     /// The window's context, for work outside a frame (text sizes).
     last_ctx: Option<egui::Context>,
 }
@@ -388,6 +393,8 @@ impl ShapeApp {
             tsheet: sheetui::SheetUi::default(),
             styles: sheet::default_styles(lang == Lang::En),
             protect: false,
+            data_sets: Vec::new(),
+            tdata: dataui::DataUi::default(),
             last_ctx: None,
         }
     }
@@ -593,6 +600,7 @@ impl ShapeApp {
         self.ops_frame(ui.ctx());
         self.text_windows(ui.ctx());
         self.sheet_windows(ui.ctx());
+        self.data_windows(ui.ctx());
         self.system_frame(ui.ctx());
         self.frame_manager(ui.ctx());
         self.props_dialog(ui.ctx());
@@ -610,7 +618,8 @@ impl ShapeApp {
             self.run(&id);
         }
         self.glue_frame();
-        // Protection: what was changed against it goes back.
+        // Text fields show their current values; protection: what was changed against it goes back.
+        self.refresh_fields();
         self.hold_locks();
     }
 
@@ -970,6 +979,7 @@ impl ShapeApp {
             "tools.language" => {}
             other if self.run_text(other) => {}
             other if self.run_sheet(other) => {}
+            other if self.run_data(other) => {}
             other if self.run_op(other) => {}
             _ => self.status = Some(format!("{}: {}", tr(self.lang, id).trim_end_matches('…'), self.t("status.soon"))),
         }

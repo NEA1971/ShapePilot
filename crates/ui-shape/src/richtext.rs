@@ -13,6 +13,19 @@ use crate::rich::{CharFmt, Hyperlink, Rich, Script};
 use crate::shapes::{self, Shape};
 use crate::style::{HAlign, TextStyle, VAlign};
 
+thread_local! {
+    /// Text fields are shaded (in the text editor).
+    static SHADE_FIELDS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Run `f` with the text fields shaded grey, as the editor shows them.
+pub(crate) fn with_fields_shaded<R>(f: impl FnOnce() -> R) -> R {
+    SHADE_FIELDS.with(|c| c.set(true));
+    let r = f();
+    SHADE_FIELDS.with(|c| c.set(false));
+    r
+}
+
 /// Colour of text that is a link.
 pub(crate) const LINK_BLUE: Color32 = Color32::from_rgb(0, 102, 204);
 
@@ -42,6 +55,9 @@ pub(crate) fn text_format(painter: &egui::Painter, fonts: &FontStore, base: &Tex
     }
     if t.strike {
         fmt.strikethrough = deco;
+    }
+    if f.field.is_some() && SHADE_FIELDS.with(Cell::get) {
+        fmt.background = Color32::from_gray(222);
     }
     fmt.valign = match f.script() {
         Script::Super => Align::TOP,

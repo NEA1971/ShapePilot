@@ -51,6 +51,9 @@ impl ShapeApp {
             self.menu_cmd(ui, "format.text", &mut chosen);
         });
         ui.menu_button(tr(lang, "ctx.props_menu"), |ui| {
+            self.menu_cmd(ui, "data.window", &mut chosen);
+            self.menu_cmd(ui, "data.define", &mut chosen);
+            ui.separator();
             self.menu_cmd(ui, "shape.layer", &mut chosen);
             if n == 1 {
                 // Hyperlinks: open one, or change them.

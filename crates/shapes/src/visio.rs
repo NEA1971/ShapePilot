@@ -957,19 +957,27 @@ fn rich_of(doc: &Doc, el: &Node, text: &str, base: &crate::style::TextStyle) -> 
     let mut r = Rich::default();
     // The raw text with the row of each character and where paragraphs start with their row.
     let mut raw: Vec<(char, i64)> = Vec::new();
+    // The field (row of the Field section) each character belongs to.
+    let mut fld_of: Vec<Option<i64>> = Vec::new();
     let mut para_rows: Vec<(usize, i64)> = Vec::new();
     let (mut cp, mut pp) = (0, 0);
     if let Some(t) = el.first("Text") {
         let mut stack: Vec<&Item> = t.items.iter().rev().collect();
         while let Some(i) = stack.pop() {
-            match i {
-                Item::Text(x) => {
-                    for c in x.replace("\r\n", "\n").replace('\r', "\n").replace('\u{2028}', "\n").chars() {
-                        if c == '\n' || raw.is_empty() {
-                            para_rows.push((raw.len() + usize::from(c == '\n'), pp));
-                        }
-                        raw.push((c, cp));
+            let fld = |x: &str, f: Option<i64>, (cp, pp): (i64, i64), raw: &mut Vec<(char, i64)>, fld_of: &mut Vec<Option<i64>>, para_rows: &mut Vec<(usize, i64)>| {
+                for c in x.replace("\r\n", "\n").replace('\r', "\n").replace('\u{2028}', "\n").chars() {
+                    if c == '\n' || raw.is_empty() {
+                        para_rows.push((raw.len() + usize::from(c == '\n'), pp));
                     }
+                    raw.push((c, cp));
+                    fld_of.push(f);
+                }
+            };
+            match i {
+                Item::Text(x) => fld(x, None, (cp, pp), &mut raw, &mut fld_of, &mut para_rows),
+                Item::Elem(n) if n.name == "fld" => {
+                    let ix = n.attr("IX").and_then(|v| v.parse::<i64>().ok());
+                    fld(&n.text(), ix, (cp, pp), &mut raw, &mut fld_of, &mut para_rows);
                 }
                 Item::Elem(n) if n.name == "cp" => cp = n.attr("IX").and_then(|v| v.parse().ok()).unwrap_or(0),
                 Item::Elem(n) if n.name == "pp" => {
@@ -989,6 +997,25 @@ fn rich_of(doc: &Doc, el: &Node, text: &str, base: &crate::style::TextStyle) -> 
     let lead = raw.iter().take_while(|(c, _)| *c == '\n').count();
     let len = text.chars().count();
     let rows: Vec<i64> = raw.iter().skip(lead).take(len).map(|(_, r)| *r).collect();
+    let flds: Vec<Option<i64>> = fld_of.iter().skip(lead).take(len).copied().collect();
+    // Fields whose formula ShapePilot reads stay fields; the others are plain text.
+    let field_rows: Vec<(i64, crate::rich::TextField)> = section(el, "Field")
+        .map(|sec| {
+            sec.all("Row")
+                .filter_map(|r| {
+                    let ix = r.attr("IX").and_then(|v| v.parse::<i64>().ok())?;
+                    let value = r.all("Cell").find(|c| c.attr("N") == Some("Value"))?;
+                    let f = value.attr("F")?.trim();
+                    if f.is_empty() || f == "Inh" || crate::formula::check(f).is_err() {
+                        return None;
+                    }
+                    let format = own_cell(r, "Format").unwrap_or("").chars().take(200).collect();
+                    Some((ix, crate::rich::TextField { id: u32::try_from(ix + 1).unwrap_or(1), formula: f.chars().take(2000).collect(), format }))
+                })
+                .take(200)
+                .collect()
+        })
+        .unwrap_or_default();
     let mut cache: Vec<(i64, CharFmt)> = Vec::new();
     let mut per: Vec<CharFmt> = Vec::with_capacity(rows.len());
     for row in &rows {
@@ -1026,6 +1053,11 @@ fn rich_of(doc: &Doc, el: &Node, text: &str, base: &crate::style::TextStyle) -> 
         }
         cache.push((*row, f.clone()));
         per.push(f);
+    }
+    for (c, f) in per.iter_mut().zip(&flds) {
+        if let Some(ix) = f {
+            c.field = field_rows.iter().find(|(i, _)| i == ix).map(|(_, t)| t.clone());
+        }
     }
     let mut i = 0;
     while i < per.len() {

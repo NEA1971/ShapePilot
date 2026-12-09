@@ -76,6 +76,21 @@ pub struct CharFmt {
     /// These characters are a link (shown blue and underlined).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<Hyperlink>,
+    /// These characters are the value of a text field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field: Option<TextField>,
+}
+
+/// A text field: its characters show the value of a formula (Insert › Field).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextField {
+    /// Tells neighbouring fields with the same formula apart.
+    pub id: u32,
+    /// Formula as [`crate::formula`] reads it, e.g. `Prop.Hostname` or `PAGENAME()`.
+    pub formula: String,
+    /// Picture of the value (Visio's Format), e.g. `0.00" kW"` or `dd.MM.yyyy`; empty as it comes.
+    pub format: String,
 }
 
 impl CharFmt {
@@ -233,12 +248,125 @@ impl Rich {
     /// The format a character typed at `i` gets: that of the character before it.
     pub fn typing_fmt(&self, i: usize) -> CharFmt {
         let mut f = if i > 0 { self.fmt_at(i - 1) } else { self.fmt_at(0) };
-        // A link does not grow when typing at its end.
+        // A link does not grow when typing at its end; a field never.
         if i > 0 && self.fmt_at(i).link != f.link {
             f.link = None;
         }
+        f.field = None;
         f
     }
+
+    /// The fields of a text `len` characters long: from, to (characters) and the field.
+    pub fn fields(&self, len: usize) -> Vec<(usize, usize, TextField)> {
+        let mut v: Vec<(usize, usize, TextField)> = Vec::new();
+        for sp in &self.runs {
+            let (a, b) = (sp.a.min(len), sp.b.min(len));
+            let Some(f) = &sp.f.field else { continue };
+            if a >= b {
+                continue;
+            }
+            match v.last_mut() {
+                Some(last) if last.1 == a && last.2.id == f.id => last.1 = b,
+                _ => v.push((a, b, f.clone())),
+            }
+        }
+        v
+    }
+
+    /// Whether the text has fields.
+    pub fn has_fields(&self) -> bool {
+        self.runs.iter().any(|s| s.f.field.is_some())
+    }
+
+    /// A number for a new field of this text.
+    pub fn next_field_id(&self) -> u32 {
+        self.runs.iter().filter_map(|s| s.f.field.as_ref().map(|f| f.id)).max().map_or(1, |m| m.saturating_add(1))
+    }
+
+    /// Put field `field` showing `value` into `text` at character `at` (format of the place).
+    pub fn insert_field(&mut self, text: &mut String, at: usize, value: &str, field: TextField) -> usize {
+        let old = text.clone();
+        let at = at.min(old.chars().count());
+        let mut f = self.typing_fmt(at);
+        f.field = Some(field);
+        let value = if value.is_empty() { " " } else { value };
+        let mut s: String = old.chars().take(at).collect();
+        s.push_str(value);
+        s.extend(old.chars().skip(at));
+        self.edited(&old, &s, Some(&f));
+        *text = s;
+        at + value.chars().count()
+    }
+
+    /// Show the current values of the fields (`value` gives them); whether the text changed.
+    pub fn refresh_fields(&mut self, text: &mut String, value: &dyn Fn(&TextField) -> String) -> bool {
+        let len = text.chars().count();
+        let mut changed = false;
+        // From the end, so the places before stay.
+        for (a, b, f) in self.fields(len).into_iter().rev() {
+            let v = value(&f);
+            let v = if v.is_empty() { " ".to_string() } else { v };
+            if crate::rich::chars(text, a, b) != v {
+                self.replace(text, a, b, &v);
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
+/// An edit of a text with fields (from `old` to `new`, formats `rich` of `old`) that does not
+/// leave half a field: deleting part of a field deletes all of it, typing inside one puts the new
+/// text behind it. The text it should be and where the caret goes, or `None` when it is fine.
+pub fn fix_field_edit(old: &str, new: &str, rich: &Rich) -> Option<(String, usize)> {
+    if old == new {
+        return None;
+    }
+    let o: Vec<char> = old.chars().collect();
+    let n: Vec<char> = new.chars().collect();
+    let fields = rich.fields(o.len());
+    if fields.is_empty() {
+        return None;
+    }
+    let mut p = 0;
+    while p < o.len() && p < n.len() && o.get(p) == n.get(p) {
+        p += 1;
+    }
+    let mut s = 0;
+    while s < o.len() - p && s < n.len() - p && o.get(o.len() - 1 - s) == n.get(n.len() - 1 - s) {
+        s += 1;
+    }
+    let removed_end = o.len() - s;
+    let ins: String = n.get(p..n.len() - s).unwrap_or(&[]).iter().collect();
+    let k = ins.chars().count();
+    let collect = |a: usize, b: usize| -> String { o.get(a..b).unwrap_or(&[]).iter().collect() };
+    if removed_end == p {
+        // Only typed: inside a field the text goes behind it.
+        let inside = fields.iter().find(|(a, b, _)| p > *a && p < *b)?;
+        let b = inside.1;
+        let out = format!("{}{ins}{}", collect(0, b), collect(b, o.len()));
+        return Some((out, b + k));
+    }
+    // Deleted (and maybe typed over): fields cut into go as a whole.
+    let (mut lo, mut hi) = (p, removed_end);
+    let mut cut = false;
+    for (a, b, _) in &fields {
+        let overlaps = p < *b && removed_end > *a;
+        let whole = p <= *a && removed_end >= *b;
+        if overlaps && !whole {
+            lo = lo.min(*a);
+            hi = hi.max(*b);
+            cut = true;
+        }
+    }
+    if !cut {
+        return None;
+    }
+    let out = format!("{}{ins}{}", collect(0, lo), collect(hi, o.len()));
+    Some((out, lo + k))
+}
+
+impl Rich {
 
     /// The format of paragraph `k`.
     pub fn para(&self, k: usize) -> ParaFmt {
@@ -624,6 +752,35 @@ pub fn path_group(s: &crate::shapes::Shape, widths: &[f64], ascent: f64) -> Opti
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fields_go_as_a_whole() {
+        let mut r = Rich::default();
+        let mut text = "IP  ok".to_string();
+        let f = TextField { id: 1, formula: "Prop.IP".into(), format: String::new() };
+        let end = r.insert_field(&mut text, 3, "10.0.0.1", f);
+        assert_eq!(text, "IP 10.0.0.1 ok");
+        assert_eq!(end, 11);
+        assert_eq!(r.fields(14).first().map(|x| (x.0, x.1)), Some((3, 11)));
+        // Backspace at the end of the field takes all of it.
+        let (fixed, at) = fix_field_edit(&text, "IP 10.0.0. ok", &r).unwrap_or_default();
+        assert_eq!((fixed.as_str(), at), ("IP  ok", 3));
+        // Typing inside goes behind it.
+        let (fixed, at) = fix_field_edit(&text, "IP 10.X0.0.1 ok", &r).unwrap_or_default();
+        assert_eq!((fixed.as_str(), at), ("IP 10.0.0.1X ok", 12));
+        // Outside the field all is fine.
+        assert_eq!(fix_field_edit(&text, "IP 10.0.0.1 okay", &r), None);
+        // Typing at its end does not make the field longer.
+        let mut r2 = r.clone();
+        r2.edited(&text, "IP 10.0.0.1! ok", None);
+        assert_eq!(r2.fields(15).first().map(|x| (x.0, x.1)), Some((3, 11)));
+        // A new value replaces the old one and keeps the field.
+        let mut t = text.clone();
+        assert!(r.refresh_fields(&mut t, &|_| "192.168.1.1".into()));
+        assert_eq!(t, "IP 192.168.1.1 ok");
+        assert_eq!(r.fields(17).first().map(|x| (x.0, x.1)), Some((3, 14)));
+        assert!(!r.refresh_fields(&mut t, &|_| "192.168.1.1".into()));
+    }
+
     use super::*;
 
     fn bold() -> impl Fn(&mut CharFmt) {
