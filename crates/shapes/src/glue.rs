@@ -128,6 +128,66 @@ pub struct Link {
     /// Jumps over crossing lines: as the page says, always, never.
     #[serde(default, skip_serializing_if = "crate::route::Tri::is_page")]
     pub jumps: crate::route::Tri,
+    /// Sprungverbinder: only a short piece at each end is drawn, the way between stays hidden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hop: Option<Hop>,
+}
+
+/// One drawn piece of a Sprungverbinder: how long it is (mm), its line ends (`begin` at the
+/// shape, `end` outside) and the text at its outer end.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HopPiece {
+    pub len: f64,
+    pub begin: crate::style::LineEnd,
+    pub end: crate::style::LineEnd,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub text: String,
+}
+
+impl Default for HopPiece {
+    fn default() -> Self {
+        HopPiece { len: 8.0, begin: crate::style::LineEnd::default(), end: crate::style::LineEnd::default(), text: String::new() }
+    }
+}
+
+/// The two pieces of a Sprungverbinder: at its begin and at its end.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hop {
+    pub pieces: [HopPiece; 2],
+}
+
+impl Default for Hop {
+    /// Arrows in the direction of the flow: away at the begin, onto the shape at the end.
+    fn default() -> Self {
+        let arrow = crate::style::LineEnd { kind: crate::style::EndKind::Filled, ..Default::default() };
+        Hop { pieces: [HopPiece { end: arrow, ..HopPiece::default() }, HopPiece { begin: arrow, ..HopPiece::default() }] }
+    }
+}
+
+/// Longest a piece of a Sprungverbinder may be (mm).
+pub const HOP_MAX: f64 = 1000.0;
+
+/// The drawn pieces of Sprungverbinder `s` (from the end at the shape outwards), with their
+/// settings; `None` for any other shape.
+pub fn hop_pieces(s: &Shape) -> Option<[(P, P, &HopPiece); 2]> {
+    let hop = s.link.as_ref()?.hop.as_ref()?;
+    let p = s.path();
+    if p.len() < 2 {
+        return None;
+    }
+    let piece = |ends: &mut dyn Iterator<Item = P>, h: &HopPiece| -> Option<(P, P)> {
+        let a = ends.next()?;
+        // The first point away from the end gives the direction.
+        let b = ends.find(|q| (q.0 - a.0).hypot(q.1 - a.1) > 1e-6)?;
+        let l = (b.0 - a.0).hypot(b.1 - a.1);
+        let len = if h.len.is_finite() { h.len.clamp(0.5, HOP_MAX) } else { 8.0 };
+        Some((a, (a.0 + (b.0 - a.0) / l * len, a.1 + (b.1 - a.1) / l * len)))
+    };
+    let (a0, b0) = piece(&mut p.iter().copied(), &hop.pieces[0])?;
+    let (a1, b1) = piece(&mut p.iter().rev().copied(), &hop.pieces[1])?;
+    Some([(a0, b0, &hop.pieces[0]), (a1, b1, &hop.pieces[1])])
 }
 
 /// Connection point `own` of this shape sits on point `point` of shape `to`; `turn` is this
@@ -1111,6 +1171,24 @@ mod tests {
         v[2].shift((5.0, 0.0));
         resolve(&mut v, &before);
         assert_eq!(v[0].pin, (30.0, 25.0), "two steps down the chain");
+    }
+
+    #[test]
+    fn a_hop_connector_draws_two_short_pieces() {
+        let mut c = connector(1, (0.0, 0.0), (40.0, -30.0), Route::Ortho);
+        assert!(hop_pieces(&c).is_none());
+        c.link.as_mut().map(|l| l.hop = Some(Hop::default()));
+        let path = c.path();
+        let v = hop_pieces(&c).map(|p| p.map(|x| (x.0, x.1)));
+        let (a, b) = (path[0], path[path.len() - 1]);
+        let first = path[1];
+        let l = (first.0 - a.0).hypot(first.1 - a.1);
+        let d = ((first.0 - a.0) / l * 8.0, (first.1 - a.1) / l * 8.0);
+        assert_eq!(v.map(|p| p[0]), Some((a, (a.0 + d.0, a.1 + d.1))), "{path:?}");
+        assert_eq!(v.map(|p| p[1].0), Some(b));
+        let back = hop_pieces(&c).map(|p| p[1].1).unwrap_or_default();
+        assert!(((back.0 - b.0).hypot(back.1 - b.1) - 8.0).abs() < 1e-9);
+        assert_eq!(Hop::default().pieces[0].end.kind, crate::style::EndKind::Filled);
     }
 
     #[test]

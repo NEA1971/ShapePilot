@@ -928,6 +928,10 @@ impl Shape {
 
     /// Whether `p` hits the shape: inside a filled box or ellipse, near a line, within `tol` mm.
     pub fn hit(&self, p: P, tol: f64) -> bool {
+        // A Sprungverbinder is hit only where it is drawn.
+        if let Some(pieces) = crate::glue::hop_pieces(self) {
+            return pieces.iter().any(|(a, b, _)| seg_dist(p, *a, *b) <= tol);
+        }
         match self.kind {
             Kind::Group => {
                 let l = self.to_local(p);

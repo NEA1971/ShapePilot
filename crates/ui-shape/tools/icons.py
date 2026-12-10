@@ -25,6 +25,7 @@ CUSTOM={
  'sp-subscript':['<path d="m4 5 8 8"/>','<path d="m12 5-8 8"/>','<path d="M16 13h4v3h-4v3h4"/>'],
  'sp-text-path':['<path d="M3 20c3-6 15-6 18 0"/>','<path d="M8 13l3-8 3 8"/>','<path d="M9.2 10h3.6"/>'],
  'sp-connector':['<rect x="2" y="3" width="6" height="6" rx="1"/>','<rect x="16" y="15" width="6" height="6" rx="1"/>','<path d="M8 6h4v12h4"/>'],
+ 'sp-jump-connector':['<rect x="2" y="3" width="6" height="6" rx="1"/>','<rect x="16" y="15" width="6" height="6" rx="1"/>','<path d="M8 6h4"/>','<path d="M10 4l2 2-2 2"/>','<path d="M12 18h4"/>','<path d="M14 16l2 2-2 2"/>'],
 }
 num=re.compile(r'[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?')
 class Scan:

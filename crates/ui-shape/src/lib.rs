@@ -271,6 +271,8 @@ pub struct ShapeApp {
     master_ask: Option<masteredit::MasterAsk>,
     /// The connector tool is on.
     link_tool: bool,
+    /// The connector tool draws Sprungverbinder.
+    link_hop: bool,
     /// Cropping a picture: its id and how it was before (Esc puts it back).
     crop: Option<(u64, shapes::Shape)>,
     /// Where the shapes and the page's lines were after the last frame (to see what moved, for
@@ -393,6 +395,7 @@ impl ShapeApp {
             master_edit: None,
             master_ask: None,
             link_tool: false,
+            link_hop: false,
             crop: None,
             glue_seen: glue::Seen::new(),
             lines_seen: glue::Lines::new(),
@@ -885,6 +888,10 @@ impl ShapeApp {
             "tool.pointer" => self.set_draw_tool(None),
             "tool.connection_point" => self.set_conn_tool(true),
             "tool.connector" => self.set_link_tool(true),
+            "tool.jump_connector" => {
+                self.set_link_tool(true);
+                self.link_hop = true;
+            }
             "insert.picture" => self.insert_picture_dialog(),
             "insert.crop" => self.start_crop(),
             "shape.connect" => self.connect_selected(),
@@ -1020,7 +1027,8 @@ impl ShapeApp {
             "draw.pencil" => self.opsui.tool == Some(shapeops::OpTool::Pencil),
             "tool.stamp" => self.opsui.tool == Some(shapeops::OpTool::Stamp),
             "tool.connection_point" => self.conn_tool,
-            "tool.connector" => self.link_tool,
+            "tool.connector" => self.link_tool && !self.link_hop,
+            "tool.jump_connector" => self.link_tool && self.link_hop,
             "tool.text_block" => self.tb_tool,
             "tool.edit_points" => self.pts_tool,
             "draw.rectangle" => self.draw_tool == Some(shapes::Kind::Rect),

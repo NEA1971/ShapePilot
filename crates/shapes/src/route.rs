@@ -425,7 +425,11 @@ fn crossables(shapes: &[Shape]) -> Vec<(usize, Vec<P>)> {
         .iter()
         .enumerate()
         .filter(|(_, s)| s.link.is_some() || s.kind == Kind::Line || (s.kind == Kind::Poly && !s.closed) || s.kind == Kind::Arc)
-        .map(|(i, s)| (i, s.outline()))
+        .flat_map(|(i, s)| match glue::hop_pieces(s) {
+            // A Sprungverbinder only where it is drawn.
+            Some(p) => p.iter().map(|x| (i, vec![x.0, x.1])).collect::<Vec<_>>(),
+            None => vec![(i, s.outline())],
+        })
         .filter(|(_, p)| p.len() >= 2)
         .collect()
 }
@@ -454,7 +458,7 @@ fn crossing(a: P, b: P, c: P, d: P) -> Option<(P, f64)> {
 /// The jumps of every connector of a page (by shape id).
 pub fn jumps(shapes: &[Shape], r: &Routing) -> HashMap<u64, Vec<Jump>> {
     let mut out: HashMap<u64, Vec<Jump>> = HashMap::new();
-    let jumps_on = |s: &Shape| s.link.as_ref().is_some_and(|l| l.jumps.with(r.jump != JumpStyle::None));
+    let jumps_on = |s: &Shape| s.link.as_ref().is_some_and(|l| l.hop.is_none() && l.jumps.with(r.jump != JumpStyle::None));
     if !shapes.iter().any(jumps_on) {
         return out;
     }

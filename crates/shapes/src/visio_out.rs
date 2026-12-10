@@ -1173,7 +1173,34 @@ fn page_sheet(set: &PageSettings) -> (String, f64) {
 }
 
 /// One page's contents and its relationships.
+/// Sprungverbinder become two separate lines (Visio has nothing like them): the drawing stays,
+/// the connection is lost.
+fn split_hops(shapes: &[Shape]) -> Vec<Shape> {
+    let mut next = shapes.iter().map(|s| s.id).max().unwrap_or(0);
+    let mut out = Vec::with_capacity(shapes.len());
+    for s in shapes {
+        let Some(pieces) = crate::glue::hop_pieces(s) else {
+            out.push(s.clone());
+            continue;
+        };
+        for (a, b, h) in pieces {
+            next += 1;
+            let mut l = Shape::line(next, a, b);
+            l.style = s.style.clone();
+            l.style.begin = h.begin;
+            l.style.end = h.end;
+            l.style.shadow = s.style.shadow.clone();
+            l.text = h.text.clone();
+            l.layers = s.layers.clone();
+            out.push(l);
+        }
+    }
+    out
+}
+
 fn page_xml(pkg: &mut Pkg<'_>, rep: &mut ExportReport, set: &PageSettings, shapes: &[Shape], page_path: &str, fields: bool) -> (String, String) {
+    let split = split_hops(shapes);
+    let shapes = split.as_slice();
     let (_, u) = page_sheet(set);
     let mut w = PageW { pkg, rep, u, ids: HashMap::new(), next: 0, rels: Vec::new(), connects: String::new(), fields, owners: glue_owners(shapes) };
     for s in shapes {

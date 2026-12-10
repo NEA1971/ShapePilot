@@ -39,6 +39,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("edit.paste_here", "Fügt die Zwischenablage an der Stelle ein, an der das Kontextmenü geöffnet wurde.", "Pastes the clipboard where the context menu was opened."),
     // Werkzeuge
     ("tool.pointer", "Zeigertool: Shapes markieren, verschieben, in der Größe ändern und drehen.", "Pointer tool: select, move, resize and rotate shapes."),
+    ("tool.jump_connector", "Zeichnet Sprungverbinder: Sie verbinden wie ein Verbinder, gezeichnet wird aber nur ein kurzes Stück an jedem Ende, jedes mit eigenen Linienenden und eigenem Text.", "Draws jump connectors: they connect like a connector, but only a short piece at each end is drawn, each with its own line ends and text."),
     ("tool.connector", "Zeichnet Verbinder, die an Shapes kleben und beim Verschieben mitgehen.", "Draws connectors that glue to shapes and follow them when they move."),
     ("tool.text", "Setzt ein Textfeld per Klick oder Aufziehen auf die Seite.", "Places a text box on the page by clicking or dragging."),
     ("tool.connection_point", "Setzt, verschiebt und löscht Verbindungspunkte eines Shapes.", "Adds, moves and deletes connection points of a shape."),

@@ -998,7 +998,8 @@ impl ShapeApp {
                                     let c = l.color.unwrap_or([200, 30, 30]);
                                     let mut px = [c[0], c[1], c[2], (255.0 * (100.0 - f32::from(l.transparency)) / 100.0).round() as u8];
                                     let mut ask = crate::format::ColorAsk::default();
-                                    crate::format::page_color(ui, lang, crate::format::Target::Layer, &mut px, &recent, &mut ask);
+                                    // Each layer its own colour list (else one click opened all of them).
+                                    ui.push_id(("sp_layer_color", l.id), |ui| crate::format::page_color(ui, lang, crate::format::Target::Layer, &mut px, &recent, &mut ask));
                                     if on {
                                         l.color = Some([px[0], px[1], px[2]]);
                                         l.transparency = ((255.0 - f32::from(px[3])) / 255.0 * 100.0).round().clamp(0.0, 100.0) as u8;

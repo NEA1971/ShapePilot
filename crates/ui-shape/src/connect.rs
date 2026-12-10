@@ -5,7 +5,7 @@
 //! moved or dropped from a stencil (they stick and follow), the green marks of glued points, and
 //! the check after every frame that keeps glued things together ([`crate::glue::resolve`]).
 
-use egui::{Color32, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Color32, Pos2, Rect, RichText, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use std::collections::HashMap;
 
@@ -46,6 +46,7 @@ impl ShapeApp {
     pub(crate) fn set_link_tool(&mut self, on: bool) {
         self.set_draw_tool(None);
         self.link_tool = on;
+        self.link_hop = false;
         if on {
             self.set_status(self.t("link.hint"));
         }
@@ -230,6 +231,12 @@ impl ShapeApp {
             st.end = crate::style::LineEnd::default();
             st
         });
+        if self.link_tool
+            && self.link_hop
+            && let Some(l) = s.link.as_mut()
+        {
+            l.hop = Some(glue::Hop::default());
+        }
         self.shapes.push(s);
         id
     }
@@ -351,6 +358,74 @@ impl ShapeApp {
             self.reset_links();
             if menu {
                 ui.close();
+            }
+        }
+        // Sprungverbinder on or off.
+        let all_hop = self.selected_hop().is_some();
+        if ui.button(tr(lang, if all_hop { "hop.unmake" } else { "hop.make" })).on_hover_text(tr(lang, "hop.make_tip")).clicked() {
+            self.change_links(&|l| l.hop = if all_hop { None } else { Some(l.hop.take().unwrap_or_default()) });
+            if menu {
+                ui.close();
+            }
+        }
+    }
+
+    /// The settings of the first selected connector when all selected ones are Sprungverbinder.
+    fn selected_hop(&self) -> Option<glue::Hop> {
+        let mut v = self.shapes.iter().filter(|s| self.sel.contains(&s.id)).filter_map(|s| s.link.as_ref());
+        let first = v.next()?.hop.clone()?;
+        v.all(|l| l.hop.is_some()).then_some(first)
+    }
+
+    /// The two pieces of the selected Sprungverbinder: length, line ends, text.
+    fn hop_ui(&mut self, ui: &mut Ui) {
+        let Some(h) = self.selected_hop() else { return };
+        let lang = self.lang;
+        let mut changed: Option<(usize, glue::HopPiece)> = None;
+        for (k, title) in [(0usize, "hop.begin_piece"), (1, "hop.end_piece")] {
+            let mut p = h.pieces[k].clone();
+            let before = p.clone();
+            ui.label(RichText::new(tr(lang, title)).strong());
+            egui::Grid::new(("sp_hop_g", k)).num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                ui.label(tr(lang, "hop.len"));
+                ui.add(egui::DragValue::new(&mut p.len).speed(0.2).range(0.5..=glue::HOP_MAX).max_decimals(1).suffix(" mm"));
+                ui.end_row();
+                for (end, label) in [(0, "hop.at_shape"), (1, "hop.outer")] {
+                    ui.label(tr(lang, label));
+                    let e = if end == 0 { &mut p.begin } else { &mut p.end };
+                    ui.horizontal(|ui| {
+                        egui::ComboBox::from_id_salt(("sp_hop_k", k, end)).width(100.0).selected_text(tr(lang, crate::format::end_text(e.kind))).show_ui(ui, |ui| {
+                            for x in crate::style::EndKind::ALL {
+                                ui.selectable_value(&mut e.kind, x, tr(lang, crate::format::end_text(x)));
+                            }
+                        });
+                        egui::ComboBox::from_id_salt(("sp_hop_s", k, end)).width(70.0).selected_text(tr(lang, crate::format::size_text(e.size))).show_ui(ui, |ui| {
+                            for x in crate::style::EndSize::ALL {
+                                ui.selectable_value(&mut e.size, x, tr(lang, crate::format::size_text(x)));
+                            }
+                        });
+                    });
+                    ui.end_row();
+                }
+                ui.label(tr(lang, "hop.text"));
+                ui.add(egui::TextEdit::singleline(&mut p.text).hint_text(tr(lang, "hop.text_hint")).desired_width(160.0));
+                ui.end_row();
+            });
+            if p != before {
+                changed = Some((k, p));
+            }
+        }
+        let Some((k, p)) = changed else { return };
+        // One undo step per second of editing.
+        let now = ui.input(|i| i.time);
+        if now - self.fmt.last_change > 1.0 {
+            self.remember();
+        }
+        self.fmt.last_change = now;
+        let sel = self.sel.clone();
+        for s in self.shapes.iter_mut().filter(|s| sel.contains(&s.id)) {
+            if let Some(hop) = s.link.as_mut().and_then(|l| l.hop.as_mut()) {
+                hop.pieces[k] = p.clone();
             }
         }
     }
@@ -487,6 +562,9 @@ impl ShapeApp {
             });
             self.tri_choices(ui, false);
         });
+        if self.selected_hop().is_some() {
+            egui::CollapsingHeader::new(tr(lang, "hop.section")).id_salt("fmt_hop").default_open(true).open(self.fmt.all_now).show(ui, |ui| self.hop_ui(ui));
+        }
     }
 
     /// Glued points of the selected shapes in green (a circle for an end glued to a shape as a

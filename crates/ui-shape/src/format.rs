@@ -514,6 +514,52 @@ fn draw_runs(painter: &egui::Painter, path: &[Pos2], cum: &[f32], dashes: &[(f32
     }
 }
 
+/// A Sprungverbinder: its two short pieces, each with its own line ends and its text at the outer
+/// end (the way between is not drawn).
+fn paint_hop(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore, look: &Look, w_px: f32) {
+    let st = &s.style;
+    let Some(pieces) = crate::glue::hop_pieces(s) else { return };
+    for (a, b, h) in pieces {
+        if let Some(c) = st.line {
+            let col = color(c, 255);
+            let mut pts = [a, b];
+            for (end, at, next) in [(h.begin, 0, 1), (h.end, 1, 0)] {
+                let (tip, from) = (pts[at], [a, b][next]);
+                let Some((mark, cut)) = end.mark(st.line_w, tip, from) else { continue };
+                let len = (from.0 - tip.0).hypot(from.1 - tip.1);
+                if len > 1e-9 {
+                    let f = (cut / len).min(0.45);
+                    pts[at] = (tip.0 + (from.0 - tip.0) * f, tip.1 + (from.1 - tip.1) * f);
+                }
+                paint_mark(painter, &mark, to, col, Stroke::new(w_px, col), zoom);
+            }
+            let ends = [h.begin.kind == EndKind::None, h.end.kind == EndKind::None];
+            stroke_path(painter, pts.iter().map(|p| to(*p)).collect(), false, Stroke::new(w_px, col), look, ends);
+        }
+        // The text just beyond the outer end, on the side the piece points to.
+        let text = h.text.trim();
+        let px = (st.text.size_pt * style::MM_PER_PT) as f32 * zoom;
+        if text.is_empty() || !px.is_finite() || px < 2.0 {
+            continue;
+        }
+        let (sa, sb) = (to(a), to(b));
+        let u = (sb - sa).normalized();
+        if !(u.x.is_finite() && u.y.is_finite()) {
+            continue;
+        }
+        let gap = 1.5 * zoom;
+        let align = if u.x.abs() >= u.y.abs() {
+            if u.x > 0.0 { egui::Align2::LEFT_CENTER } else { egui::Align2::RIGHT_CENTER }
+        } else if u.y > 0.0 {
+            egui::Align2::CENTER_TOP
+        } else {
+            egui::Align2::CENTER_BOTTOM
+        };
+        let family = fonts.family(painter.ctx(), &st.text.font, st.text.bold, st.text.italic).unwrap_or(egui::FontFamily::Proportional);
+        painter.text(sb + u * gap, align, text, FontId::new(px.min(2000.0), family), color(st.text.color, 255));
+    }
+}
+
 /// The shadow of `s` (all members for a group): its outline moved by the offset in the shadow
 /// colour, filled where the shape is filled.
 fn paint_shadow(painter: &egui::Painter, s: &Shape, sh: &Shadow, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, exact: bool) {
@@ -524,6 +570,14 @@ fn paint_shadow(painter: &egui::Painter, s: &Shape, sh: &Shadow, to: &impl Fn(sh
         let st = &m.style;
         let w_px = (st.line_w as f32 * zoom).max(1.0);
         let look = Look::of(st, zoom).on_page(moved((0.0, 0.0)));
+        if let Some(pieces) = crate::glue::hop_pieces(m) {
+            if st.line.is_some() {
+                for (a, b, _) in pieces {
+                    stroke_path(painter, vec![moved(a), moved(b)], false, Stroke::new(w_px, col), &look, [true; 2]);
+                }
+            }
+            continue;
+        }
         let pts: Vec<Pos2> = m.outline().into_iter().map(moved).collect();
         if m.is_open() {
             if st.line.is_some() {
@@ -572,6 +626,7 @@ pub(crate) fn paint_shape_jumping(painter: &egui::Painter, s: &Shape, to: &impl 
                 paint_shape_as(painter, &m, to, zoom, fonts, false, exact);
             }
         }
+        _ if s.link.as_ref().is_some_and(|l| l.hop.is_some()) => paint_hop(painter, s, to, zoom, fonts, &look, w_px),
         _ if s.is_open() => {
             if let Some(c) = st.line {
                 let col = color(c, 255);
@@ -1002,7 +1057,7 @@ fn dash_preview(ui: &mut Ui, d: Dash) {
     stroke_path(ui.painter(), vec![pos2(rect.left() + 2.0, y), pos2(rect.right() - 2.0, y)], false, Stroke::new(2.0, col), &Look::of(&st, 4.0), [true; 2]);
 }
 
-fn end_text(k: EndKind) -> &'static str {
+pub(crate) fn end_text(k: EndKind) -> &'static str {
     match k {
         EndKind::None => "fmt.end.none",
         EndKind::Open => "fmt.end.open",
@@ -1012,7 +1067,7 @@ fn end_text(k: EndKind) -> &'static str {
     }
 }
 
-fn size_text(k: EndSize) -> &'static str {
+pub(crate) fn size_text(k: EndSize) -> &'static str {
     match k {
         EndSize::Small => "fmt.size.small",
         EndSize::Medium => "fmt.size.medium",

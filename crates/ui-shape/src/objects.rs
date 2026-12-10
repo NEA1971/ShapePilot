@@ -152,6 +152,7 @@ impl ShapeApp {
         self.end_cline_tool();
         self.draw_tool = kind;
         self.link_tool = false;
+        self.link_hop = false;
         self.conn_tool = false;
         self.tb_tool = false;
         self.pts_tool = false;
