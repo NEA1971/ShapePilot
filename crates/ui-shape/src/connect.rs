@@ -73,6 +73,13 @@ impl ShapeApp {
         {
             return (Some(g), p);
         }
+        // Onto another connector (its corners, else its pieces): only when an end is placed by hand.
+        if dynamic
+            && self.toggles.contains("glue.to_connection_points")
+            && let Some((g, q)) = glue::link_at(&self.shapes, p, self.snap_reach(), skip.first().copied().unwrap_or(0), skip)
+        {
+            return (Some(g), q);
+        }
         if self.toggles.contains("glue.to_guides")
             && let Some(r) = glue::line_at(&glue::page_lines(&self.page), p)
         {
@@ -83,7 +90,7 @@ impl ShapeApp {
             && let Some(t) = self.shapes.iter().find(|s| s.id == id)
         {
             let (q, point) = glue::nearest_point(t, toward);
-            return (Some(Glue { shape: id, point, dynamic: true, line: None }), q);
+            return (Some(Glue::dynamic(id, point)), q);
         }
         (None, p)
     }
@@ -248,7 +255,7 @@ impl ShapeApp {
             let (Some(sa), Some(sb)) = (self.shapes.iter().find(|s| s.id == w[0]), self.shapes.iter().find(|s| s.id == w[1])) else { continue };
             let (pa, ia) = glue::nearest_point(sa, sb.pin);
             let (pb, ib) = glue::nearest_point(sb, pa);
-            let (ga, gb) = (Glue { shape: w[0], point: ia, dynamic: true, line: None }, Glue { shape: w[1], point: ib, dynamic: true, line: None });
+            let (ga, gb) = (Glue::dynamic(w[0], ia), Glue::dynamic(w[1], ib));
             let [da, db] = self.glue_dirs(Some(&ga), Some(&gb));
             let id = self.new_connector(pa, pb);
             if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
@@ -351,6 +358,11 @@ impl ShapeApp {
     /// After each frame: glued shapes and connectors follow what they are glued to (shapes,
     /// guides, construction lines).
     pub(crate) fn glue_frame(&mut self) {
+        // A connection point being moved is out of its shape meanwhile: what is glued to it waits
+        // until it is put down again (then follows it).
+        if matches!(self.obj_drag, Some(ObjDrag::Conn { .. })) {
+            return;
+        }
         let lines = glue::page_lines(&self.page);
         let here = (self.current, self.editing_master());
         if self.glue_page != here {

@@ -65,7 +65,7 @@ fn is_false(b: &bool) -> bool {
 /// Where a connector end is glued: connection point `point` of shape `shape`; with `dynamic` to
 /// the shape as a whole (the point nearest the other end is taken each time, `point` is the one
 /// taken last, [`REF_POINT`] for the centre); with `line` to a guide or construction line.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Glue {
     #[serde(default)]
     pub shape: u64,
@@ -75,17 +75,31 @@ pub struct Glue {
     pub dynamic: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<LineRef>,
+    /// Glued onto connector `shape` itself: the place along its way, counted in pieces (2.5 is
+    /// the middle of the third piece, a whole number a corner).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<f64>,
 }
 
 impl Glue {
     /// Glued to connection point `point` of shape `shape`.
     pub fn point(shape: u64, point: usize) -> Glue {
-        Glue { shape, point, dynamic: false, line: None }
+        Glue { shape, point, dynamic: false, line: None, on: None }
     }
 
     /// Glued to a guide or construction line.
     pub fn line(line: LineRef) -> Glue {
-        Glue { shape: 0, point: 0, dynamic: false, line: Some(line) }
+        Glue { shape: 0, point: 0, dynamic: false, line: Some(line), on: None }
+    }
+
+    /// Glued to the shape `shape` as a whole (the point nearest the other end is taken).
+    pub fn dynamic(shape: u64, point: usize) -> Glue {
+        Glue { shape, point, dynamic: true, line: None, on: None }
+    }
+
+    /// Glued onto connector `shape` at place `on` along its way.
+    pub fn on_link(shape: u64, on: f64) -> Glue {
+        Glue { shape, point: 0, dynamic: false, line: None, on: Some(on) }
     }
 }
 
@@ -146,6 +160,10 @@ fn near(a: P, b: P) -> bool {
 /// The direction a connector leaves point `p` of shape `s`: away from its centre along the
 /// nearer axis; `None` at the centre.
 pub fn exit_dir(s: &Shape, p: P) -> Option<P> {
+    // On another connector: no side to leave from.
+    if s.link.is_some() {
+        return None;
+    }
     // Out of the side the point lies on: measured against the half size, so a point on the side
     // of a tall shape goes sideways even far above its middle.
     let l = s.to_local(p);
@@ -452,12 +470,136 @@ pub fn glue_pos<'a>(shapes: &'a [Shape], g: &Glue) -> Option<(&'a Shape, P)> {
         return None;
     }
     let s = shapes.iter().find(|s| s.id == g.shape)?;
+    if let Some(on) = g.on {
+        return s.link.as_ref().map(|_| (s, point_on(&s.path(), on)));
+    }
     let p = match s.conn_points().get(g.point) {
         Some(p) => *p,
         None if g.dynamic => s.pin,
         None => return None,
     };
     Some((s, p))
+}
+
+/// The place `on` (counted in pieces) along the polyline `path`.
+pub fn point_on(path: &[P], on: f64) -> P {
+    let Some(first) = path.first().copied() else { return (0.0, 0.0) };
+    if path.len() < 2 || !on.is_finite() {
+        return first;
+    }
+    let last = (path.len() - 2) as f64;
+    let on = on.clamp(0.0, last + 1.0);
+    let k = on.floor().min(last);
+    let f = on - k;
+    let i = k as usize;
+    let (a, b) = (path[i], path[i + 1]);
+    (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f)
+}
+
+/// Where along the polyline `path` it comes nearest `p` within `reach`: a corner (or end) first,
+/// else the foot on a piece; the place counted in pieces and the point.
+pub fn place_on(path: &[P], p: P, reach: f64) -> Option<(f64, P)> {
+    let d = |q: P| (q.0 - p.0).hypot(q.1 - p.1);
+    let corner = path.iter().enumerate().map(|(i, q)| (i as f64, *q, d(*q))).filter(|c| c.2 <= reach).min_by(|a, b| a.2.total_cmp(&b.2));
+    if let Some((i, q, _)) = corner {
+        return Some((i, q));
+    }
+    let mut best: Option<(f64, P, f64)> = None;
+    for (i, w) in path.windows(2).enumerate() {
+        let (a, b) = (w[0], w[1]);
+        let v = (b.0 - a.0, b.1 - a.1);
+        let len2 = v.0 * v.0 + v.1 * v.1;
+        if len2 < 1e-12 {
+            continue;
+        }
+        let f = (((p.0 - a.0) * v.0 + (p.1 - a.1) * v.1) / len2).clamp(0.0, 1.0);
+        let q = (a.0 + v.0 * f, a.1 + v.1 * f);
+        let dq = d(q);
+        if dq <= reach && best.is_none_or(|x| dq < x.2) {
+            best = Some((i as f64 + f, q, dq));
+        }
+    }
+    best.map(|x| (x.0, x.1))
+}
+
+/// Whether connector `a` hangs (directly or through others) on connector `b` with its ends.
+pub fn link_hangs_on(shapes: &[Shape], a: u64, b: u64) -> bool {
+    let mut todo = vec![a];
+    let mut seen = Vec::new();
+    while let Some(x) = todo.pop() {
+        if x == b {
+            return true;
+        }
+        if seen.contains(&x) || seen.len() > 10_000 {
+            continue;
+        }
+        seen.push(x);
+        if let Some(l) = shapes.iter().find(|s| s.id == x).and_then(|s| s.link.as_ref()) {
+            todo.extend([&l.begin, &l.end].into_iter().flatten().filter(|g| g.on.is_some()).map(|g| g.shape));
+        }
+    }
+    false
+}
+
+/// The place on another connector (not `me`, not in `skip`, none hanging on `me`) within `reach`
+/// of `p` where an end of connector `me` can glue on: corners first, then pieces.
+pub fn link_at(shapes: &[Shape], p: P, reach: f64, me: u64, skip: &[u64]) -> Option<(Glue, P)> {
+    let mut best: Option<(Glue, P, f64)> = None;
+    for t in shapes.iter().rev().filter(|t| t.link.is_some() && t.id != me && !skip.contains(&t.id)) {
+        let (x0, y0, x1, y1) = t.bounds();
+        if p.0 < x0 - reach || p.0 > x1 + reach || p.1 < y0 - reach || p.1 > y1 + reach {
+            continue;
+        }
+        let Some((on, q)) = place_on(&t.path(), p, reach) else { continue };
+        if link_hangs_on(shapes, t.id, me) {
+            continue;
+        }
+        let d = (q.0 - p.0).hypot(q.1 - p.1);
+        if best.as_ref().is_none_or(|b| d < b.2) {
+            best = Some((Glue::on_link(t.id, on), q, d));
+        }
+    }
+    best.map(|b| (b.0, b.1))
+}
+
+/// Connection point `idx` of shape `id` was deleted: what was glued or stuck to it comes loose,
+/// what was on a later point keeps its point (whose number moves down by one).
+pub fn point_removed(shapes: &mut [Shape], id: u64, idx: usize) {
+    for s in shapes.iter_mut() {
+        if let Some(l) = s.link.as_mut() {
+            for g in [&mut l.begin, &mut l.end] {
+                let Some(x) = g.as_mut() else { continue };
+                if x.shape != id || x.line.is_some() || x.on.is_some() || x.point == REF_POINT {
+                    continue;
+                }
+                if x.point == idx && !x.dynamic {
+                    *g = None;
+                } else if x.point > idx {
+                    x.point -= 1;
+                }
+            }
+        }
+        let own = s.id == id;
+        s.stuck.retain_mut(|st| {
+            if own && st.own != REF_POINT {
+                if st.own == idx {
+                    return false;
+                }
+                if st.own > idx {
+                    st.own -= 1;
+                }
+            }
+            if st.line.is_none() && st.to == id {
+                if st.point == idx {
+                    return false;
+                }
+                if st.point > idx {
+                    st.point -= 1;
+                }
+            }
+            true
+        });
+    }
 }
 
 /// The connection point of `s` nearest `toward` (its index), or its centre when it has none.
@@ -972,11 +1114,51 @@ mod tests {
     }
 
     #[test]
+    fn deleting_a_point_keeps_the_others_glued() {
+        let mut a = rect(1, 0.0, 0.0, 20.0, 10.0);
+        a.set_conn_page(&[(0.0, 5.0), (10.0, 10.0), (20.0, 5.0)]);
+        let mut c1 = connector(2, (10.0, 10.0), (10.0, 40.0), Route::Ortho);
+        c1.link.as_mut().map(|l| l.begin = Some(Glue::point(1, 1)));
+        let mut c2 = connector(3, (20.0, 5.0), (50.0, 5.0), Route::Ortho);
+        c2.link.as_mut().map(|l| l.begin = Some(Glue::point(1, 2)));
+        let mut v = vec![a, c1, c2];
+        let before = seen(&v);
+        v[0].set_conn_page(&[(0.0, 5.0), (20.0, 5.0)]);
+        point_removed(&mut v, 1, 1);
+        resolve(&mut v, &before);
+        assert_eq!(v[1].link.as_ref().and_then(|l| l.begin.clone()), None, "the one on the deleted point is loose");
+        assert_eq!(link_ends(&v[1]).map(|e| e.0), Some((10.0, 10.0)), "and stays where it was");
+        assert_eq!(v[2].link.as_ref().and_then(|l| l.begin.clone()), Some(Glue::point(1, 1)));
+        assert_eq!(link_ends(&v[2]).map(|e| e.0), Some((20.0, 5.0)), "the other keeps its point");
+    }
+
+    #[test]
+    fn connectors_glue_onto_connectors_and_follow_them() {
+        let a = rect(1, 0.0, 0.0, 20.0, 10.0);
+        let mut main = connector(2, (20.0, 5.0), (80.0, 5.0), Route::Straight);
+        main.link.as_mut().map(|l| l.begin = Some(Glue::point(1, 1)));
+        let mut v = vec![a, main];
+        // A branch glued onto the middle of the main line.
+        let (g, q) = link_at(&v, (50.0, 6.0), 2.0, 3, &[]).unwrap_or((Glue::point(0, 0), (0.0, 0.0)));
+        assert_eq!(q, (50.0, 5.0));
+        assert_eq!(g.on, Some(0.5));
+        let mut br = connector(3, q, (50.0, 40.0), Route::Ortho);
+        br.link.as_mut().map(|l| l.begin = Some(g));
+        v.push(br);
+        assert!(link_at(&v, (50.0, 20.0), 2.0, 2, &[]).is_none(), "the main line cannot glue back onto its branch");
+        let before = seen(&v);
+        v[0].shift((0.0, 10.0));
+        resolve(&mut v, &before);
+        assert_eq!(link_ends(&v[2]).map(|e| e.0), Some((50.0, 10.0)), "the branch follows the main line");
+        assert_eq!(point_on(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], 1.0), (10.0, 0.0));
+    }
+
+    #[test]
     fn dynamic_ends_take_the_nearest_point() {
         let a = rect(1, 0.0, 0.0, 20.0, 10.0);
         let b = rect(2, 60.0, 0.0, 20.0, 10.0);
         let mut c = connector(3, (20.0, 5.0), (60.0, 5.0), Route::Ortho);
-        let dynamic = |shape| Some(Glue { shape, point: 0, dynamic: true, line: None });
+        let dynamic = |shape| Some(Glue::dynamic(shape, 0));
         c.link = Some(Link { begin: dynamic(1), end: dynamic(2), ..Link::default() });
         let mut v = vec![a, b, c];
         let before = seen(&v);

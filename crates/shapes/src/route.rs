@@ -84,6 +84,9 @@ pub type R = (f64, f64, f64, f64);
 
 const TINY: f64 = 1e-6;
 
+/// What crossing another line costs a way (as a detour this long, mm; a bend costs 12).
+const CROSS_COST: f64 = 40.0;
+
 /// Whether a shape is something connectors run around: a closed shape, a group; no lines,
 /// connectors, pictures or text only.
 pub fn is_obstacle(s: &Shape) -> bool {
@@ -187,6 +190,11 @@ fn coords(mut v: Vec<f64>) -> Vec<f64> {
 /// `a` in direction `da` and arrives at `b` against `db` (as [`glue::route_points`]). `None` when
 /// there is none.
 pub fn around(a: P, b: P, da: Option<P>, db: Option<P>, obs: &[R], gap: f64) -> Option<Vec<P>> {
+    around_lines(a, b, da, db, obs, gap, &[])
+}
+
+/// [`around`], also avoiding to cross the lines `lines` (each crossing costs as a detour).
+pub fn around_lines(a: P, b: P, da: Option<P>, db: Option<P>, obs: &[R], gap: f64, lines: &[(P, P)]) -> Option<Vec<P>> {
     let gap = gap.max(0.0);
     // Boxes an end lies in are not in the way (a free end on a shape).
     let raw: Vec<R> = obs.iter().copied().filter(|r| !inside(r, a) && !inside(r, b)).collect();
@@ -211,7 +219,7 @@ pub fn around(a: P, b: P, da: Option<P>, db: Option<P>, obs: &[R], gap: f64) -> 
     let tries: Vec<Vec<R>> = if near.len() == boxes.len() { vec![near] } else { vec![near, boxes.clone()] };
     for bs in tries {
         let area = span(&bs);
-        if let Some(mid) = search(s, e, da, db, &bs, area) {
+        if let Some(mid) = search(s, e, da, db, &bs, area, lines, gap) {
             let mut v = vec![a];
             v.extend(mid);
             v.push(b);
@@ -224,7 +232,8 @@ pub fn around(a: P, b: P, da: Option<P>, db: Option<P>, obs: &[R], gap: f64) -> 
 
 /// The cheapest right-angled way from `s` to `e` over the lines through the box edges (few
 /// bends, short).
-fn search(s: P, e: P, da: Option<P>, db: Option<P>, boxes: &[R], area: R) -> Option<Vec<P>> {
+#[allow(clippy::too_many_arguments)]
+fn search(s: P, e: P, da: Option<P>, db: Option<P>, boxes: &[R], area: R, lines: &[(P, P)], gap: f64) -> Option<Vec<P>> {
     if boxes.iter().any(|r| inside(r, s) || inside(r, e)) {
         return None;
     }
@@ -233,6 +242,22 @@ fn search(s: P, e: P, da: Option<P>, db: Option<P>, boxes: &[R], area: R) -> Opt
     for r in boxes {
         xs.extend([r.0, r.2]);
         ys.extend([r.1, r.3]);
+    }
+    // Ways past the ends of the lines not to cross.
+    // (Only those near the two ends: enough for the usual cases, and quick.)
+    let pad = 3.0 * gap + 40.0;
+    let near = (s.0.min(e.0) - pad, s.1.min(e.1) - pad, s.0.max(e.0) + pad, s.1.max(e.1) + pad);
+    let lines: Vec<(P, P)> = lines.iter().copied().filter(|(p, q)| p.0.max(q.0) >= near.0 && p.0.min(q.0) <= near.2 && p.1.max(q.1) >= near.1 && p.1.min(q.1) <= near.3).take(120).collect();
+    let g = gap.max(2.0);
+    for (p, q) in lines.iter().take(30) {
+        for c in [p, q] {
+            if c.0 > area.0 && c.0 < area.2 {
+                xs.extend([c.0 - g, c.0 + g]);
+            }
+            if c.1 > area.1 && c.1 < area.3 {
+                ys.extend([c.1 - g, c.1 + g]);
+            }
+        }
     }
     let (xs, ys) = (coords(xs), coords(ys));
     let (nx, ny) = (xs.len(), ys.len());
@@ -294,7 +319,9 @@ fn search(s: P, e: P, da: Option<P>, db: Option<P>, boxes: &[R], area: R) -> Opt
                 continue;
             }
             let len = (xs[ni] - xs[i]).abs() + (ys[nj] - ys[j]).abs();
-            let c = cost + len + if d < 4 && d != nd { bend } else { 0.0 };
+            let (p, q) = ((xs[i], ys[j]), (xs[ni], ys[nj]));
+            let crossed = lines.iter().filter(|(c, d)| crossing(p, q, *c, *d).is_some()).count() as f64;
+            let c = cost + len + if d < 4 && d != nd { bend } else { 0.0 } + crossed * CROSS_COST;
             let n = id(ni, nj, nd);
             if c + 1e-9 < best[n] {
                 best[n] = c;
@@ -340,12 +367,35 @@ pub fn run_around(shapes: &mut [Shape], i: usize, obs: &[(u64, R)], r: &Routing)
     let simple = glue::route_points(a, b, Route::Ortho, da, db);
     let free: Vec<R> = boxes.iter().copied().filter(|q| !inside(q, a) && !inside(q, b)).collect();
     let way = if path_cuts(&simple, &free) { around(a, b, da, db, &boxes, r.gap_mm()).unwrap_or(simple) } else { simple };
+    // Crossing other connectors and lines: a way with fewer crossings, if one costs less.
+    let me = shapes[i].id;
+    let lines: Vec<(P, P)> = crossables(shapes).into_iter().filter(|(k, _)| shapes[*k].id != me).flat_map(|(_, p)| p.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()).take(4000).collect();
+    let n = crossings(&way, &lines);
+    let way = if n == 0 {
+        way
+    } else {
+        match around_lines(a, b, da, db, &boxes, r.gap_mm(), &lines) {
+            Some(v) if crossings(&v, &lines) < n && way_cost(&v, &lines) + 1e-6 < way_cost(&way, &lines) && !path_cuts(&v, &free) => v,
+            _ => way,
+        }
+    };
     let s = &mut shapes[i];
     if way.len() == s.path().len() && way.iter().zip(s.path()).all(|(p, q)| (p.0 - q.0).abs() < 1e-6 && (p.1 - q.1).abs() < 1e-6) {
         return false;
     }
     glue::set_path(s, &way);
     true
+}
+
+/// How often the way `pts` crosses the lines `lines`.
+fn crossings(pts: &[P], lines: &[(P, P)]) -> usize {
+    pts.windows(2).map(|w| lines.iter().filter(|(c, d)| crossing(w[0], w[1], *c, *d).is_some()).count()).sum()
+}
+
+/// What a way costs: its length, its bends and its crossings.
+fn way_cost(pts: &[P], lines: &[(P, P)]) -> f64 {
+    let len: f64 = pts.windows(2).map(|w| (w[1].0 - w[0].0).abs() + (w[1].1 - w[0].1).abs()).sum();
+    len + 12.0 * pts.len().saturating_sub(2) as f64 + CROSS_COST * crossings(pts, lines) as f64
 }
 
 /// Run all connectors of a page around its shapes that `which` picks (by index).
@@ -536,6 +586,19 @@ mod tests {
         assert!(v.windows(2).all(|w| (w[0].0 - w[1].0).abs() < 1e-9 || (w[0].1 - w[1].1).abs() < 1e-9), "right angles: {v:?}");
         assert_eq!(v.first(), Some(&(0.0, 50.0)));
         assert_eq!(v.last(), Some(&(100.0, 50.0)));
+    }
+
+    #[test]
+    fn fewer_crossings_when_it_costs_no_more() {
+        // Another line in a hook: the plain Z way would cross it three times.
+        let hook = [(30.0, -10.0), (30.0, 20.0), (70.0, 20.0), (70.0, 50.0)];
+        let lines: Vec<(P, P)> = hook.windows(2).map(|w| (w[0], w[1])).collect();
+        let plain = glue::route_points((0.0, 0.0), (100.0, 40.0), Route::Ortho, Some((1.0, 0.0)), Some((-1.0, 0.0)));
+        assert!(crossings(&plain, &lines) >= 2, "{plain:?}");
+        let v = around_lines((0.0, 0.0), (100.0, 40.0), Some((1.0, 0.0)), Some((-1.0, 0.0)), &[], 5.0, &lines).unwrap_or_default();
+        assert!(crossings(&v, &lines) < crossings(&plain, &lines), "{v:?}");
+        assert!(way_cost(&v, &lines) < way_cost(&plain, &lines));
+        assert_eq!((v.first(), v.last()), (Some(&(0.0, 0.0)), Some(&(100.0, 40.0))));
     }
 
     #[test]

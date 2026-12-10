@@ -25,6 +25,9 @@ pub(crate) struct SheetUi {
     color_for: Option<u32>,
     /// A shape protected against selection under the pointer at a right click.
     pub menu_locked: Option<u64>,
+    /// The layer being renamed in the sidebar, its name so far, and whether the box still has to
+    /// take the keyboard (with the whole name selected).
+    rename: Option<(u32, String, bool)>,
 }
 
 #[derive(Clone)]
@@ -171,6 +174,8 @@ impl ShapeApp {
         if ls.list.is_empty() {
             ui.label(RichText::new(tr(lang, "layer.none")).small().weak());
         }
+        let mut start_rename: Option<(u32, String)> = None;
+        let mut rename_done = false;
         ui.add_enabled_ui(!locked, |ui| {
             egui::Grid::new("sp_layers_panel").num_columns(5).spacing([8.0, 3.0]).show(ui, |ui| {
                 if !ls.list.is_empty() {
@@ -185,7 +190,35 @@ impl ShapeApp {
                 let active = ls.active;
                 let mut set_active = None;
                 for l in &mut ls.list {
-                    let r = ui.label(&l.name);
+                    let r = match self.tsheet.rename.as_mut().filter(|e| e.0 == l.id) {
+                        Some(e) => {
+                            // Typing the name: Enter takes it, Esc keeps the old one.
+                            let id = ui.id().with(("layer_rename", l.id));
+                            if std::mem::take(&mut e.2) {
+                                let mut st = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+                                st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(e.1.chars().count()))));
+                                st.store(ui.ctx(), id);
+                                ui.memory_mut(|m| m.request_focus(id));
+                            }
+                            let r = ui.add(egui::TextEdit::singleline(&mut e.1).id(id).desired_width(140.0));
+                            let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                            if r.lost_focus() {
+                                let name: String = e.1.trim().chars().take(200).collect();
+                                if !esc && !name.is_empty() {
+                                    l.name = name;
+                                }
+                                rename_done = true;
+                            }
+                            r
+                        }
+                        None => {
+                            let r = ui.add(egui::Label::new(&l.name).sense(egui::Sense::click())).on_hover_text(tr(lang, "layer.rename_tip"));
+                            if r.double_clicked() {
+                                start_rename = Some((l.id, l.name.clone()));
+                            }
+                            r
+                        }
+                    };
                     if let Some(c) = l.color {
                         ui.painter().circle_filled(r.rect.left_center() - egui::vec2(6.0, 0.0), 3.0, rgb32(c));
                     }
@@ -205,12 +238,23 @@ impl ShapeApp {
         ui.horizontal(|ui| {
             if ui.add_enabled(!locked, egui::Button::new(tr(lang, "layer.new"))).clicked() {
                 let id = ls.next_id();
-                ls.list.push(Layer { id, name: format!("{} {}", tr(lang, "layer.prefix"), id + 1), ..Default::default() });
+                let name = format!("{} {}", tr(lang, "layer.prefix"), id + 1);
+                ls.list.push(Layer { id, name: name.clone(), ..Default::default() });
+                // The name is ready to be typed over.
+                start_rename = Some((id, name));
             }
             if ui.button(tr(lang, "layer.props")).clicked() {
                 self.run("edit.layers");
             }
         });
+        if rename_done {
+            self.tsheet.rename = None;
+        }
+        if let Some((id, name)) = start_rename
+            && !locked
+        {
+            self.tsheet.rename = Some((id, name, true));
+        }
         if locked {
             ui.label(RichText::new(tr(lang, "set.protected_note")).small().weak());
         }
@@ -900,36 +944,54 @@ impl ShapeApp {
         let counts: Vec<(u32, usize)> = d.layers.list.iter().map(|l| (l.id, self.shapes.iter().filter(|s| s.layers.contains(&l.id)).count())).collect();
         let recent = self.fmt.recent.clone();
         let mut custom: Option<(u32, [u8; 3])> = None;
-        egui::Window::new(tr(lang, "layer.title")).id(egui::Id::new("sp_layer_props2")).collapsible(false).resizable(true).default_width(860.0).open(&mut open).show(ctx, |ui| {
+        egui::Window::new(tr(lang, "layer.title")).id(egui::Id::new("sp_layer_props3")).collapsible(false).resizable(true).default_width(980.0).min_width(760.0).open(&mut open).show(ctx, |ui| {
             if locked {
                 ui.label(RichText::new(tr(lang, "set.protected_note")).color(Color32::from_rgb(180, 60, 40)));
             }
             ui.add_enabled_ui(!locked, |ui| {
                 let mut remove = None;
-                let name_w = (ui.available_width() - 620.0).max(160.0);
-                egui::ScrollArea::vertical().id_salt("sp_layer_scroll").max_height(360.0).show(ui, |ui| {
-                    egui::Grid::new("sp_layer_grid2").num_columns(10).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
-                        for (t, tip) in [("layer.name", ""), ("layer.count_s", "layer.count_tip"), ("layer.visible", ""), ("layer.print", ""), ("layer.active", "layer.active_tip"), ("layer.lock", "layer.lock_tip"), ("layer.snap", "layer.snap_tip"), ("layer.glue", "layer.glue_tip"), ("layer.color", "layer.color_tip"), ("", "")] {
-                            let r = ui.label(RichText::new(tr(lang, t)).small().strong());
+                // Name takes what the other columns leave (at least 260); the tick columns are
+                // narrow and all equally wide.
+                const TICK_W: f32 = 58.0;
+                const COLOR_W: f32 = 230.0;
+                let name_w = (ui.available_width() - 7.0 * TICK_W - COLOR_W - 40.0 - 11.0 * 10.0).max(260.0);
+                let center = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui) -> egui::Response| ui.allocate_ui_with_layout(egui::vec2(TICK_W, 20.0), egui::Layout::top_down(egui::Align::Center), |ui| add(ui)).inner;
+                egui::ScrollArea::both().id_salt("sp_layer_scroll").max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
+                    egui::Grid::new("sp_layer_grid3").num_columns(10).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
+                        let head = |ui: &mut Ui, t: &str, tip: &str, w: f32, mid: bool| {
+                            let r = ui.allocate_ui_with_layout(egui::vec2(w, 18.0), egui::Layout::top_down(if mid { egui::Align::Center } else { egui::Align::Min }), |ui| {
+                                ui.set_min_width(w);
+                                ui.label(RichText::new(tr(lang, t)).small().strong())
+                            });
                             if !tip.is_empty() {
-                                r.on_hover_text(tr(lang, tip));
+                                r.inner.on_hover_text(tr(lang, tip));
                             }
+                        };
+                        head(ui, "layer.name", "", name_w, false);
+                        for (t, tip) in [("layer.count_s", "layer.count_tip"), ("layer.visible", ""), ("layer.print", ""), ("layer.active", "layer.active_tip"), ("layer.lock", "layer.lock_tip"), ("layer.snap", "layer.snap_tip"), ("layer.glue", "layer.glue_tip")] {
+                            head(ui, t, tip, TICK_W, true);
                         }
+                        head(ui, "layer.color", "layer.color_tip", COLOR_W, false);
+                        ui.label("");
                         ui.end_row();
                         let active = d.layers.active;
                         let mut set_active = None;
                         for (i, l) in d.layers.list.iter_mut().enumerate() {
                             ui.add(egui::TextEdit::singleline(&mut l.name).desired_width(name_w));
-                            ui.label(counts.iter().find(|c| c.0 == l.id).map_or(0, |c| c.1).to_string()).on_hover_text(tr(lang, "layer.count_tip"));
-                            ui.checkbox(&mut l.visible, "");
-                            ui.checkbox(&mut l.print, "");
-                            if ui.radio(active == Some(l.id), "").clicked() {
+                            let n = counts.iter().find(|c| c.0 == l.id).map_or(0, |c| c.1).to_string();
+                            center(ui, &mut |ui| ui.label(n.as_str()).on_hover_text(tr(lang, "layer.count_tip")));
+                            center(ui, &mut |ui| ui.checkbox(&mut l.visible, ""));
+                            center(ui, &mut |ui| ui.checkbox(&mut l.print, ""));
+                            if center(ui, &mut |ui| ui.radio(active == Some(l.id), "")).clicked() {
                                 set_active = Some(if active == Some(l.id) { None } else { Some(l.id) });
                             }
-                            ui.checkbox(&mut l.locked, "");
-                            ui.checkbox(&mut l.snap, "");
-                            ui.checkbox(&mut l.glue, "");
+                            center(ui, &mut |ui| ui.checkbox(&mut l.locked, ""));
+                            center(ui, &mut |ui| ui.checkbox(&mut l.snap, ""));
+                            center(ui, &mut |ui| ui.checkbox(&mut l.glue, ""));
                             ui.horizontal(|ui| {
+                                ui.set_width(COLOR_W);
+                                // A shorter transparency slider.
+                                ui.spacing_mut().slider_width = 70.0;
                                 let mut on = l.color.is_some();
                                 ui.checkbox(&mut on, "").on_hover_text(tr(lang, "layer.color_tip"));
                                 ui.add_enabled_ui(on, |ui| {

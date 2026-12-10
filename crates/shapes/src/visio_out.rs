@@ -677,8 +677,8 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
         outline_local = pts.iter().map(|p| own(*p)).collect();
         (w_mm, h_mm, angle) = (len, 0.0, ang);
         // Begin and end, glued where the connector is.
-        let begin = s.link.as_ref().and_then(|l| l.begin.as_ref()).filter(|g| g.line.is_none() && w.ids.contains_key(&g.shape));
-        let end = s.link.as_ref().and_then(|l| l.end.as_ref()).filter(|g| g.line.is_none() && w.ids.contains_key(&g.shape));
+        let begin = s.link.as_ref().and_then(|l| l.begin.as_ref()).filter(|g| g.line.is_none() && g.on.is_none() && w.ids.contains_key(&g.shape));
+        let end = s.link.as_ref().and_then(|l| l.end.as_ref()).filter(|g| g.line.is_none() && g.on.is_none() && w.ids.contains_key(&g.shape));
         for (which, p, g) in [("Begin", la, begin), ("End", lb, end)] {
             match g.and_then(|g| glue_formula(w, s, g)) {
                 Some((fx, fy)) => {
@@ -710,7 +710,8 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
             });
             for (from, glue_ref) in [("Begin", &l.begin), ("End", &l.end)] {
                 let Some(g) = glue_ref else { continue };
-                if g.line.is_some() {
+                // Visio glues neither to lines nor onto other connectors.
+                if g.line.is_some() || g.on.is_some() {
                     w.rep.loose += 1;
                     continue;
                 }
@@ -1082,7 +1083,7 @@ fn glue_owners(shapes: &[Shape]) -> HashMap<(u64, usize), (u64, usize)> {
     for s in shapes {
         let Some(l) = &s.link else { continue };
         for g in [&l.begin, &l.end].into_iter().flatten() {
-            if g.dynamic || g.line.is_some() {
+            if g.dynamic || g.line.is_some() || g.on.is_some() {
                 continue;
             }
             if let Some(t) = shapes.iter().find(|t| t.id == g.shape)

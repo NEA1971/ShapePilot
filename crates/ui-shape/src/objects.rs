@@ -66,6 +66,11 @@ pub fn kind_text(k: PointKind) -> &'static str {
 
 /// Whether page point `p` lies inside the frame of `s` (its box, turned with it; a line's ends
 /// count with a little room).
+/// Colour of the picked connection point.
+pub(crate) fn conn_red() -> Color32 {
+    Color32::from_rgb(220, 30, 30)
+}
+
 pub(crate) fn in_frame(s: &Shape, p: shapes::P) -> bool {
     let l = s.to_local(p);
     let room = 1.0;
@@ -351,6 +356,8 @@ impl ShapeApp {
         self.remember();
         pts.remove(idx);
         self.shapes[pos].set_conn_page(&pts);
+        // Connectors on later points keep them; those on this one come loose.
+        crate::glue::point_removed(&mut self.shapes, id, idx);
     }
 
     /// The text block of the selected shape with the text block tool: a green frame with handles
@@ -718,6 +725,7 @@ impl ShapeApp {
                         let at = pts.remove(idx);
                         s.set_conn_page(&pts);
                         self.conn_sel = Some((id, idx));
+                        self.fmt.conn_show = true;
                         self.sel = vec![id];
                         self.obj_drag = Some(ObjDrag::Conn { id, idx, orig, at });
                     }
@@ -725,6 +733,7 @@ impl ShapeApp {
             } else if resp.clicked() {
                 if let Some(hit) = pointer.and_then(|p| self.conn_at(center, p)) {
                     self.conn_sel = Some(hit);
+                    self.fmt.conn_show = true;
                     self.sel = vec![hit.0];
                 } else if let (Some(r), Some(c)) = (raw, cursor) {
                     // A point is only set on the shape that is selected; a click on another shape selects it.
@@ -747,6 +756,10 @@ impl ShapeApp {
                 }
             }
             return resp.hovered();
+        }
+        // Any other click on the page lets go of a point picked in the list.
+        if self.conn_sel.is_some() && (resp.clicked() || resp.drag_started()) {
+            self.conn_sel = None;
         }
 
         // Text block tool: select a shape, then move, size and turn its text block.
@@ -1122,15 +1135,22 @@ impl ShapeApp {
                     cross(to(p), 3.0, conn_blue, 1.2);
                 }
             }
-            if self.conn_tool
-                && let Some((id, idx)) = self.conn_sel
-                && let Some(p) = self.shapes.iter().find(|s| s.id == id).and_then(|s| s.own_conn_points().get(idx).copied())
-            {
-                cross(to(p), 4.5, accent(), 2.0);
-            }
             if let Some(ObjDrag::Conn { at, .. }) = &self.obj_drag {
-                cross(to(*at), 4.5, accent(), 2.0);
+                cross(to(*at), 4.5, conn_red(), 2.0);
             }
+        }
+        // The picked connection point (on the page or in the list of the object properties): red.
+        if let Some((id, idx)) = self.conn_sel
+            && self.sel == [id]
+            && !matches!(self.obj_drag, Some(ObjDrag::Conn { .. }))
+            && let Some(p) = self.shapes.iter().find(|s| s.id == id).and_then(|s| s.own_conn_points().get(idx).copied())
+        {
+            let q = to(p);
+            let r = 4.5;
+            for (a, b) in [(vec2(-r, -r), vec2(r, r)), (vec2(-r, r), vec2(r, -r))] {
+                painter.line_segment([q + a, q + b], Stroke::new(2.2, conn_red()));
+            }
+            painter.circle_stroke(q, 6.5, Stroke::new(1.2, conn_red()));
         }
         // The polyline or arc being clicked, to the pointer.
         if !self.click_pts.is_empty() {

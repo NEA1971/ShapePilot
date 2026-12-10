@@ -140,6 +140,8 @@ pub struct FormatState {
     pub all_now: Option<bool>,
     /// Open or close all groups of the object properties on the next frame.
     pub props_all: Option<bool>,
+    /// A connection point was picked on the page: open its list and show it there.
+    pub conn_show: bool,
 }
 
 /// A colour for egui.
@@ -270,6 +272,9 @@ pub(crate) fn stroke_pieces(pts: &[Pos2], closed: bool) -> (Vec<Vec<Pos2>>, bool
 pub(crate) struct Look {
     pub segs: Vec<Seg>,
     pub cap: LineCap,
+    /// Where the page's origin is on screen: straight pieces then take their dashes from their
+    /// place on the page, so lines lying on each other have their dashes in the same places.
+    pub origin: Option<Pos2>,
 }
 
 impl Look {
@@ -285,7 +290,13 @@ impl Look {
                 Seg::Dot => Seg::Dot,
             })
             .collect();
-        Look { segs, cap: st.cap }
+        Look { segs, cap: st.cap, origin: None }
+    }
+
+    /// The same, with the dashes anchored on the page whose origin is at `origin` on screen.
+    pub(crate) fn on_page(mut self, origin: Pos2) -> Look {
+        self.origin = Some(origin);
+        self
     }
 }
 
@@ -317,6 +328,34 @@ pub(crate) fn pattern_runs(total: f32, segs: &[Seg]) -> (Vec<(f32, f32)>, Vec<f3
         }
     }
     (dashes, dots)
+}
+
+/// [`pattern_runs`] for a piece whose pattern is already `phase` long under way at its start.
+pub(crate) fn pattern_runs_at(total: f32, segs: &[Seg], phase: f32) -> (Vec<(f32, f32)>, Vec<f32>) {
+    let step: f64 = segs.iter().map(|g| if let Seg::Dash(l) | Seg::Gap(l) = g { *l } else { 0.0 }).sum();
+    if !(phase.is_finite() && phase > 0.0) || step < 0.5 {
+        return pattern_runs(total, segs);
+    }
+    let shift = phase.rem_euclid(step as f32);
+    let (dashes, dots) = pattern_runs(total + shift, segs);
+    let dashes = dashes.into_iter().filter_map(|(a, b)| (b > shift).then(|| ((a - shift).max(0.0), (b - shift).min(total)))).filter(|(a, b)| b >= a).collect();
+    let dots = dots.into_iter().filter(|d| *d >= shift && *d - shift <= total).map(|d| d - shift).collect();
+    (dashes, dots)
+}
+
+/// The pattern's length (screen) of `look`.
+fn period(look: &Look) -> f32 {
+    look.segs.iter().map(|g| if let Seg::Dash(l) | Seg::Gap(l) = g { *l as f32 } else { 0.0 }).sum()
+}
+
+/// A straight piece from `a` to `b` taken in the page's own direction (left to right, else bottom
+/// to top on screen) and how far the pattern is under way at its start (from the page origin).
+fn anchored(a: Pos2, b: Pos2, origin: Pos2) -> (Pos2, Pos2, f32) {
+    let v = b - a;
+    let flip = v.x < -1e-4 || (v.x.abs() <= 1e-4 && v.y > 0.0);
+    let (a, b) = if flip { (b, a) } else { (a, b) };
+    let u = (b - a).normalized();
+    (a, b, (a - origin).dot(u))
 }
 
 /// Lengths along a polyline from its start, one per point.
@@ -423,10 +462,32 @@ fn stroke_path_plain(painter: &egui::Painter, pts: Vec<Pos2>, closed: bool, stro
     if closed && let Some(f) = path.first().copied() {
         path.push(f);
     }
+    // Straight pieces each at least one pattern long: dashes from their place on the page.
+    if let Some(origin) = look.origin {
+        let per = period(look);
+        if per > 0.5 && path.len() <= 256 && path.windows(2).all(|w| w[0].distance(w[1]) >= per) {
+            for w in path.windows(2) {
+                let (a, b, phase) = anchored(w[0], w[1], origin);
+                let piece = vec![a, b];
+                let cum = lengths(&piece);
+                let total = cum.last().copied().unwrap_or(0.0);
+                let (dashes, dots) = pattern_runs_at(total, &look.segs, phase);
+                draw_runs(painter, &piece, &cum, &dashes, &dots, stroke, look);
+            }
+            return;
+        }
+    }
     let cum = lengths(&path);
     let total = cum.last().copied().unwrap_or(0.0);
     let (dashes, dots) = pattern_runs(total, &look.segs);
-    for (a, b) in dashes {
+    draw_runs(painter, &path, &cum, &dashes, &dots, stroke, look);
+}
+
+/// Draw the dashes and dots found along `path`.
+fn draw_runs(painter: &egui::Painter, path: &[Pos2], cum: &[f32], dashes: &[(f32, f32)], dots: &[f32], stroke: Stroke, look: &Look) {
+    let path = path.to_vec();
+    let cum = cum.to_vec();
+    for &(a, b) in dashes {
         let (pa, da) = point_at(&path, &cum, a);
         let (pb, db) = point_at(&path, &cum, b);
         if b - a > 0.05 || look.cap == LineCap::Square {
@@ -448,7 +509,7 @@ fn stroke_path_plain(painter: &egui::Painter, pts: Vec<Pos2>, closed: bool, stro
         cap_at(painter, pa, -da, stroke, look.cap);
         cap_at(painter, pb, db, stroke, look.cap);
     }
-    for d in dots {
+    for &d in dots {
         painter.circle_filled(point_at(&path, &cum, d).0, (stroke.width / 2.0).max(0.6), stroke.color);
     }
 }
@@ -462,7 +523,7 @@ fn paint_shadow(painter: &egui::Painter, s: &Shape, sh: &Shadow, to: &impl Fn(sh
     for m in &leaves {
         let st = &m.style;
         let w_px = (st.line_w as f32 * zoom).max(1.0);
-        let look = Look::of(st, zoom);
+        let look = Look::of(st, zoom).on_page(moved((0.0, 0.0)));
         let pts: Vec<Pos2> = m.outline().into_iter().map(moved).collect();
         if m.is_open() {
             if st.line.is_some() {
@@ -501,7 +562,7 @@ pub(crate) struct Jumps<'a> {
 pub(crate) fn paint_shape_jumping(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore, editing: bool, exact: bool, jumps: Option<Jumps<'_>>) {
     let st = &s.style;
     let w_px = (st.line_w as f32 * zoom).max(1.0);
-    let look = Look::of(st, zoom);
+    let look = Look::of(st, zoom).on_page(to((0.0, 0.0)));
     if let Some(sh) = &st.shadow {
         paint_shadow(painter, s, sh, to, zoom, exact);
     }
@@ -1470,15 +1531,26 @@ impl ShapeApp {
         let mut delete = None;
         let mut reset = false;
         let line = s.kind == Kind::Line;
-        egui::CollapsingHeader::new(tr(lang, "fmt.conn")).id_salt("fmt_conn").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
+        let show = std::mem::take(&mut self.fmt.conn_show) && self.conn_sel.is_some_and(|c| c.0 == s.id);
+        let open = if show { Some(true) } else { self.fmt.all_now };
+        let mut pick = None;
+        egui::CollapsingHeader::new(tr(lang, "fmt.conn")).id_salt("fmt_conn").default_open(false).open(open).show(ui, |ui| {
             ui.label(RichText::new(tr(lang, "fmt.conn_from")).small().weak());
             if parts.is_empty() {
                 ui.label(RichText::new(tr(lang, "fmt.conn_none")).small().weak());
             }
             egui::Grid::new("fmt_conn_g").num_columns(4).spacing([6.0, 4.0]).show(ui, |ui| {
                 for (i, f) in parts.iter_mut().enumerate() {
+                    // A click on the number marks the point on the page (red).
                     let picked = self.conn_sel == Some((s.id, i));
-                    ui.label(if picked { RichText::new(format!("{}", i + 1)).strong() } else { RichText::new(format!("{}", i + 1)) });
+                    let text = if picked { RichText::new(format!("{}", i + 1)).strong().color(crate::objects::conn_red()) } else { RichText::new(format!("{}", i + 1)) };
+                    let r = ui.selectable_label(picked, text).on_hover_text(tr(lang, "fmt.conn_pick"));
+                    if r.clicked() {
+                        pick = Some(if picked { None } else { Some((s.id, i)) });
+                    }
+                    if picked && show {
+                        r.scroll_to_me(Some(egui::Align::Center));
+                    }
                     let mut x = to_len((f.0 + 0.5) * s.w);
                     let mut y = to_len((f.1 + 0.5) * s.h);
                     let wl = s.w > 1e-9;
@@ -1510,6 +1582,12 @@ impl ShapeApp {
                 }
             });
         });
+        if let Some(p) = pick {
+            self.conn_sel = p;
+            if p.is_some() {
+                self.sel = vec![s.id];
+            }
+        }
         if let Some(i) = delete {
             parts.remove(i);
             changed = true;
@@ -1525,7 +1603,12 @@ impl ShapeApp {
         if let Some(x) = self.shapes.iter_mut().find(|x| x.id == s.id) {
             x.conn = if reset { None } else { Some(parts) };
         }
-        self.conn_sel = None;
+        if let Some(i) = delete {
+            crate::glue::point_removed(&mut self.shapes, s.id, i);
+        }
+        if delete.is_some() || reset {
+            self.conn_sel = None;
+        }
     }
 
     /// The object properties: what the selected shapes are and how they behave.
@@ -2190,6 +2273,20 @@ mod tests {
         let cum = lengths(&path);
         assert_eq!(sub_path(&path, &cum, 5.0, 15.0), vec![pos2(5.0, 0.0), pos2(10.0, 0.0), pos2(10.0, 5.0)]);
         assert_eq!(point_at(&path, &cum, 15.0).0, pos2(10.0, 5.0));
+    }
+
+    #[test]
+    fn dashes_lie_where_the_page_says() {
+        let segs = [Seg::Dash(4.0), Seg::Gap(2.0)];
+        // A piece starting 1 into the pattern: the first dash is 3 long.
+        let (d, _) = pattern_runs_at(10.0, &segs, 1.0);
+        assert_eq!(d, vec![(0.0, 3.0), (5.0, 9.0)]);
+        // Two lines on each other, one starting later, have their dashes in the same places.
+        let (a1, _, p1) = anchored(pos2(0.0, 0.0), pos2(30.0, 0.0), pos2(0.0, 0.0));
+        let (a2, _, p2) = anchored(pos2(30.0, 0.0), pos2(7.0, 0.0), pos2(0.0, 0.0));
+        assert_eq!((a1, p1, a2, p2), (pos2(0.0, 0.0), 0.0, pos2(7.0, 0.0), 7.0));
+        let (x, _) = pattern_runs_at(23.0, &segs, p2);
+        assert_eq!(x.first(), Some(&(0.0, 3.0)), "7 into the pattern: 5 is the next dash begin");
     }
 
     #[test]

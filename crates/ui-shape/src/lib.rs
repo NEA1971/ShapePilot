@@ -707,7 +707,9 @@ impl ShapeApp {
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)) {
             self.redo();
         }
-        if self.conn_tool && self.conn_sel.is_some() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete)) {
+        // A picked connection point (red) goes with Del, not the shape.
+        let conn_picked = self.conn_sel.is_some_and(|(id, _)| self.sel == [id]);
+        if conn_picked && !typing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete)) {
             self.delete_conn_point();
         }
         // Form bearbeiten: Del takes the red point away, not the shape.
