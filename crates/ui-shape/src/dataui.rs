@@ -1214,7 +1214,7 @@ impl ShapeApp {
             let end = self.tui.rich.insert_field(&mut text, at, value, f);
             self.text_edit = Some((id, text, first));
             self.tui.sel = (end, end);
-            self.tui.caret = Some(end);
+            self.tui.caret = Some((end, end));
             self.tui.refocus = true;
             return;
         }

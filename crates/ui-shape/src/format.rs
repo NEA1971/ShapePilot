@@ -1891,13 +1891,20 @@ impl ShapeApp {
         }
         if ui.button(tr(lang, "fmt.as_default")).on_hover_text(tr(lang, "fmt.as_default_tip")).clicked() {
             let mut d = first.clone();
-            if sel[0].kind == Kind::Text {
+            if sel[0].link.is_some() {
+                // A connector sets the look of new connectors only.
+                self.link_style = Some(d);
+                self.set_status(self.t("fmt.default_link_set"));
+            } else if sel[0].kind == Kind::Text {
                 // A text shape has no fill or line by default; keep those of the default.
                 d.fill = self.default_style.fill;
                 d.line = self.default_style.line;
+                self.default_style = d;
+                self.set_status(self.t("fmt.default_set"));
+            } else {
+                self.default_style = d;
+                self.set_status(self.t("fmt.default_set"));
             }
-            self.default_style = d;
-            self.set_status(self.t("fmt.default_set"));
         }
         if !ch.is_empty() {
             let now = ui.input(|i| i.time);
@@ -2136,6 +2143,9 @@ fn value_bar(ui: &mut Ui, d: &mut ColorDlg) {
 pub struct Stored {
     pub default: Style,
     pub recent: Vec<Rgb>,
+    /// The look of new connectors (none: as shapes, without ends).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Style>,
 }
 
 #[cfg(test)]

@@ -270,8 +270,12 @@ pub enum Handle {
     LineEnd(u8),
     /// Turning handle above the top edge.
     Rotate,
-    /// Middle of a connector: moves its middle piece or bends its curve.
+    /// Middle of a curved connector: bends it.
     Bend,
+    /// Middle of piece `k` of a connector: moves the piece across.
+    Piece(u16),
+    /// Corner `k` of a connector (not an end): moves it (with Ctrl alone, slanting the pieces).
+    Corner(u16),
 }
 
 /// A vector turned by `deg` degrees counter-clockwise.
@@ -1111,7 +1115,12 @@ impl Shape {
         // A connector is changed at its ends.
         if self.link.is_some() {
             let mut v: Vec<(Handle, P)> = crate::glue::link_ends(self).map(|(a, b)| vec![(Handle::LineEnd(0), a), (Handle::LineEnd(1), b)]).unwrap_or_default();
-            v.extend(crate::glue::bend_handle(self).map(|p| (Handle::Bend, p)));
+            if self.link.as_ref().is_some_and(|l| l.route == crate::glue::Route::Curve) {
+                v.extend(crate::glue::bend_handle(self).map(|p| (Handle::Bend, p)));
+            }
+            let (pieces, corners) = crate::glue::way_handles(self);
+            v.extend(corners.into_iter().map(|(i, p)| (Handle::Corner(u16::try_from(i).unwrap_or(u16::MAX)), p)));
+            v.extend(pieces.into_iter().map(|(i, p)| (Handle::Piece(u16::try_from(i).unwrap_or(u16::MAX)), p)));
             return v;
         }
         let (a, b) = (self.w / 2.0, self.h / 2.0);

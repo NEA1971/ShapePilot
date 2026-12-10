@@ -447,7 +447,7 @@ pub fn hold(was: &Shape, now: &mut Shape) -> bool {
 }
 
 /// How a shape behaves (Visio: Format › Behaviour).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Behavior {
     /// Handles as a line (two ends) or as a box (eight); `None` as its kind says.
@@ -455,11 +455,12 @@ pub struct Behavior {
     pub as_line: Option<bool>,
     /// What a click on a member of this group selects.
     pub group_select: GroupSelect,
-    /// The group's own text can be edited.
-    #[serde(skip_serializing_if = "is_true")]
+    /// The group's own text can be edited. (Stored under a new name: 1.7 to 1.9.2 wrote it off by
+    /// mistake for every shape; those values are not read.)
+    #[serde(rename = "edit_group_text", skip_serializing_if = "is_true")]
     pub group_text: bool,
-    /// Show the selection handles.
-    #[serde(skip_serializing_if = "is_true")]
+    /// Show the selection handles. (New name for the same reason.)
+    #[serde(rename = "show_handles", skip_serializing_if = "is_true")]
     pub handles: bool,
     /// What a double click does.
     pub double_click: DoubleClick,
@@ -467,6 +468,12 @@ pub struct Behavior {
 
 fn is_true(v: &bool) -> bool {
     *v
+}
+
+impl Default for Behavior {
+    fn default() -> Self {
+        Behavior { as_line: None, group_select: GroupSelect::default(), group_text: true, handles: true, double_click: DoubleClick::default() }
+    }
 }
 
 impl Behavior {

@@ -22,8 +22,9 @@ pub(crate) struct TextUi {
     pub refocus: bool,
     /// A link under the pointer this frame: where the pointer is and whether Ctrl is held.
     pub link_hover: Option<(egui::Pos2, bool)>,
-    /// Put the editor's caret here (character) on the next frame.
-    pub caret: Option<usize>,
+    /// Put the editor's selection here (characters, from–to; the same twice: a caret) on the next
+    /// frame.
+    pub caret: Option<(usize, usize)>,
     links: Option<LinkDlg>,
     find: Option<FindDlg>,
     path: Option<PathDlg>,
@@ -404,9 +405,9 @@ impl ShapeApp {
             crate::richtext::with_fields_shaded(|| crate::richtext::lay_out(ui.painter(), &f2, &t2, now, &r, mm, wrap).galley)
         };
         let te_id = egui::Id::new(("sp_text_edit_box", id));
-        if let Some(at) = self.tui.caret.take() {
+        if let Some((from, to)) = self.tui.caret.take() {
             let mut st = egui::TextEdit::load_state(ui.ctx(), te_id).unwrap_or_default();
-            st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(at))));
+            st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(from), egui::text::CCursor::new(to))));
             st.store(ui.ctx(), te_id);
         }
         egui::Area::new(egui::Id::new(("sp_text_edit", id))).order(egui::Order::Middle).fixed_pos(pos2(c.0 - w / 2.0 - 4.0, c.1 - h / 2.0 - 4.0)).show(ui.ctx(), |ui| {
@@ -437,7 +438,7 @@ impl ShapeApp {
             if let Some((fixed, at)) = crate::rich::fix_field_edit(&prev, &text, &rich0) {
                 text = fixed;
                 sel = (at, at);
-                self.tui.caret = Some(at);
+                self.tui.caret = Some((at, at));
             }
             let typing = self.tui.typing.clone();
             self.tui.rich.edited(&prev, &text, typing.as_ref());

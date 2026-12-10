@@ -102,6 +102,12 @@ pub struct Link {
     pub mid: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bulge: Option<f64>,
+    /// Corners set by hand (between the ends), and where the ends were then: the way stays as set
+    /// (the corners next to the ends follow them); empty: found automatically.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<P>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends: Option<(P, P)>,
     /// Runs around shapes: as the page says, always, never.
     #[serde(default, skip_serializing_if = "crate::route::Tri::is_page")]
     pub avoid: crate::route::Tri,
@@ -140,7 +146,22 @@ fn near(a: P, b: P) -> bool {
 /// The direction a connector leaves point `p` of shape `s`: away from its centre along the
 /// nearer axis; `None` at the centre.
 pub fn exit_dir(s: &Shape, p: P) -> Option<P> {
-    let v = (p.0 - s.pin.0, p.1 - s.pin.1);
+    // Out of the side the point lies on: measured against the half size, so a point on the side
+    // of a tall shape goes sideways even far above its middle.
+    let l = s.to_local(p);
+    let (hw, hh) = (s.w / 2.0, s.h / 2.0);
+    let v = if hw > 1e-6 && hh > 1e-6 {
+        let (rx, ry) = (l.0 / hw, l.1 / hh);
+        if rx.abs() < 1e-9 && ry.abs() < 1e-9 {
+            return None;
+        }
+        let d = if rx.abs() >= ry.abs() { (rx.signum(), 0.0) } else { (0.0, ry.signum()) };
+        let q = s.to_page(d);
+        let o = s.to_page((0.0, 0.0));
+        (q.0 - o.0, q.1 - o.1)
+    } else {
+        (p.0 - s.pin.0, p.1 - s.pin.1)
+    };
     if v.0.abs() < 1e-9 && v.1.abs() < 1e-9 {
         return None;
     }
@@ -230,6 +251,9 @@ pub fn curve_points(a: P, b: P, bulge: f64) -> Vec<P> {
 
 /// The points of connector `l` from `a` to `b` with its own changes (moved middle piece, bend).
 pub fn link_points(a: P, b: P, l: &Link, da: Option<P>, db: Option<P>) -> Vec<P> {
+    if !l.points.is_empty() && l.route != Route::Curve {
+        return manual_points(a, b, l);
+    }
     match l.route {
         Route::Curve => curve_points(a, b, l.bulge.unwrap_or(BULGE)),
         Route::Straight => route_points(a, b, Route::Straight, da, db),
@@ -248,6 +272,109 @@ pub fn link_points(a: P, b: P, l: &Link, da: Option<P>, db: Option<P>) -> Vec<P>
             v
         }
     }
+}
+
+/// The way of a connector set by hand, its ends now at `a` and `b`: a corner next to an end
+/// follows it where the piece between them ran straight across or up.
+fn manual_points(a: P, b: P, l: &Link) -> Vec<P> {
+    let (a0, b0) = l.ends.unwrap_or((a, b));
+    let follow = |p: &mut P, old: P, new: P| {
+        let (x, y) = ((p.0 - old.0).abs() < 1e-6, (p.1 - old.1).abs() < 1e-6);
+        if x {
+            p.0 = new.0;
+        }
+        if y {
+            p.1 = new.1;
+        }
+    };
+    let mut v = l.points.clone();
+    if let Some(p) = v.first_mut() {
+        follow(p, a0, a);
+    }
+    if let Some(p) = v.last_mut() {
+        follow(p, b0, b);
+    }
+    let mut out = vec![a];
+    out.extend(v);
+    out.push(b);
+    tidy(&mut out);
+    out
+}
+
+/// Keep `v` as the way of connector `s`, set by hand.
+fn set_manual(s: &mut Shape, v: &[P]) {
+    let mut v = v.to_vec();
+    tidy(&mut v);
+    let (Some(a), Some(b)) = (v.first().copied(), v.last().copied()) else { return };
+    if let Some(l) = s.link.as_mut() {
+        l.points = v.get(1..v.len().saturating_sub(1)).unwrap_or(&[]).to_vec();
+        l.ends = Some((a, b));
+        l.mid = None;
+    }
+    set_path(s, &v);
+}
+
+/// Move piece `k` of connector `s` (from corner `k` to `k + 1` of its way) across, to `at`; a
+/// piece at an end gets a new short piece from that end, so the end stays. The way stays as set.
+pub fn move_piece(s: &mut Shape, k: usize, at: P) {
+    let p = s.path();
+    let n = p.len();
+    let (Some(&u), Some(&w)) = (p.get(k), p.get(k + 1)) else { return };
+    let d = (w.0 - u.0, w.1 - u.1);
+    let len = d.0.hypot(d.1);
+    if len < 1e-9 {
+        return;
+    }
+    let nrm = (-d.1 / len, d.0 / len);
+    let off = (at.0 - u.0) * nrm.0 + (at.1 - u.1) * nrm.1;
+    let shift = |q: P| (q.0 + nrm.0 * off, q.1 + nrm.1 * off);
+    let mut v = p.clone();
+    if k + 2 == n {
+        v.insert(k + 1, shift(w));
+    } else if let Some(q) = v.get_mut(k + 1) {
+        *q = shift(w);
+    }
+    if k == 0 {
+        v.insert(1, shift(u));
+    } else if let Some(q) = v.get_mut(k) {
+        *q = shift(u);
+    }
+    set_manual(s, &v);
+}
+
+/// Move corner `k` of connector `s` (not an end) to `at`: with `free` alone (the pieces next to
+/// it run slanted), else the two pieces at it move across with it.
+pub fn move_corner(s: &mut Shape, k: usize, at: P, free: bool) {
+    let p = s.path();
+    if k == 0 || k + 1 >= p.len() {
+        return;
+    }
+    if free {
+        let mut v = p;
+        if let Some(q) = v.get_mut(k) {
+            *q = at;
+        }
+        set_manual(s, &v);
+        return;
+    }
+    move_piece(s, k - 1, at);
+    // The corner, now: the inner point nearest `at` (a new piece in front moved it one on).
+    let q = s.path();
+    let d = |x: &P| (x.0 - at.0).hypot(x.1 - at.1);
+    let Some(j) = q.iter().enumerate().skip(1).take(q.len().saturating_sub(2)).min_by(|x, y| d(x.1).total_cmp(&d(y.1))).map(|(i, _)| i) else { return };
+    move_piece(s, j, at);
+}
+
+/// The pieces (middle) and inner corners of a straight or right-angled connector, for handles.
+pub fn way_handles(s: &Shape) -> (Vec<(usize, P)>, Vec<(usize, P)>) {
+    let Some(l) = s.link.as_ref() else { return (Vec::new(), Vec::new()) };
+    if l.route == Route::Curve {
+        return (Vec::new(), Vec::new());
+    }
+    let p = s.path();
+    let pieces = p.windows(2).enumerate().filter(|(_, w)| (w[0].0 - w[1].0).hypot(w[0].1 - w[1].1) > 1.0).map(|(i, w)| (i, ((w[0].0 + w[1].0) / 2.0, (w[0].1 + w[1].1) / 2.0))).collect();
+    let corners = p.iter().enumerate().skip(1).take(p.len().saturating_sub(2)).map(|(i, q)| (i, *q)).collect();
+    (pieces, corners)
 }
 
 /// A new connector from `a` to `b`.
@@ -335,7 +462,12 @@ pub fn glue_pos<'a>(shapes: &'a [Shape], g: &Glue) -> Option<(&'a Shape, P)> {
 
 /// The connection point of `s` nearest `toward` (its index), or its centre when it has none.
 pub fn nearest_point(s: &Shape, toward: P) -> (P, usize) {
-    let d = |p: &P| (p.0 - toward.0).hypot(p.1 - toward.1);
+    // Near, and leaving toward the other end: a point whose side faces away costs a detour.
+    let d = |p: &P| {
+        let v = (toward.0 - p.0, toward.1 - p.1);
+        let away = exit_dir(s, *p).map_or(0.0, |e| (e.0 * v.0 + e.1 * v.1).min(0.0).abs());
+        v.0.hypot(v.1) + 2.0 * away
+    };
     s.conn_points().into_iter().enumerate().min_by(|a, b| d(&a.1).total_cmp(&d(&b.1))).map_or((s.pin, REF_POINT), |(i, p)| (p, i))
 }
 
@@ -852,6 +984,37 @@ mod tests {
         v[1].shift((-60.0, 50.0));
         resolve(&mut v, &before);
         assert_eq!(link_ends(&v[2]), Some(((10.0, 10.0), (10.0, 50.0))));
+    }
+
+    #[test]
+    fn pieces_and_corners_move_by_hand_and_stay() {
+        // An L: right, then down.
+        let mut c = connector(1, (0.0, 0.0), (40.0, -30.0), Route::Ortho);
+        c.link.as_mut().map(|l| l.points = vec![(40.0, 0.0)]);
+        c.link.as_mut().map(|l| l.ends = Some(((0.0, 0.0), (40.0, -30.0))));
+        let pts = link_points((0.0, 0.0), (40.0, -30.0), c.link.as_ref().unwrap_or(&Link::default()), None, None);
+        set_path(&mut c, &pts);
+        assert_eq!(c.path(), vec![(0.0, 0.0), (40.0, 0.0), (40.0, -30.0)]);
+        // The first piece (at the start) moves down: a short new piece from the start.
+        move_piece(&mut c, 0, (20.0, -10.0));
+        assert_eq!(c.path(), vec![(0.0, 0.0), (0.0, -10.0), (40.0, -10.0), (40.0, -30.0)]);
+        // The ends move: the corners next to them follow, the way stays.
+        reroute(&mut c, (5.0, 0.0), (50.0, -30.0), None, None);
+        assert_eq!(c.path(), vec![(5.0, 0.0), (5.0, -10.0), (50.0, -10.0), (50.0, -30.0)]);
+        // A corner moved freely makes a slant.
+        move_corner(&mut c, 2, (60.0, -20.0), true);
+        assert_eq!(c.path()[2], (60.0, -20.0));
+        let (pieces, corners) = way_handles(&c);
+        assert_eq!((pieces.len(), corners.len()), (3, 2));
+    }
+
+    #[test]
+    fn a_point_on_the_side_of_a_tall_shape_leaves_sideways() {
+        let tall = Shape::from_drag(1, crate::shapes::Kind::Rect, (0.0, 0.0), (10.0, 200.0));
+        // On the right side, far above the middle.
+        assert_eq!(exit_dir(&tall, (10.0, 180.0)), Some((1.0, 0.0)));
+        assert_eq!(exit_dir(&tall, (5.0, 200.0)), Some((0.0, 1.0)));
+        assert!(crate::sheet::Behavior::default().handles && crate::sheet::Behavior::default().group_text);
     }
 
     #[test]

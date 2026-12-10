@@ -576,7 +576,9 @@ impl ShapeApp {
                         self.obj_drag = Some(ObjDrag::Draw { kind, a, b });
                     }
                 }
-                ObjDrag::Move { grab, base, ref orig, copy, .. } => {
+                ObjDrag::Move { grab, base, ref orig, .. } => {
+                    // Ctrl held when the shapes are let go makes a copy (as in Visio).
+                    let copy = mods.command || mods.ctrl;
                     if let Some(r) = raw {
                         // The reference point follows the pointer and snaps; the shapes follow it.
                         let moved = (base.0 + r.0 - grab.0, base.1 + r.1 - grab.1);
@@ -590,6 +592,12 @@ impl ShapeApp {
                                 let at = p64(sp);
                                 (at.0 - base.0, at.1 - base.1)
                             }
+                        };
+                        // Shift: only across or only up, as the pointer went most.
+                        let delta = if mods.shift {
+                            if raw_delta.0.abs() >= raw_delta.1.abs() { (delta.0, 0.0) } else { (0.0, delta.1) }
+                        } else {
+                            delta
                         };
                         let at = (base.0 + delta.0, base.1 + delta.1);
                         // Only the moved shapes change here; what is glued to them follows after the frame.
@@ -615,6 +623,8 @@ impl ShapeApp {
                             Handle::Size(x, y) => s.resize(x, y, c, mods.shift != s.image.is_some()),
                             Handle::LineEnd(e) if o.link.is_some() => self.drag_link_end(&mut s, e, c),
                             Handle::Bend => self.bend_link(&mut s, c),
+                            Handle::Piece(k) => crate::glue::move_piece(&mut s, usize::from(k), c),
+                            Handle::Corner(k) => crate::glue::move_corner(&mut s, usize::from(k), c, mods.command || mods.ctrl),
                             Handle::LineEnd(e) => s.move_end(e, if mods.shift { constrain(Kind::Line, o.ends().0, c) } else { c }),
                             Handle::Rotate => {
                                 // Turn around the reference point by as much as the pointer turned
@@ -670,7 +680,8 @@ impl ShapeApp {
                     }
                 }
             }
-            ctx.set_cursor_icon(CursorIcon::Grabbing);
+            // Copying shows a plus at the pointer.
+            ctx.set_cursor_icon(if matches!(self.obj_drag, Some(ObjDrag::Move { copy: true, .. })) { CursorIcon::Copy } else { CursorIcon::Grabbing });
             if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
                 // Shapes dropped on an own stencil become a master there; they stay on the page.
                 let zone = ui.input(|i| i.pointer.latest_pos()).and_then(|p| self.stencil_zone_at(p));
@@ -839,7 +850,8 @@ impl ShapeApp {
         if self.canvas.drag == crate::canvas::Drag::None {
             match handle {
                 Some((_, Handle::Rotate)) => ctx.set_cursor_icon(CursorIcon::Alias),
-                Some((_, Handle::Bend)) => ctx.set_cursor_icon(CursorIcon::Move),
+                Some((_, Handle::Bend | Handle::Corner(_))) => ctx.set_cursor_icon(CursorIcon::Move),
+                Some((_, Handle::Piece(_))) => ctx.set_cursor_icon(CursorIcon::Move),
                 Some((_, Handle::LineEnd(_))) => ctx.set_cursor_icon(CursorIcon::Crosshair),
                 Some((_, Handle::Size(x, y))) => ctx.set_cursor_icon(match (x, y) {
                     (0, _) => CursorIcon::ResizeVertical,
@@ -880,7 +892,15 @@ impl ShapeApp {
             && let Some(id) = hit
         {
             if !self.double_click(id) {
+                // A double click takes the whole text (F2 puts the caret at its end).
                 self.start_text_edit(id);
+                if let Some((eid, t, _)) = &self.text_edit
+                    && *eid == id
+                {
+                    let n = t.chars().count();
+                    self.tui.sel = (0, n);
+                    self.tui.caret = Some((0, n));
+                }
             }
             return true;
         }
@@ -1169,10 +1189,23 @@ impl ShapeApp {
                         let is_ref = match h {
                             Handle::Size(x, y) => (x, y) == s.refp,
                             Handle::LineEnd(e) => s.refp.0 == if e == 0 { -1 } else { 1 },
-                            Handle::Rotate | Handle::Bend => false,
+                            Handle::Rotate | Handle::Bend | Handle::Piece(_) | Handle::Corner(_) => false,
                         };
-                        let r = Rect::from_center_size(q, vec2(7.0, 7.0));
-                        painter.rect(r, 1.0, if is_ref { blue } else { Color32::WHITE }, Stroke::new(1.2, blue), StrokeKind::Middle);
+                        match h {
+                            // The way of a connector: small handles in the middle of each piece,
+                            // round ones at its corners.
+                            Handle::Piece(_) => {
+                                let r = Rect::from_center_size(q, vec2(5.0, 5.0));
+                                painter.rect(r, 0.5, Color32::WHITE, Stroke::new(1.0, blue), StrokeKind::Middle);
+                            }
+                            Handle::Corner(_) => {
+                                painter.circle(q, 3.0, Color32::WHITE, Stroke::new(1.0, blue));
+                            }
+                            _ => {
+                                let r = Rect::from_center_size(q, vec2(7.0, 7.0));
+                                painter.rect(r, 1.0, if is_ref { blue } else { Color32::WHITE }, Stroke::new(1.2, blue), StrokeKind::Middle);
+                            }
+                        }
                     }
                 }
             }
@@ -1282,6 +1315,22 @@ impl ShapeApp {
                 n.set_reference(r, rp);
                 changed = Some(n);
             }
+            ui.end_row();
+            // Scale around the reference point: width and height only (lines and text stay).
+            ui.label(tr(lang, "sp.scale"));
+            ui.horizontal(|ui| {
+                let resp = ui.add(egui::DragValue::new(&mut self.sp_scale).range(1.0..=10000.0).speed(1.0).suffix(" %").max_decimals(2));
+                let go = ui.small_button(tr(lang, "sp.scale_go")).on_hover_text(tr(lang, "sp.scale_tip")).clicked() || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                if go && self.sp_scale.is_finite() && (self.sp_scale - 100.0).abs() > 1e-9 {
+                    let f = self.sp_scale / 100.0;
+                    let mut n = s.clone();
+                    n.w *= f;
+                    n.h *= f;
+                    n.set_reference(r, rp);
+                    changed = Some(n);
+                    self.sp_scale = 100.0;
+                }
+            });
             ui.end_row();
         });
         // Reference point: a small picture of the shape in its current turn with the points to

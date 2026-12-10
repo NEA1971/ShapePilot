@@ -321,7 +321,7 @@ fn search(s: P, e: P, da: Option<P>, db: Option<P>, boxes: &[R], area: R) -> Opt
 /// Whether connector `s` finds its own way around shapes on a page with `r`: right-angled, not
 /// shaped by hand, and switched on for it.
 pub fn goes_around(s: &Shape, r: &Routing) -> bool {
-    s.link.as_ref().is_some_and(|l| l.route == Route::Ortho && l.mid.is_none() && l.avoid.with(r.around))
+    s.link.as_ref().is_some_and(|l| l.route == Route::Ortho && l.mid.is_none() && l.points.is_empty() && l.avoid.with(r.around))
 }
 
 /// Run connector `i` around the shapes (`obs`, by id): its simple way if that is free, else a way

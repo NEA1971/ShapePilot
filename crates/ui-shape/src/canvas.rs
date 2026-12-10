@@ -221,6 +221,10 @@ impl ShapeApp {
                 }
             }
         }
+        // Double click with the middle button: the whole page.
+        if resp.hovered() && ui.input(|i| i.pointer.button_double_clicked(PointerButton::Middle)) {
+            self.canvas.fit = Some(Fit::WholePage);
+        }
         if resp.dragged_by(PointerButton::Middle) {
             let d = resp.drag_delta();
             self.canvas.view.pan(d.x, d.y);

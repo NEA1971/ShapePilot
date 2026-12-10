@@ -222,6 +222,10 @@ pub struct ShapeApp {
     sp_last_change: f64,
     /// Format of new shapes ("Als Standard für neue Objekte").
     pub default_style: style::Style,
+    /// The look of new connectors, set with "Als Standard" on a connector.
+    pub link_style: Option<style::Style>,
+    /// Size & Position: the scale to apply, in percent.
+    sp_scale: f64,
     /// Format window, colour choice, eyedropper, Format Painter.
     fmt: format::FormatState,
     /// Fonts installed on the computer.
@@ -361,6 +365,8 @@ impl ShapeApp {
             rot_step: 15.0,
             sp_last_change: f64::NEG_INFINITY,
             default_style: style::Style::default(),
+            link_style: None,
+            sp_scale: 100.0,
             fmt: format::FormatState { last_change: f64::NEG_INFINITY, ..format::FormatState::default() },
             fonts: fonts::FontStore::default(),
             files: docfile::Files::default(),
@@ -412,7 +418,7 @@ impl ShapeApp {
 
     /// The default format and recent colours to store under [`STYLE_KEY`].
     pub fn style_json(&self) -> String {
-        serde_json::to_string(&format::Stored { default: self.default_style.clone(), recent: self.fmt.recent.clone() }).unwrap_or_default()
+        serde_json::to_string(&format::Stored { default: self.default_style.clone(), recent: self.fmt.recent.clone(), link: self.link_style.clone() }).unwrap_or_default()
     }
 
     /// Use stored [`Self::style_json`]; unreadable text is ignored.
@@ -422,6 +428,10 @@ impl ShapeApp {
             self.default_style = s.default;
             s.recent.truncate(8);
             self.fmt.recent = s.recent;
+            self.link_style = s.link.map(|mut l| {
+                l.sanitize();
+                l
+            });
         }
     }
 

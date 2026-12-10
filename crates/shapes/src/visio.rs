@@ -2083,6 +2083,17 @@ pub fn import_vsdx(bytes: &[u8], page: &crate::page::PageSettings, picture: &str
     if out.is_empty() {
         return Err("die Visio-Zeichnung enthält keine Seiten".into());
     }
+    // ShapePilot 1.7 to 1.9.2 wrote every shape without handles and groups without their own
+    // text by mistake: a drawing written by ShapePilot gets them back.
+    if zip_part(&mut z, "docProps/app.xml").is_some_and(|t| t.contains("<Application>ShapePilot</Application>")) {
+        fn fix(s: &mut Shape) {
+            s.behavior.handles = true;
+            s.behavior.group_text = true;
+            s.children.iter_mut().for_each(fix);
+        }
+        out.iter_mut().flat_map(|p| p.shapes.iter_mut()).for_each(fix);
+        stencil.iter_mut().for_each(|m| fix(&mut m.shape));
+    }
     let meta = crate::doc::Meta { pages: Vec::new(), styles: styles_of(cx.doc), ..crate::doc::Meta::default() };
     Ok((crate::doc::Drawing { meta, pages: out, frames: Vec::new(), masters: stencil }, rep))
 }

@@ -34,7 +34,7 @@ pub(crate) struct RouteSeen {
 fn link_key(s: &crate::shapes::Shape) -> Option<String> {
     let l = s.link.as_ref()?;
     let ends = glue::link_ends(s)?;
-    Some(format!("{ends:?}{:?}{:?}{:?}{:?}{:?}", l.route, l.mid, l.avoid, l.begin, l.end))
+    Some(format!("{ends:?}{:?}{:?}{:?}{:?}{:?}{:?}", l.route, l.mid, l.avoid, l.begin, l.end, l.points))
 }
 
 fn meets(a: &route::R, b: &route::R) -> bool {
@@ -216,8 +216,13 @@ impl ShapeApp {
     fn new_connector(&mut self, a: P, b: P) -> u64 {
         let id = self.new_id();
         let mut s = glue::connector(id, a, b, Route::Ortho);
-        s.style = self.default_style.clone();
-        s.style.end.kind = crate::style::EndKind::Filled;
+        // As set with "Als Standard" on a connector; else as shapes, without ends.
+        s.style = self.link_style.clone().unwrap_or_else(|| {
+            let mut st = self.default_style.clone();
+            st.begin = crate::style::LineEnd::default();
+            st.end = crate::style::LineEnd::default();
+            st
+        });
         self.shapes.push(s);
         id
     }
@@ -291,6 +296,8 @@ impl ShapeApp {
         self.change_links(&|l| {
             l.route = route;
             l.mid = None;
+            l.points.clear();
+            l.ends = None;
         });
     }
 
@@ -299,6 +306,8 @@ impl ShapeApp {
         self.change_links(&|l| {
             l.mid = None;
             l.bulge = None;
+            l.points.clear();
+            l.ends = None;
         });
     }
 
