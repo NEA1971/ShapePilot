@@ -173,7 +173,8 @@ pub const HOP_MAX: f64 = 1000.0;
 /// settings; `None` for any other shape.
 pub fn hop_pieces(s: &Shape) -> Option<[(P, P, &HopPiece); 2]> {
     let hop = s.link.as_ref()?.hop.as_ref()?;
-    let p = s.path();
+    // (A plain line keeps no points of its own: its outline has them.)
+    let p = if s.pts.is_empty() { s.outline() } else { s.path() };
     if p.len() < 2 {
         return None;
     }
