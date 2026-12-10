@@ -592,6 +592,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("fld.data1", "Daten 1", "Data 1"),
     ("fld.data2", "Daten 2", "Data 2"),
     ("fld.data3", "Daten 3", "Data 3"),
+    ("fld.filename", "Dateiname", "File name"),
     ("fld.pagename", "Seitenname", "Page name"),
     ("fld.pageno", "Seitennummer", "Page number"),
     ("fld.pages", "Seitenanzahl", "Number of pages"),

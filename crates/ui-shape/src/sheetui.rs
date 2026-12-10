@@ -954,10 +954,14 @@ impl ShapeApp {
                 // narrow and all equally wide.
                 const TICK_W: f32 = 58.0;
                 const COLOR_W: f32 = 230.0;
-                let name_w = (ui.available_width() - 7.0 * TICK_W - COLOR_W - 40.0 - 11.0 * 10.0).max(260.0);
+                // What the columns besides the name took last time (measured), so the name gets
+                // exactly the rest and nothing runs out on the right.
+                let rest_id = egui::Id::new("sp_layer_rest_w");
+                let rest = ui.data(|d| d.get_temp::<f32>(rest_id)).unwrap_or(7.0 * TICK_W + COLOR_W + 160.0);
+                let name_w = (ui.available_width() - rest - 24.0).max(200.0);
                 let center = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui) -> egui::Response| ui.allocate_ui_with_layout(egui::vec2(TICK_W, 20.0), egui::Layout::top_down(egui::Align::Center), |ui| add(ui)).inner;
-                egui::ScrollArea::both().id_salt("sp_layer_scroll").max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
-                    egui::Grid::new("sp_layer_grid3").num_columns(10).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("sp_layer_scroll").max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
+                    let grid = egui::Grid::new("sp_layer_grid3").num_columns(10).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
                         let head = |ui: &mut Ui, t: &str, tip: &str, w: f32, mid: bool| {
                             let r = ui.allocate_ui_with_layout(egui::vec2(w, 18.0), egui::Layout::top_down(if mid { egui::Align::Center } else { egui::Align::Min }), |ui| {
                                 ui.set_min_width(w);
@@ -1022,7 +1026,14 @@ impl ShapeApp {
                             d.layers.active = a;
                         }
                     });
+                    let took = grid.response.rect.width() - name_w;
+                    if took.is_finite() && took > 0.0 && (took - rest).abs() > 0.5 {
+                        ui.data_mut(|d| d.insert_temp(rest_id, took));
+                        ui.ctx().request_repaint();
+                    }
                 });
+                // A little room below the list.
+                ui.add_space(8.0);
                 if let Some(i) = remove {
                     d.layers.list.remove(i);
                 }

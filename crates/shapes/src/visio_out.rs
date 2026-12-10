@@ -1176,7 +1176,7 @@ fn page_sheet(set: &PageSettings) -> (String, f64) {
 /// Sprungverbinder become two separate lines (Visio has nothing like them): the drawing stays,
 /// the connection is lost.
 fn split_hops(shapes: &[Shape]) -> Vec<Shape> {
-    let mut next = shapes.iter().map(|s| s.id).max().unwrap_or(0);
+    let mut next = max_id(shapes);
     let mut out = Vec::with_capacity(shapes.len());
     for s in shapes {
         let Some(pieces) = crate::glue::hop_pieces(s) else {
@@ -1198,8 +1198,32 @@ fn split_hops(shapes: &[Shape]) -> Vec<Shape> {
     out
 }
 
+/// The highest id on the page, members of groups included.
+fn max_id(shapes: &[Shape]) -> u64 {
+    shapes.iter().map(|s| s.id.max(max_id(&s.children))).max().unwrap_or(0)
+}
+
+/// Every shape (members of groups included) with an id of its own: a second shape with an id
+/// already seen gets a new one, so no two shapes end up with the same Visio ID (Visio would
+/// drop the second). What is glued keeps going to the first.
+fn unique_ids(shapes: &mut [Shape]) {
+    fn walk(shapes: &mut [Shape], seen: &mut std::collections::HashSet<u64>, next: &mut u64) {
+        for s in shapes {
+            if !seen.insert(s.id) {
+                *next += 1;
+                s.id = *next;
+                seen.insert(s.id);
+            }
+            walk(&mut s.children, seen, next);
+        }
+    }
+    let mut next = max_id(shapes);
+    walk(shapes, &mut std::collections::HashSet::new(), &mut next);
+}
+
 fn page_xml(pkg: &mut Pkg<'_>, rep: &mut ExportReport, set: &PageSettings, shapes: &[Shape], page_path: &str, fields: bool) -> (String, String) {
-    let split = split_hops(shapes);
+    let mut split = split_hops(shapes);
+    unique_ids(&mut split);
     let shapes = split.as_slice();
     let (_, u) = page_sheet(set);
     let mut w = PageW { pkg, rep, u, ids: HashMap::new(), next: 0, rels: Vec::new(), connects: String::new(), fields, owners: glue_owners(shapes) };
@@ -1489,6 +1513,28 @@ mod tests {
         let mut ring = Shape::poly_with_holes(8, &[(150.0, 10.0), (190.0, 10.0), (190.0, 40.0), (150.0, 40.0)], &[vec![(160.0, 20.0), (180.0, 20.0), (170.0, 30.0)]]);
         ring.style.fill = Some([200, 0, 0]);
         vec![rect, ell, con, pic, g, ring]
+    }
+
+    #[test]
+    fn every_shape_gets_its_own_visio_id() {
+        let r = |id, x: f64| Shape::from_drag(id, Kind::Rect, (x, 0.0), (x + 1.0, 1.0));
+        let g = Shape::group(5, vec![r(7, 0.0), r(9, 2.0)]);
+        let mut c = Shape::line(3, (20.0, 0.0), (40.0, 0.0));
+        c.link = Some(crate::glue::Link { hop: Some(crate::glue::Hop::default()), ..Default::default() });
+        let mut v = split_hops(&[c, g, r(7, 50.0)]);
+        unique_ids(&mut v);
+        fn all(v: &[Shape], out: &mut Vec<u64>) {
+            for s in v {
+                out.push(s.id);
+                all(&s.children, out);
+            }
+        }
+        let mut ids = Vec::new();
+        all(&v, &mut ids);
+        let n = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!((n, ids.len()), (6, 6), "two hop lines, a group of two and one more: all different");
     }
 
     #[test]

@@ -197,6 +197,7 @@ impl Env for ShapeEnv<'_> {
             "TITLE" => Value::Str(self.props.title.clone()),
             "CREATOR" => Value::Str(self.props.author.clone()),
             "SUBJECT" => Value::Str(self.props.subtitle.clone()),
+            "FILENAME" => Value::Str(self.page.file.clone()),
             "FIELD" => Value::Str(crate::frames::field_value(&args.first().map(|a| a.text(false)).unwrap_or_default(), self.props, self.page)),
             "COUNT" => {
                 let m = args.first().map(|a| a.text(false)).unwrap_or_default();
@@ -1079,6 +1080,7 @@ impl ShapeApp {
                 };
                 (t(&format!("prop.{k}")), formula, String::new())
             })
+            .chain(std::iter::once(f("fld.filename", "FILENAME()", "")))
             .collect(),
             4 => vec![f("fld.date", "NOW()", "dd.MM.yyyy"), f("fld.time", "NOW()", "HH:mm"), f("fld.datetime", "NOW()", "dd.MM.yyyy HH:mm")],
             5 => {

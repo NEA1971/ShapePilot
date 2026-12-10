@@ -455,6 +455,8 @@ pub struct PageInfo {
     pub format: String,
     pub today: String,
     pub now: String,
+    /// The drawing's file name with its ending (empty before it is saved).
+    pub file: String,
 }
 
 /// The value of field `key`: a page value, a property, or (for a page title) the page name.
@@ -468,6 +470,7 @@ pub fn field_value(key: &str, props: &DocProps, info: &PageInfo) -> String {
         "now" => info.now.clone(),
         "scale" => info.scale.clone(),
         "format" => info.format.clone(),
+        "file" => info.file.clone(),
         _ => props.field(key).to_string(),
     }
 }
