@@ -956,12 +956,16 @@ impl ShapeApp {
                 const COLOR_W: f32 = 230.0;
                 // What the columns besides the name took last time (measured), so the name gets
                 // exactly the rest and nothing runs out on the right.
-                let rest_id = egui::Id::new("sp_layer_rest_w");
-                let rest = ui.data(|d| d.get_temp::<f32>(rest_id)).unwrap_or(7.0 * TICK_W + COLOR_W + 160.0);
+                // The colour column is as wide as its content needs (measured, only ever growing,
+                // so nothing swings); the name takes what is left.
+                let color_id = egui::Id::new("sp_layer_color_w");
+                let color_w = ui.data(|d| d.get_temp::<f32>(color_id)).unwrap_or(COLOR_W).max(COLOR_W);
+                let rest = 7.0 * TICK_W + color_w + 30.0 + 9.0 * 10.0;
                 let name_w = (ui.available_width() - rest - 24.0).max(200.0);
+                let mut color_seen = color_w;
                 let center = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui) -> egui::Response| ui.allocate_ui_with_layout(egui::vec2(TICK_W, 20.0), egui::Layout::top_down(egui::Align::Center), |ui| add(ui)).inner;
                 egui::ScrollArea::vertical().id_salt("sp_layer_scroll").max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
-                    let grid = egui::Grid::new("sp_layer_grid3").num_columns(10).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
+                    egui::Grid::new("sp_layer_grid3").num_columns(10).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
                         let head = |ui: &mut Ui, t: &str, tip: &str, w: f32, mid: bool| {
                             let r = ui.allocate_ui_with_layout(egui::vec2(w, 18.0), egui::Layout::top_down(if mid { egui::Align::Center } else { egui::Align::Min }), |ui| {
                                 ui.set_min_width(w);
@@ -975,7 +979,7 @@ impl ShapeApp {
                         for (t, tip) in [("layer.count_s", "layer.count_tip"), ("layer.visible", ""), ("layer.print", ""), ("layer.active", "layer.active_tip"), ("layer.lock", "layer.lock_tip"), ("layer.snap", "layer.snap_tip"), ("layer.glue", "layer.glue_tip")] {
                             head(ui, t, tip, TICK_W, true);
                         }
-                        head(ui, "layer.color", "layer.color_tip", COLOR_W, false);
+                        head(ui, "layer.color", "layer.color_tip", color_w, false);
                         ui.label("");
                         ui.end_row();
                         let active = d.layers.active;
@@ -992,8 +996,8 @@ impl ShapeApp {
                             center(ui, &mut |ui| ui.checkbox(&mut l.locked, ""));
                             center(ui, &mut |ui| ui.checkbox(&mut l.snap, ""));
                             center(ui, &mut |ui| ui.checkbox(&mut l.glue, ""));
-                            ui.horizontal(|ui| {
-                                ui.set_width(COLOR_W);
+                            let cell = ui.horizontal(|ui| {
+                                ui.set_min_width(color_w);
                                 // A shorter transparency slider.
                                 ui.spacing_mut().slider_width = 70.0;
                                 let mut on = l.color.is_some();
@@ -1016,6 +1020,7 @@ impl ShapeApp {
                                     l.color = None;
                                 }
                             });
+                            color_seen = color_seen.max(cell.response.rect.width());
                             let del = crate::widgets::icon_button(ui, "trash", true).on_hover_text(tr(lang, "layer.delete"));
                             if del.clicked() {
                                 remove = Some(i);
@@ -1026,9 +1031,8 @@ impl ShapeApp {
                             d.layers.active = a;
                         }
                     });
-                    let took = grid.response.rect.width() - name_w;
-                    if took.is_finite() && took > 0.0 && (took - rest).abs() > 0.5 {
-                        ui.data_mut(|d| d.insert_temp(rest_id, took));
+                    if color_seen > color_w + 0.5 && color_seen.is_finite() {
+                        ui.data_mut(|d| d.insert_temp(color_id, color_seen.min(600.0)));
                         ui.ctx().request_repaint();
                     }
                 });
