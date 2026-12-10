@@ -177,16 +177,17 @@ pub fn hop_pieces(s: &Shape) -> Option<[(P, P, &HopPiece); 2]> {
     if p.len() < 2 {
         return None;
     }
-    let piece = |ends: &mut dyn Iterator<Item = P>, h: &HopPiece| -> Option<(P, P)> {
-        let a = ends.next()?;
+    let piece = |ends: &[P], h: &HopPiece| -> Option<(P, P)> {
+        let a = *ends.first()?;
         // The first point away from the end gives the direction.
-        let b = ends.find(|q| (q.0 - a.0).hypot(q.1 - a.1) > 1e-6)?;
+        let b = *ends.iter().find(|q| (q.0 - a.0).hypot(q.1 - a.1) > 1e-6)?;
         let l = (b.0 - a.0).hypot(b.1 - a.1);
         let len = if h.len.is_finite() { h.len.clamp(0.5, HOP_MAX) } else { 8.0 };
         Some((a, (a.0 + (b.0 - a.0) / l * len, a.1 + (b.1 - a.1) / l * len)))
     };
-    let (a0, b0) = piece(&mut p.iter().copied(), &hop.pieces[0])?;
-    let (a1, b1) = piece(&mut p.iter().rev().copied(), &hop.pieces[1])?;
+    let back: Vec<P> = p.iter().rev().copied().collect();
+    let (a0, b0) = piece(&p, &hop.pieces[0])?;
+    let (a1, b1) = piece(&back, &hop.pieces[1])?;
     Some([(a0, b0, &hop.pieces[0]), (a1, b1, &hop.pieces[1])])
 }
 
