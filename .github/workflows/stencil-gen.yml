@@ -1,0 +1,24 @@
+# Vorübergehend: schreibt die mitgelieferten Schablonen ins Repo (wird danach wieder entfernt).
+name: Schablonen erzeugen
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  gen:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Schablonen
+        run: SP_STENCIL_OUT=$PWD/out cargo test --release --locked -p cadcraft-shapes --features builtin-stencils --lib write_shipped_stencils -- --ignored
+      - name: Ins Repo
+        run: |
+          mkdir -p packaging/stencils
+          rm -rf packaging/stencils/de packaging/stencils/en
+          cp -r out/de out/en packaging/stencils/
+          git config user.name "NEA1971"
+          git config user.email "NEA1971@users.noreply.github.com"
+          git add packaging/stencils
+          git commit -m "Mitgelieferte Schablonen als Dateien (erzeugt, mit Rahmen und Zeichnungsköpfen)" || true
+          git push

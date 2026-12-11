@@ -980,9 +980,9 @@ mod tests {
         let b = shapes[1].bounds();
         assert!((b.2 - f64::from(inner.2)).abs() < 1e-6, "{b:?}");
         assert!(!fit_layout(&mut shapes, (297.0, 210.0)), "nothing more to do");
-        // Hit only on the band, not inside.
+        // Hit only on the frame line (print margin: 5 mm in), not inside.
         assert!(!shapes[0].hit((150.0, 105.0), 1.0));
-        assert!(shapes[0].hit((17.0, 105.0), 1.0));
+        assert!(shapes[0].hit((5.0, 105.0), 1.0));
         // Without a frame: the page corner, a little in.
         shapes.remove(0);
         fit_layout(&mut shapes, (297.0, 210.0));
