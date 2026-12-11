@@ -1,0 +1,18 @@
+# Vorübergehend: schreibt die mitgelieferten Schablonen (wird danach wieder entfernt).
+name: Schablonen erzeugen
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  gen:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Schablonen
+        run: SP_STENCIL_OUT=$PWD/out cargo test --release --locked -p cadcraft-shapes --lib write_shipped_stencils -- --ignored
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stencils
+          path: out

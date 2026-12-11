@@ -374,6 +374,37 @@ pub fn update_instances(shapes: &mut [Shape], id: &str, old: &Shape, new: &Shape
 mod tests {
     use super::*;
 
+    /// The masters that go into the private railway stencil instead of "Kommunikation und
+    /// Sicherheit".
+    fn railway(id: &str) -> bool {
+        matches!(id, "sp.comm.pids" | "sp.comm.train") || id.starts_with("sp.comm.vehicle_")
+    }
+
+    /// Writes the stencil files that come with ShapePilot (de/, en/) and the railway stencil
+    /// (private/de, private/en) into the folder named by SP_STENCIL_OUT. Run by hand:
+    /// `SP_STENCIL_OUT=dir cargo test -p cadcraft-shapes --lib write_shipped_stencils -- --ignored`.
+    #[test]
+    #[ignore]
+    fn write_shipped_stencils() {
+        let Some(out) = std::env::var_os("SP_STENCIL_OUT") else { return };
+        let out = std::path::PathBuf::from(out);
+        for (english, sub) in [(false, "de"), (true, "en")] {
+            let dir = out.join(sub);
+            let private = out.join("private").join(sub);
+            assert!(std::fs::create_dir_all(&dir).is_ok() && std::fs::create_dir_all(&private).is_ok());
+            let mut rail = Stencil { name: if english { "Railway".into() } else { "Bahn".into() }, masters: Vec::new() };
+            for mut st in builtin(english) {
+                rail.masters.extend(st.masters.iter().filter(|m| railway(&m.id)).cloned());
+                st.masters.retain(|m| !railway(&m.id));
+                let bytes = write(&st).unwrap_or_default();
+                assert!(!bytes.is_empty() && std::fs::write(dir.join(format!("{}.{EXT}", st.name)), bytes).is_ok());
+            }
+            assert_eq!(rail.masters.len(), 6, "PIDS, Zug and four vehicles");
+            let bytes = write(&rail).unwrap_or_default();
+            assert!(std::fs::write(private.join(format!("{}.{EXT}", rail.name)), bytes).is_ok());
+        }
+    }
+
     #[test]
     fn builtin_stencils_are_sound() {
         for english in [false, true] {
