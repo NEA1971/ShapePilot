@@ -166,6 +166,17 @@ pub fn lock_state(p: &Path) -> LockState {
 
 fn documents_dir() -> Option<PathBuf> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)?;
+    // Windows: the Documents folder as Windows has it (it may be moved, e.g. to OneDrive), as the
+    // setup's {userdocs}; a ShapePilot folder already in the plain one stays in use.
+    if cfg!(windows) {
+        let plain = home.join("Documents");
+        if plain.join("ShapePilot").is_dir() {
+            return Some(plain);
+        }
+        if let Some(d) = windows_documents().filter(|d| d.is_dir()) {
+            return Some(d);
+        }
+    }
     if !cfg!(windows) {
         // The folder the desktop calls Documents (e.g. Dokumente), from user-dirs.dirs.
         let cfg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
@@ -190,6 +201,45 @@ fn documents_dir() -> Option<PathBuf> {
         }
     }
     Some(home.join("Documents"))
+}
+
+/// The Documents folder Windows has set for the user (User Shell Folders, "Personal"), read with
+/// `reg query`, environment variables filled in.
+fn windows_documents() -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let mut cmd = std::process::Command::new("reg");
+    cmd.args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders", "/v", "Personal"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // No console window.
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd.output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text.lines().find(|l| l.trim_start().starts_with("Personal"))?;
+    let raw = line.split("REG_").nth(1)?.split_once(char::is_whitespace)?.1.trim();
+    // %USERPROFILE% and the like.
+    let mut path = String::new();
+    let mut rest = raw;
+    while let Some(i) = rest.find('%') {
+        path.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        match after.find('%') {
+            Some(j) => {
+                path.push_str(&std::env::var(&after[..j]).unwrap_or_default());
+                rest = &after[j + 1..];
+            }
+            None => {
+                path.push_str(&rest[i..]);
+                rest = "";
+            }
+        }
+    }
+    path.push_str(rest);
+    (!path.trim().is_empty()).then(|| PathBuf::from(path.trim()))
 }
 
 /// The default template folder: Documents/ShapePilot/Vorlagen.

@@ -134,6 +134,10 @@ impl ShapeApp {
         self.sync_page();
         let mut entry = self.pages[i].clone();
         entry.history = Default::default();
+        // Its shapes get names of their own (no name twice in the drawing).
+        let mut copies = std::mem::take(&mut entry.shapes);
+        self.fresh_copy_names(&mut copies);
+        entry.shapes = copies;
         let base = entry.name.clone();
         entry.name = (2..).map(|n| format!("{base} ({n})")).find(|n| !self.pages.iter().any(|p| &p.name == n)).unwrap_or(base);
         let view = entry.view;

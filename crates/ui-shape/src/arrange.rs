@@ -171,6 +171,8 @@ impl ShapeApp {
             }
             tries += 1;
         }
+        // No name twice in the drawing.
+        self.fresh_copy_names(&mut shapes);
         // `next_id` is the last id given out.
         let mut next = self.next_id + 1;
         let mut ids = Vec::new();
@@ -412,6 +414,24 @@ impl ShapeApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copies_never_take_a_name_twice() {
+        let mut a = app();
+        a.shapes[0].name = Some("Firewall".into());
+        a.shapes[1].name = Some("Kamera".into());
+        a.shapes[1].master = Some("m1".into());
+        a.sel = vec![a.shapes[0].id, a.shapes[1].id];
+        a.duplicate();
+        let n = a.shapes.len();
+        assert_eq!(a.shapes[n - 2].name.as_deref(), Some("Firewall (2)"));
+        assert_eq!(a.shapes[n - 1].name, None, "with a master: called after the master");
+        a.sel = vec![a.shapes[n - 2].id];
+        a.duplicate();
+        assert_eq!(a.shapes.last().and_then(|s| s.name.as_deref()), Some("Firewall (3)"));
+        let taken = a.names_in_drawing(None);
+        assert!(taken.iter().filter(|t| t.0 == "firewall").count() == 1);
+    }
 
     fn app() -> ShapeApp {
         let mut a = ShapeApp::new("t", crate::Lang::De);

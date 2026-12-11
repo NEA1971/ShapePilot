@@ -42,6 +42,7 @@ pub use cadcraft_shapes::ops;
 mod guides;
 mod objects;
 pub mod i18n;
+mod shipped;
 pub mod icons;
 pub use cadcraft_shapes::page;
 pub use cadcraft_shapes::rich;
@@ -573,6 +574,8 @@ impl ShapeApp {
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let mut clicked: Option<String> = None;
         self.last_ctx = Some(ui.ctx().clone());
+        // The shipped stencils, once (when no kept settings opened them already).
+        self.start_stencils();
         #[cfg(test)]
         self.dropdowns.clear();
         #[cfg(test)]

@@ -81,9 +81,14 @@ pub struct Stencils {
     pub view: View,
     /// Show the document stencil.
     pub show_doc: bool,
-    /// Language the built-in stencils were named in.
+    /// Kept for settings from before 1.9.9.
+    #[allow(dead_code)]
     english: bool,
     next_new: u32,
+    /// The shipped stencils were copied and the kept ones opened (once at the start).
+    pub started: bool,
+    /// Shipped stencils whose copies the user changed: what to do is asked.
+    pub shipped_ask: Vec<crate::shipped::Conflict>,
     /// Stencil whose title is being renamed, with the text.
     pub renaming: Option<(usize, String)>,
     /// Master being renamed (stencil, index, text).
@@ -97,9 +102,10 @@ pub struct Stencils {
 
 impl Default for Stencils {
     fn default() -> Self {
-        let b = stencil::builtin(false);
         Stencils {
-            open: b.into_iter().enumerate().map(|(i, s)| Open { source: Source::Builtin(i), stencil: s, dirty: false }).collect(),
+            open: Vec::new(),
+            started: false,
+            shipped_ask: Vec::new(),
             search: String::new(),
             view: View::IconsNames,
             show_doc: false,
@@ -151,6 +157,8 @@ enum Act {
     EditMaster(usize, usize),
     /// Copy a master of a built-in stencil into own stencil `to` (a new one if `None`) and edit it.
     CopyEdit(Master, Option<usize>),
+    /// Bring back the shipped stencils.
+    Restore,
 }
 
 /// A new id for a master made here.
@@ -216,24 +224,36 @@ impl ShapeApp {
             open: self.stencils.open.iter().map(|o| o.source.clone()).filter(|s| !matches!(s, Source::New(_))).collect(),
             view: self.stencils.view,
             show_doc: self.stencils.show_doc,
-            builtins: stencil::builtin(false).len(),
+            builtins: crate::shipped::NAMES_DE.len(),
         }
     }
 
-    /// Use kept settings: open the stencils again.
+    /// Use kept settings: copy the shipped stencils (the first time), then open the stencils
+    /// again. Stencils named by number (before 1.9.9 built in) are the shipped files now.
     pub(crate) fn apply_stencil_prefs(&mut self, p: StencilPrefs) {
+        if !self.stencils.started {
+            self.stencils.started = true;
+            self.deploy_shipped(false);
+        }
         self.stencils.view = p.view;
         self.stencils.show_doc = p.show_doc;
-        self.stencils.open.clear();
-        let mut list: Vec<Source> = p.open.into_iter().take(50).collect();
-        // Built-in stencils that came with a newer version show up once.
-        for i in p.builtins..stencil::builtin(false).len() {
-            if !list.contains(&Source::Builtin(i)) {
-                list.push(Source::Builtin(i));
-            }
-        }
-        for s in list {
+        self.stencils.open.retain(|o| matches!(o.source, Source::New(_)));
+        for s in p.open.into_iter().take(50) {
+            let s = match s {
+                Source::Builtin(i) => match self.shipped_file(i) {
+                    Some(f) => Source::File(f),
+                    None => continue,
+                },
+                other => other,
+            };
             let _ = self.open_stencil(s);
+        }
+    }
+
+    /// At the start without kept settings: copy the shipped stencils, open the first two.
+    pub(crate) fn start_stencils(&mut self) {
+        if !self.stencils.started {
+            self.apply_stencil_prefs(StencilPrefs::default());
         }
     }
 
@@ -243,7 +263,10 @@ impl ShapeApp {
             return Ok(());
         }
         let stencil = match &source {
-            Source::Builtin(i) => stencil::builtin(self.lang == crate::Lang::En).into_iter().nth(*i).ok_or("?")?,
+            Source::Builtin(i) => {
+                let f = self.shipped_file(*i).ok_or("?")?;
+                return self.open_stencil(Source::File(f));
+            }
             Source::File(p) => {
                 let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
                 let mut s = stencil::read(&bytes)?;
@@ -417,23 +440,6 @@ impl ShapeApp {
         self.stencils.zones.iter().find(|(_, r)| r.contains(p)).map(|(i, _)| *i)
     }
 
-    /// Built-in stencils follow the interface language.
-    fn rename_builtin(&mut self) {
-        let english = self.lang == crate::Lang::En;
-        if self.stencils.english == english {
-            return;
-        }
-        self.stencils.english = english;
-        let fresh = stencil::builtin(english);
-        for o in &mut self.stencils.open {
-            if let Source::Builtin(i) = o.source
-                && let Some(s) = fresh.get(i)
-            {
-                o.stencil = s.clone();
-            }
-        }
-    }
-
     /// Put a copy of master `m` on the page at `at`; the master goes into the document stencil.
     pub(crate) fn place_master(&mut self, m: &Master, at: crate::shapes::P) {
         self.finish_text_edit();
@@ -484,7 +490,6 @@ impl ShapeApp {
 
     /// The Shapes window.
     pub(crate) fn stencils_ui(&mut self, ui: &mut Ui) {
-        self.rename_builtin();
         let lang = self.lang;
         let mut act: Option<Act> = None;
         ui.horizontal(|ui| {
@@ -492,20 +497,10 @@ impl ShapeApp {
             let more = crate::widgets::icon_button(ui, "settings", true).on_hover_text(tr(lang, "st.more"));
             let dir = self.stencil_dir();
             let open: Vec<Source> = self.stencils.open.iter().map(|o| o.source.clone()).collect();
-            let builtin = stencil::builtin(lang == crate::Lang::En);
             let view = &mut self.stencils.view;
             let show_doc = &mut self.stencils.show_doc;
             egui::Popup::menu(&more).show(|ui| {
                 ui.set_min_width(220.0);
-                ui.label(RichText::new(tr(lang, "st.builtin")).small().weak());
-                for (i, s) in builtin.iter().enumerate() {
-                    let on = open.contains(&Source::Builtin(i));
-                    if ui.selectable_label(on, &s.name).clicked() && !on {
-                        act = Some(Act::Open(Source::Builtin(i)));
-                        ui.close();
-                    }
-                }
-                ui.separator();
                 ui.label(RichText::new(tr(lang, "st.folder")).small().weak());
                 let files = dir.as_deref().map(stencil_files).unwrap_or_default();
                 if files.is_empty() {
@@ -529,6 +524,10 @@ impl ShapeApp {
                 }
                 if ui.button(tr(lang, "st.import_visio")).on_hover_text(tr(lang, "st.import_visio_tip")).clicked() {
                     act = Some(Act::ImportVisio);
+                    ui.close();
+                }
+                if ui.button(tr(lang, "st.restore")).on_hover_text(tr(lang, "st.restore_tip")).clicked() {
+                    act = Some(Act::Restore);
                     ui.close();
                 }
                 ui.separator();
@@ -754,12 +753,19 @@ impl ShapeApp {
             }
             Some(Act::EditMaster(s, m)) => self.start_master_edit(s, m),
             Some(Act::CopyEdit(m, to)) => self.copy_master_to_edit(&m, to),
+            Some(Act::Restore) => {
+                self.deploy_shipped(true);
+                let lang = self.stencil_lang();
+                let n = crate::shipped::source_dir(lang).map(|d| stencil_files(&d).len()).unwrap_or(0);
+                self.set_status(if n == 0 { self.t("st.restore_none") } else { self.t("st.restore_done") });
+            }
             None => {}
         }
     }
 
     /// The windows of the Shapes window: master name, unsaved stencils.
     pub(crate) fn stencil_windows(&mut self, ctx: &egui::Context) {
+        self.shipped_window(ctx);
         let lang = self.lang;
         if let Some((s, m, mut text)) = self.stencils.rename_master.clone() {
             let mut done = None;
@@ -999,26 +1005,34 @@ mod tests {
     #[test]
     fn stencils_open_close_and_keep() {
         let mut a = ShapeApp::new("t", crate::Lang::De);
-        let n = stencil::builtin(false).len();
-        assert_eq!(a.stencils.open.len(), n, "built-in ones open at first");
+        assert!(a.stencils.open.is_empty(), "ShapePilot has no stencils of its own");
         let dir = std::env::temp_dir().join(format!("sp-stencil-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
+        a.files.opts.stencil_dir = dir.display().to_string();
+        // The shipped files (here: two of them) are what the settings name by number.
+        for i in 0..2 {
+            let st = Stencil { name: crate::shipped::NAMES_DE[i].into(), masters: stencil::builtin(false)[i].masters.clone() };
+            let _ = std::fs::write(dir.join(format!("{}.spss", st.name)), stencil::write(&st).unwrap_or_default());
+        }
+        a.apply_stencil_prefs(StencilPrefs::default());
+        let n = a.stencils.open.len();
+        assert_eq!(n, 2, "settings from before 1.9.9 open the shipped files");
         let f = dir.join("Meine.spss");
         let st = Stencil { name: String::new(), masters: stencil::builtin(false)[1].masters.clone() };
         let _ = std::fs::write(&f, stencil::write(&st).unwrap_or_default());
-        assert_eq!(stencil_files(&dir), vec![f.clone()]);
+        assert!(stencil_files(&dir).contains(&f));
         assert!(a.open_stencil(Source::File(f.clone())).is_ok());
         assert_eq!(a.stencils.open.last().map(|o| o.stencil.name.as_str()), Some("Meine"), "named after the file");
         a.new_stencil();
         let prefs = a.stencil_prefs();
         assert_eq!(prefs.open.len(), n + 1, "a new, unsaved stencil is not kept");
         let mut b = ShapeApp::new("t", crate::Lang::De);
+        b.files.opts.stencil_dir = dir.display().to_string();
         b.apply_stencil_prefs(prefs);
         assert_eq!(b.stencils.open.len(), n + 1);
-        // Settings from before the subject stencils: those open once by themselves.
         let old = StencilPrefs { open: vec![Source::Builtin(0)], builtins: 2, ..StencilPrefs::default() };
         b.apply_stencil_prefs(old);
-        assert_eq!(b.stencils.open.len(), n - 1, "basic shapes and the new ones, not the flowchart");
+        assert_eq!(b.stencils.open.len(), 1, "only basic shapes");
         assert!(b.open_stencil(Source::File(dir.join("missing.spss"))).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1031,7 +1045,7 @@ mod tests {
         a.files.opts.stencil_dir = dir.display().to_string();
         a.new_stencil();
         let i = a.stencils.open.len() - 1;
-        assert!(a.stencils.open[i].source.editable() && !a.stencils.open[0].source.editable());
+        assert!(a.stencils.open[i].source.editable() && !Source::Builtin(0).editable());
         let mut r = Shape::from_drag(7, Kind::Rect, (10.0, 10.0), (30.0, 20.0));
         r.text = "Pumpe\nP-101".into();
         let e = Shape::from_drag(8, Kind::Ellipse, (40.0, 10.0), (50.0, 20.0));

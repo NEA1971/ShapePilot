@@ -142,6 +142,9 @@ pub struct FormatState {
     pub props_all: Option<bool>,
     /// A connection point was picked on the page: open its list and show it there.
     pub conn_show: bool,
+    /// The shape name being typed: shape, text so far, the page of a shape that has it already,
+    /// and whether the box takes the keyboard with all selected next frame.
+    pub name_edit: Option<(u64, String, Option<String>, bool)>,
 }
 
 /// A colour for egui.
@@ -1432,6 +1435,55 @@ impl ShapeApp {
         format!("{}.{}", self.master_name(s).unwrap_or_else(|| self.kind_name(s)), s.id)
     }
 
+    /// Every own name in the drawing (lower case), with the page it is on and the shape's id;
+    /// members of groups too. `skip` is left out (the shape being renamed).
+    pub(crate) fn names_in_drawing(&self, skip: Option<u64>) -> Vec<(String, String, u64)> {
+        fn walk(v: &[Shape], page: &str, skip: Option<u64>, out: &mut Vec<(String, String, u64)>) {
+            for s in v {
+                if Some(s.id) != skip
+                    && let Some(n) = s.name.as_deref().map(str::trim).filter(|n| !n.is_empty())
+                {
+                    out.push((n.to_lowercase(), page.to_string(), s.id));
+                }
+                walk(&s.children, page, skip, out);
+            }
+        }
+        let mut out = Vec::new();
+        for (i, p) in self.pages.iter().enumerate() {
+            let shapes = if i == self.current { &self.shapes } else { &p.shapes };
+            walk(shapes, &p.name, skip, &mut out);
+        }
+        out
+    }
+
+    /// Names for copies, so no name is there twice: a copy with a master loses its own name
+    /// (it is called after the master), one without gets the next free number ("Firewall (2)").
+    pub(crate) fn fresh_copy_names(&self, copies: &mut [Shape]) {
+        let mut taken: Vec<String> = self.names_in_drawing(None).into_iter().map(|n| n.0).collect();
+        fn walk(v: &mut [Shape], taken: &mut Vec<String>) {
+            for s in v.iter_mut() {
+                if let Some(n) = s.name.clone().filter(|n| !n.trim().is_empty()) {
+                    if s.master.is_some() {
+                        s.name = None;
+                    } else {
+                        let n = n.trim();
+                        // "Firewall (2)" counts on from "Firewall".
+                        let base = match n.rsplit_once(" (") {
+                            Some((b, k)) if k.strip_suffix(')').is_some_and(|k| k.parse::<u32>().is_ok()) => b,
+                            _ => n,
+                        };
+                        if let Some(free) = (2..10_000).map(|k| format!("{base} ({k})")).find(|c| !taken.contains(&c.to_lowercase())) {
+                            taken.push(free.to_lowercase());
+                            s.name = Some(free);
+                        }
+                    }
+                }
+                walk(&mut s.children, taken);
+            }
+        }
+        walk(copies, &mut taken);
+    }
+
     /// Part the selected shapes from their masters; each keeps the name it shows now.
     pub(crate) fn unlink_master(&mut self) {
         let names: Vec<(u64, String)> = self.shapes.iter().filter(|s| self.sel.contains(&s.id) && s.master.is_some()).map(|s| (s.id, self.shape_name(s))).collect();
@@ -1490,21 +1542,55 @@ impl ShapeApp {
             };
             egui::Grid::new("fmt_shape_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
                 ui.label(tr(lang, "fmt.name"));
-                let mut text = self.shape_name(s);
-                let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(170.0));
-                if r.changed() {
-                    let now = ui.input(|i| i.time);
-                    if now - self.fmt.last_change > 1.0 {
-                        self.remember();
-                    }
-                    self.fmt.last_change = now;
-                    let id = s.id;
+                // Taken over with Enter or on leaving the box; a name that is there already is
+                // refused (Esc brings back the old one).
+                let id = s.id;
+                let te = egui::Id::new(("sp_shape_name", id));
+                let mut edit = self.fmt.name_edit.take().filter(|e| e.0 == id);
+                let mut text = edit.as_ref().map_or_else(|| self.shape_name(s), |e| e.1.clone());
+                if let Some(e) = edit.as_mut()
+                    && std::mem::take(&mut e.3)
+                {
+                    let mut st = egui::TextEdit::load_state(ui.ctx(), te).unwrap_or_default();
+                    st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()))));
+                    st.store(ui.ctx(), te);
+                    ui.memory_mut(|m| m.request_focus(te));
+                }
+                let r = ui.add(egui::TextEdit::singleline(&mut text).id(te).desired_width(170.0));
+                if r.changed() || (r.has_focus() && edit.is_none()) {
+                    let err = edit.as_ref().and_then(|e| e.2.clone()).filter(|_| !r.changed());
+                    edit = Some((id, text.clone(), err, false));
+                }
+                if r.lost_focus() {
+                    let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                    let new = text.trim().to_string();
                     let auto = format!("{}.{}", self.master_name(s).unwrap_or_else(|| self.kind_name(s)), s.id);
-                    if let Some(x) = self.shapes.iter_mut().find(|x| x.id == id) {
-                        x.name = (!text.trim().is_empty() && text != auto).then(|| text.clone());
+                    let clash = self.names_in_drawing(Some(id)).into_iter().find(|n| !new.is_empty() && n.0 == new.to_lowercase());
+                    if esc || new == self.shape_name(s) {
+                        edit = None;
+                    } else if let Some((_, page, _)) = clash.filter(|_| new != auto) {
+                        edit = Some((id, text.clone(), Some(page), true));
+                    } else {
+                        self.remember();
+                        if let Some(x) = self.shapes.iter_mut().find(|x| x.id == id) {
+                            x.name = (!new.is_empty() && new != auto).then_some(new);
+                        }
+                        edit = None;
                     }
                 }
+                self.fmt.name_edit = edit.clone();
                 ui.end_row();
+                // A name that is there twice (being typed, or from an older drawing).
+                let twice = match &edit {
+                    Some((_, _, Some(page), _)) => Some(page.clone()),
+                    Some(_) => None,
+                    None => s.name.as_deref().map(str::trim).filter(|n| !n.is_empty()).and_then(|n| self.names_in_drawing(Some(id)).into_iter().find(|x| x.0 == n.to_lowercase())).map(|x| x.1),
+                };
+                if let Some(page) = twice {
+                    ui.label("");
+                    ui.label(RichText::new(tr(lang, "fmt.name_taken").replace("{}", &page)).small().color(egui::Color32::from_rgb(200, 40, 40)));
+                    ui.end_row();
+                }
                 ui.label(tr(lang, "fmt.master"));
                 ui.label(self.master_name(s).unwrap_or_else(|| "—".into()));
                 ui.end_row();

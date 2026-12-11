@@ -52,6 +52,9 @@ jobs:
           APPDIR=AppDir
           mkdir -p $APPDIR/usr/bin $APPDIR/usr/share/applications $APPDIR/usr/share/icons/hicolor/256x256/apps
           cp target/release/shapepilot $APPDIR/usr/bin/
+          # Die mitgelieferten Schablonen (ShapePilot kopiert sie in den Schablonenordner)
+          mkdir -p $APPDIR/usr/share/shapepilot
+          cp -r packaging/stencils $APPDIR/usr/share/shapepilot/stencils
           cp packaging/linux/io.github.nea1971.ShapePilot.desktop $APPDIR/
           cp packaging/linux/io.github.nea1971.ShapePilot.desktop $APPDIR/usr/share/applications/
           ICON=assets/app-icon/hicolor/256x256/apps/io.github.nea1971.ShapePilot.png
@@ -86,6 +89,8 @@ jobs:
             New-Item -ItemType Directory -Force $kind | Out-Null
             Copy-Item target/release/shapepilot.exe $kind/
             Copy-Item LICENSE-MIT, LICENSE-APACHE, NOTICE $kind/
+            # Die mitgelieferten Schablonen (ShapePilot kopiert sie in den Schablonenordner)
+            Copy-Item -Recurse packaging/stencils "$kind/stencils"
             # Kennzeichen, wie ShapePilot installiert ist (Update-Prüfung, Dateitypen)
             Set-Content -Path "$kind/PACKAGE" -Value $kind -NoNewline -Encoding ascii
           }

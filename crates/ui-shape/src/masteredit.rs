@@ -324,6 +324,9 @@ mod tests {
 
     fn app_with_own_stencil() -> ShapeApp {
         let mut a = ShapeApp::new("t", crate::Lang::De);
+        // A read-only stencil first (as the built-in ones were), then an own one.
+        let ro = stencil::builtin(false).remove(0);
+        a.stencils.open.push(Open { source: Source::Builtin(0), stencil: ro, dirty: false });
         let st = stencil::Stencil { name: "Meine".into(), masters: vec![stencil::builtin(false)[0].masters[0].clone()] };
         a.stencils.open.push(Open { source: Source::New(99), stencil: st, dirty: false });
         a

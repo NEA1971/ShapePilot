@@ -967,8 +967,9 @@ impl ShapeApp {
                 }
                 if copy {
                     // The originals stay, the moved ones become new shapes.
-                    let moved: Vec<Shape> = self.shapes.iter().filter(|s| self.sel.contains(&s.id)).cloned().collect();
+                    let mut moved: Vec<Shape> = self.shapes.iter().filter(|s| self.sel.contains(&s.id)).cloned().collect();
                     self.shapes = orig.clone();
+                    self.fresh_copy_names(&mut moved);
                     let mut new_sel = Vec::new();
                     for mut s in moved {
                         s.id = self.new_id();

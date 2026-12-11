@@ -9,12 +9,15 @@ pub mod glue;
 pub mod media;
 pub mod ops;
 pub mod page;
+#[cfg(any(test, feature = "builtin-stencils"))]
 pub mod pictos;
 pub mod rich;
 pub mod sheet;
 pub mod route;
 pub mod shapes;
 pub mod stencil;
+#[cfg(any(test, feature = "builtin-stencils"))]
+pub mod builtin;
 pub mod style;
 pub mod table;
 pub mod visio;

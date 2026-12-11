@@ -55,6 +55,11 @@ en.TypeStencil=ShapePilot stencil
 Name: "fileassoc"; Description: "{cm:AssocTask}"; GroupDescription: "{cm:AssocGroup}"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[Dirs]
+; Der Schablonenordner im Dokumente-Ordner (bleibt bei der Deinstallation); ShapePilot legt die
+; mitgelieferten Schablonen beim ersten Start hinein.
+Name: "{userdocs}\ShapePilot\Schablonen"; Flags: uninsneveruninstall
+
 [Files]
 ; Enthält die Datei PACKAGE mit „winsetup“: ShapePilot erkennt daran die Setup-Installation.
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

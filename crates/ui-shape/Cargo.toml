@@ -30,3 +30,7 @@ image-webp = "0.2"
 lyon_tessellation = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+# The stencils made in code, which the tests use (ShapePilot itself reads stencil files).
+cadcraft-shapes = { workspace = true, features = ["builtin-stencils"] }
