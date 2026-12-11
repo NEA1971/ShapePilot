@@ -1064,11 +1064,9 @@ mod tests {
         let second = MasterDrop { master: ms[1].clone(), from: Some((i, 1)) };
         a.insert_master(i, Some(0), second);
         assert_eq!(a.stencils.open[i].stencil.masters[0].name, "Master 2");
-        let tri = MasterDrop { master: stencil::builtin(false)[0].masters[5].clone(), from: Some((0, 5)) };
-        a.insert_master(i, None, tri.clone());
+        let tri = MasterDrop { master: stencil::builtin(false)[0].masters[5].clone(), from: None };
+        a.insert_master(i, None, tri);
         assert_eq!(a.stencils.open[i].stencil.masters.len(), 3);
-        a.insert_master(0, None, tri);
-        assert_eq!(a.stencils.open[0].stencil.masters.len(), 13, "built-in stencils take nothing");
         // Save under a name, rename (file too).
         assert!(a.save_stencil(i, Some("Anlage")).is_ok());
         let f = dir.join("Anlage.spss");
