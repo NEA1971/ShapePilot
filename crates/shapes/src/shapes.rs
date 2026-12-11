@@ -110,6 +110,12 @@ pub struct Shape {
     /// Its free fields (Format › Special).
     #[serde(default, skip_serializing_if = "crate::sheet::Special::is_empty")]
     pub special: crate::sheet::Special,
+    /// A frame (Rahmen): the shape always covers the page and is drawn from these settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<Box<crate::frames::FrameTemplate>>,
+    /// Sits in this corner of the frame (a title block), following the page and the frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dock: Option<crate::frames::Dock>,
 }
 
 fn is_unlocked(l: &crate::sheet::Lock) -> bool {
@@ -348,6 +354,8 @@ impl Shape {
                 lock: Default::default(),
                 behavior: Default::default(),
                 special: Default::default(),
+                frame: None,
+                dock: None,
             },
         }
     }
@@ -385,6 +393,8 @@ impl Shape {
                 lock: Default::default(),
                 behavior: Default::default(),
                 special: Default::default(),
+                frame: None,
+                dock: None,
         }
     }
 
@@ -928,6 +938,16 @@ impl Shape {
 
     /// Whether `p` hits the shape: inside a filled box or ellipse, near a line, within `tol` mm.
     pub fn hit(&self, p: P, tol: f64) -> bool {
+        // A frame only on its band and lines, not in the drawing area.
+        if let Some(t) = &self.frame {
+            let size = (self.w as f32, self.h as f32);
+            let q = ((p.0 - self.pin.0 + self.w / 2.0) as f32, (p.1 - self.pin.1 + self.h / 2.0) as f32);
+            let tol = tol as f32;
+            let inside = |r: (f32, f32, f32, f32), d: f32| q.0 >= r.0 - d && q.0 <= r.2 + d && q.1 >= r.1 - d && q.1 <= r.3 + d;
+            let Some(inner) = t.frame_rect(size) else { return false };
+            let outer = t.outer_rect(size).unwrap_or(inner);
+            return inside(outer, tol) && !inside(inner, -tol);
+        }
         // A Sprungverbinder is hit only where it is drawn.
         if let Some(pieces) = crate::glue::hop_pieces(self) {
             return pieces.iter().any(|(a, b, _)| seg_dist(p, *a, *b) <= tol);
@@ -1285,6 +1305,9 @@ impl Shape {
     }
 
     fn sanitize_own(&mut self) {
+        if let Some(t) = &mut self.frame {
+            t.sanitize();
+        }
         let fin = |v: f64| if v.is_finite() { v.clamp(-1e9, 1e9) } else { 0.0 };
         self.pin = (fin(self.pin.0), fin(self.pin.1));
         self.w = fin(self.w).abs();

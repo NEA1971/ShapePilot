@@ -608,9 +608,8 @@ impl ShapeApp {
         if self.backstage && self.mode != Mode::ClassicMenu {
             self.backstage_page(ui, &mut clicked);
         } else {
-            if self.editing_master() {
-                self.master_tabs(ui);
-            } else {
+            // While a master is edited, no page tabs: the master page is not a sheet.
+            if !self.editing_master() {
                 self.page_tabs(ui);
             }
             self.sidebars(ui);
@@ -643,6 +642,11 @@ impl ShapeApp {
             self.run(&id);
         }
         self.glue_frame();
+        self.master_page_grow();
+        // Frames cover their page, title blocks sit in their corner.
+        if !self.editing_master() {
+            frames::fit_layout(&mut self.shapes, self.page.size_mm());
+        }
         // Text fields show their current values; protection: what was changed against it goes back.
         self.refresh_fields();
         self.hold_locks();

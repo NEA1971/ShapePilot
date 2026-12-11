@@ -1,5 +1,5 @@
-//! Master bearbeiten: a master of an own stencil opens on its own page (a tab beside the page
-//! tabs) with Speichern and Abbrechen; the drawing waits meanwhile. After saving, copies of the
+//! Master bearbeiten: a master of an own stencil opens on a page of its own size (the page tabs
+//! hidden, the area around tinted) with Speichern and Abbrechen; the drawing waits meanwhile. After saving, copies of the
 //! master in the drawing can be updated; what a copy changed itself stays (see
 //! [`crate::stencil::update_instance`]). Masters of built-in stencils are copied into an own
 //! stencil first.
@@ -12,6 +12,13 @@ use crate::stencil::{self, Master};
 use crate::stencils::Source;
 use crate::widgets::accent;
 use crate::{ShapeApp, icons, tr};
+
+/// The page a master is edited on: `w` × `h` mm (a size of its own, not a paper format), with
+/// the grid of `like`.
+fn master_page(w: f64, h: f64, like: &PageSettings) -> PageSettings {
+    let (w, h) = (w.max(1.0) as f32, h.max(1.0) as f32);
+    PageSettings { format: crate::page::PaperFormat::Custom, landscape: w >= h, custom_mm: (w, h), grid: like.grid.clone(), ruler: like.ruler.clone(), unit: like.unit, layers: like.layers.clone(), ..PageSettings::default() }
+}
 
 /// A master being edited, and the drawing put aside meanwhile.
 #[derive(Clone, Debug)]
@@ -77,8 +84,11 @@ impl ShapeApp {
         self.finish_text_edit();
         self.set_draw_tool(None);
         self.tab_sel.clear();
-        let (w, h) = self.page.size_mm();
-        let mut s = m.instance((f64::from(w) / 2.0, f64::from(h) / 2.0));
+        // A page of the shape's own size (not a drawing sheet), the shape exactly on it.
+        let mut s = m.instance((0.0, 0.0));
+        let b = s.bounds();
+        s.shift((-b.0, -b.1));
+        let page = master_page(b.2 - b.0, b.3 - b.1, &self.page);
         s.master = None;
         let mut next = self.next_id + 1;
         s.renumber(&mut next);
@@ -95,9 +105,38 @@ impl ShapeApp {
             sel: std::mem::replace(&mut self.sel, vec![id]),
             view: self.canvas.view,
         });
+        self.page = page;
         self.canvas.fit = Some(crate::canvas::Fit::WholePage);
         self.canvas.selected = None;
         self.canvas.drag = crate::canvas::Drag::None;
+    }
+
+    /// While a master is edited: the page grows when something reaches beyond it (once a step
+    /// is done), so page and shape keep matching.
+    pub(crate) fn master_page_grow(&mut self) {
+        if self.master_edit.is_none() || self.obj_drag.is_some() || !matches!(self.canvas.drag, crate::canvas::Drag::None) || self.shapes.is_empty() {
+            return;
+        }
+        let b = self.shapes.iter().map(|s| s.bounds()).fold((f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY), |a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)));
+        if !(b.0.is_finite() && b.1.is_finite() && b.2.is_finite() && b.3.is_finite()) {
+            return;
+        }
+        let (w, h) = self.page.size_mm();
+        let (w, h) = (f64::from(w), f64::from(h));
+        let tol = 0.01;
+        if b.0 >= -tol && b.1 >= -tol && b.2 <= w + tol && b.3 <= h + tol {
+            return;
+        }
+        let shift = ((-b.0).max(0.0), (-b.1).max(0.0));
+        if shift.0 > 0.0 || shift.1 > 0.0 {
+            for s in &mut self.shapes {
+                s.shift(shift);
+            }
+        }
+        let nw = (w + shift.0).max(b.2 + shift.0);
+        let nh = (h + shift.1).max(b.3 + shift.1);
+        self.page = master_page(nw, nh, &self.page);
+        self.canvas.fit = Some(crate::canvas::Fit::WholePage);
     }
 
     /// Back to the drawing as it was; the edit is returned.
@@ -251,27 +290,6 @@ impl ShapeApp {
         } else if cancel {
             self.cancel_master_edit();
         }
-    }
-
-    /// The page tabs while a master is edited: the pages wait (greyed), the master tab is active.
-    pub(crate) fn master_tabs(&mut self, ui: &mut Ui) {
-        let Some(me) = self.master_edit.as_ref() else { return };
-        let lang = self.lang;
-        let names: Vec<String> = self.pages.iter().map(|p| p.name.clone()).collect();
-        let title = format!("{}: {}", tr(lang, "me.tab"), me.name);
-        egui::Panel::bottom("sp_pages").exact_size(24.0).show(ui, |ui| {
-            ui.horizontal_centered(|ui| {
-                egui::ScrollArea::horizontal().id_salt("sp_master_tabs").max_width((ui.available_width() - 10.0).max(60.0)).show(ui, |ui| {
-                    ui.horizontal_centered(|ui| {
-                        for n in &names {
-                            ui.add_enabled(false, egui::Button::selectable(false, n.as_str())).on_disabled_hover_text(tr(lang, "me.busy"));
-                        }
-                        let r = ui.selectable_label(true, title.as_str());
-                        r.scroll_to_me(None);
-                    });
-                });
-            });
-        });
     }
 
     /// The question about the copies after saving.

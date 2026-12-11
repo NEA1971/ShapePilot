@@ -226,7 +226,8 @@ impl ShapeApp {
     }
 
     pub(crate) fn select_all_shapes(&mut self) {
-        self.sel = self.shapes.iter().filter(|s| self.pickable(s)).map(|s| s.id).collect();
+        // Not the frame: it is selected by clicking its band.
+        self.sel = self.shapes.iter().filter(|s| self.pickable(s) && s.frame.is_none()).map(|s| s.id).collect();
     }
 
     /// Move the selection by `d` page mm (arrow keys).
@@ -905,6 +906,12 @@ impl ShapeApp {
         if resp.double_clicked()
             && let Some(id) = hit
         {
+            // A frame: its settings.
+            if self.shapes.iter().any(|s| s.id == id && s.frame.is_some()) {
+                self.sel = vec![id];
+                self.open_setup(false);
+                return true;
+            }
             if !self.double_click(id) {
                 // A double click takes the whole text (F2 puts the caret at its end).
                 self.start_text_edit(id);
@@ -1023,7 +1030,7 @@ impl ShapeApp {
                     .iter()
                     .filter(|s| {
                         let (bx0, by0, bx1, by1) = s.bounds();
-                        bx0 >= x0 && bx1 <= x1 && by0 >= y0 && by1 <= y1 && self.pickable(s)
+                        bx0 >= x0 && bx1 <= x1 && by0 >= y0 && by1 <= y1 && self.pickable(s) && s.frame.is_none()
                     })
                     .map(|s| s.id)
                     .collect();
@@ -1106,8 +1113,16 @@ impl ShapeApp {
         };
         let routing = self.page.routing;
         let jumps = crate::route::jumps(&self.shapes, &routing);
+        let info = self.page_info();
         for s in &self.shapes {
             if !self.page.layers.visible(&s.layers) {
+                continue;
+            }
+            // A frame with its zones, marks and texts.
+            if let Some(t) = &s.frame {
+                let o = (s.pin.0 - s.w / 2.0, s.pin.1 - s.h / 2.0);
+                let to32 = |p: (f32, f32)| to((f64::from(p.0) + o.0, f64::from(p.1) + o.1));
+                crate::pages::paint_frame_on(painter, t, (s.w as f32, s.h as f32), &self.doc, &info, zoom, to32, self.doc_lang());
                 continue;
             }
             let editing = self.text_edit.as_ref().is_some_and(|t| t.0 == s.id);

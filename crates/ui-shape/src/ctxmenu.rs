@@ -62,6 +62,15 @@ impl ShapeApp {
                 self.unlink_master();
                 ui.close();
             }
+            // A title block (docked shape) onto every page.
+            if n == 1
+                && self.pages.len() > 1
+                && self.shapes.iter().any(|s| self.sel.contains(&s.id) && s.dock.is_some())
+                && ui.button(tr(lang, "ctx.head_all_pages")).clicked()
+            {
+                self.head_on_all_pages();
+                ui.close();
+            }
             if n == 1 {
                 // Hyperlinks: open one, or change them.
                 let links = self.sel.first().map(|id| self.shape_links(*id)).unwrap_or_default();

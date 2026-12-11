@@ -102,7 +102,7 @@ impl ShapeApp {
         (1..).map(|n| format!("{base}-{n}")).find(|n| !self.pages.iter().any(|p| &p.name == n)).unwrap_or_else(|| base.to_string())
     }
 
-    /// Add a page after the active one: default page settings, the same frame.
+    /// Add a page after the active one: default page settings, the same frame and title blocks.
     pub(crate) fn add_page(&mut self) {
         self.tab_sel.clear();
         if self.pages.len() >= 999 {
@@ -113,14 +113,22 @@ impl ShapeApp {
         settings.guides.clear();
         settings.crosses.clear();
         settings.clines.clear();
-        let frame = self.pages.get(self.current).and_then(|p| p.frame.clone());
-        let entry = PageEntry { name: self.new_page_name(), settings, frame, ..PageEntry::default() };
+        let mut carry: Vec<crate::shapes::Shape> = self.shapes.iter().filter(|s| s.frame.is_some() || s.dock.is_some()).cloned().collect();
+        let entry = PageEntry { name: self.new_page_name(), settings, ..PageEntry::default() };
         let at = (self.current + 1).min(self.pages.len());
         self.pages.insert(at, entry);
         // Make it active without writing the old page over it.
         self.current = at;
         self.page = self.pages[at].settings.clone();
         self.load_page_shapes();
+        self.fresh_copy_names(&mut carry);
+        let mut next = self.next_id + 1;
+        for mut s in carry {
+            s.renumber(&mut next);
+            self.shapes.push(s);
+        }
+        self.next_id = next - 1;
+        frames::fit_layout(&mut self.shapes, self.page.size_mm());
         self.canvas.fit = Some(crate::canvas::Fit::WholePage);
         self.canvas.selected = None;
     }
@@ -255,15 +263,6 @@ impl ShapeApp {
     /// The language of printed texts in this drawing.
     pub(crate) fn doc_lang(&self) -> crate::Lang {
         if self.doc.english { crate::Lang::En } else { crate::Lang::De }
-    }
-
-    /// The frame of the active page, if any.
-    pub(crate) fn active_frame(&self) -> Option<&FrameTemplate> {
-        if self.editing_master() {
-            return None;
-        }
-        let name = self.pages.get(self.current)?.frame.as_ref()?;
-        self.frames.iter().find(|f| &f.name == name)
     }
 
     /// Page tabs at the bottom: click switches, double-click renames, right-click for more.
@@ -501,18 +500,6 @@ impl ShapeApp {
             TabAct::Setup(page) => self.open_setup(page),
         }
     }
-
-    /// The frame of the active page, painted on the page.
-    pub(crate) fn paint_frame(&self, painter: &egui::Painter, center: (f32, f32)) {
-        let Some(t) = self.active_frame() else { return };
-        let info = self.page_info();
-        let v = self.canvas.view;
-        let to = |p: (f32, f32)| {
-            let s = v.to_screen(center, p);
-            pos2(s.0, s.1)
-        };
-        paint_frame_on(painter, t, self.page.size_mm(), &self.doc, &info, v.zoom, to, self.doc_lang());
-    }
 }
 
 /// Paint frame `t` for a page of `size` mm, with `zoom` points per page mm and `to` mapping page
@@ -731,17 +718,19 @@ mod tests {
     #[test]
     fn frame_per_page() {
         let mut a = ShapeApp::new("x", Lang::De);
-        let t = FrameTemplate::presets().remove(0);
-        a.use_frame(&t, false);
-        assert_eq!(a.active_frame().map(|f| f.name.clone()), Some(t.name.clone()));
+        let [iso, _] = frames::frame_templates(false);
+        a.use_frame(&iso);
+        let head = frames::title_block(frames::TitleKind::Simple, false);
+        assert!(head.is_some());
+        if let Some(h) = head {
+            a.add_shape(h, false);
+        }
         a.add_page();
         assert!(a.active_frame().is_some(), "a new page takes the frame of the page before");
-        a.clear_frame(false);
+        assert_eq!(a.shapes.iter().filter(|s| s.dock.is_some()).count(), 1, "and its title block");
+        a.clear_frame();
         assert!(a.active_frame().is_none());
         a.switch_page(0);
-        assert!(a.active_frame().is_some());
-        a.use_frame(&t, true);
-        a.switch_page(1);
         assert!(a.active_frame().is_some());
     }
 }

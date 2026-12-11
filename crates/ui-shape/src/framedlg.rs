@@ -4,32 +4,17 @@
 
 use egui::{Color32, DragValue, RichText, Ui};
 
-use crate::frames::{self, DateFmt, DocProps, FoldKind, FrameTemplate, NoticePos, TitleKind};
+use crate::frames::{self, DateFmt, FoldKind, FrameTemplate, NoticePos};
 use crate::pages::frame_preview;
 use crate::{Lang, ShapeApp, tr};
 
-/// State of the open frame manager.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// State of the open frame window.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FrameMgr {
-    /// Selected template in the library.
-    pub sel: usize,
-    /// Which part to mark briefly when opened: the page part (true) or the frames; and until when.
-    pub mark_page: bool,
-    pub mark_until: Option<u64>,
-}
-
-/// A button in the frame manager, acted on after drawing.
-#[derive(Clone, Debug, PartialEq)]
-enum MgrAct {
-    New,
-    Duplicate,
-    Delete,
-    UseHere,
-    UseAll,
-    NoneHere,
-    Props,
-    SaveDefault,
-    LoadDefault,
+    /// The frame offered for a page without one (of [`frames::frame_templates`]).
+    pub preset: usize,
+    /// Whether this opening already went into the undo history.
+    pub changed: bool,
 }
 
 fn mm(ui: &mut Ui, v: &mut f32, lo: f32, hi: f32) {
@@ -37,7 +22,7 @@ fn mm(ui: &mut Ui, v: &mut f32, lo: f32, hi: f32) {
 }
 
 /// The settings of one template.
-fn template_ui(ui: &mut Ui, lang: Lang, t: &mut FrameTemplate) {
+pub(crate) fn template_ui(ui: &mut Ui, lang: Lang, t: &mut FrameTemplate) {
     let tx = |id: &str| tr(lang, id).to_string();
     egui::Grid::new("sp_frame_tpl").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
         ui.label(tx("frame.name"));
@@ -111,23 +96,6 @@ fn template_ui(ui: &mut Ui, lang: Lang, t: &mut FrameTemplate) {
             mm(ui, &mut t.notice_mm, 0.8, 10.0);
         });
         ui.end_row();
-        ui.label(tx("frame.title_block"));
-        egui::ComboBox::from_id_salt("sp_frame_title").selected_text(tx(t.title.text_id())).show_ui(ui, |ui| {
-            for k in TitleKind::ALL {
-                ui.selectable_value(&mut t.title, k, tx(k.text_id()));
-            }
-        });
-        ui.end_row();
-        ui.label(tx("frame.title_size"));
-        ui.add_enabled_ui(t.title != TitleKind::None, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(tx("frame.width"));
-                mm(ui, &mut t.title_w, 40.0, 1000.0);
-                ui.label(tx("frame.row"));
-                mm(ui, &mut t.row_mm, 4.0, 50.0);
-            });
-        });
-        ui.end_row();
         ui.label(tx("frame.text"));
         mm(ui, &mut t.text_mm, 1.0, 20.0);
         ui.end_row();
@@ -135,83 +103,43 @@ fn template_ui(ui: &mut Ui, lang: Lang, t: &mut FrameTemplate) {
 }
 
 impl ShapeApp {
-    /// Open page setup (page format and frames) on the frame of the active page; the page part
-    /// (`page`) or the frame templates are marked for a moment.
+    /// Open page setup (`page`) or the frame window of the active page.
     pub(crate) fn open_setup(&mut self, page: bool) {
         // The page is set up in the Settings window.
         if page {
             self.open_dialog("file.page_setup");
             return;
         }
-        let active = self.pages.get(self.current).and_then(|p| p.frame.clone());
-        let sel = active.and_then(|n| self.library.iter().position(|t| t.name == n)).unwrap_or(0);
-        self.frame_mgr = Some(FrameMgr { sel, mark_page: page, mark_until: None });
+        self.frame_mgr = Some(FrameMgr::default());
     }
 
-    /// Use template `t` on the active page (or all pages): its copy goes into the drawing.
-    pub(crate) fn use_frame(&mut self, t: &FrameTemplate, all: bool) {
-        match self.frames.iter_mut().find(|f| f.name == t.name) {
-            Some(f) => *f = t.clone(),
-            None => self.frames.push(t.clone()),
-        }
-        if all {
-            for p in &mut self.pages {
-                p.frame = Some(t.name.clone());
-            }
-        } else if let Some(p) = self.pages.get_mut(self.current) {
-            p.frame = Some(t.name.clone());
-        }
+    /// The frame template of the active page (its frame shape), if any.
+    pub(crate) fn active_frame(&self) -> Option<&FrameTemplate> {
+        self.shapes.iter().find_map(|s| s.frame.as_deref())
     }
 
-    /// No frame on the active page (or on all pages).
-    pub(crate) fn clear_frame(&mut self, all: bool) {
-        if all {
-            for p in &mut self.pages {
-                p.frame = None;
-            }
-        } else if let Some(p) = self.pages.get_mut(self.current) {
-            p.frame = None;
-        }
+    /// Put frame `t` on the active page; a frame there goes.
+    pub(crate) fn use_frame(&mut self, t: &FrameTemplate) {
+        self.remember();
+        self.shapes.retain(|s| s.frame.is_none());
+        let mut f = frames::frame_shape(t.clone(), self.page.size_mm());
+        f.id = self.new_id();
+        self.shapes.insert(0, f);
+        frames::fit_layout(&mut self.shapes, self.page.size_mm());
     }
 
-    /// A template name not used in the library yet.
-    fn unique_frame_name(&self, base: &str) -> String {
-        if !self.library.iter().any(|t| t.name == base) {
-            return base.to_string();
+    /// Take the frame off the active page.
+    pub(crate) fn clear_frame(&mut self) {
+        if self.active_frame().is_none() {
+            return;
         }
-        (2..).map(|n| format!("{base} ({n})")).find(|n| !self.library.iter().any(|t| &t.name == n)).unwrap_or_else(|| base.to_string())
+        self.remember();
+        self.shapes.retain(|s| s.frame.is_none());
+        frames::fit_layout(&mut self.shapes, self.page.size_mm());
     }
 
-    /// A library template changed: keep names unique, follow a rename in the drawing, and update
-    /// the drawing's copy so pages using it show the change.
-    fn library_changed(&mut self, sel: usize, old_name: &str) {
-        let Some(mut t) = self.library.get(sel).cloned() else { return };
-        t.sanitize();
-        let taken = self.library.iter().enumerate().any(|(i, x)| i != sel && x.name == t.name);
-        if t.name.trim().is_empty() || taken {
-            t.name = old_name.to_string();
-        }
-        if let Some(x) = self.library.get_mut(sel) {
-            *x = t.clone();
-        }
-        if t.name != old_name {
-            for f in &mut self.frames {
-                if f.name == old_name {
-                    f.name = t.name.clone();
-                }
-            }
-            for p in &mut self.pages {
-                if p.frame.as_deref() == Some(old_name) {
-                    p.frame = Some(t.name.clone());
-                }
-            }
-        }
-        if let Some(f) = self.frames.iter_mut().find(|f| f.name == t.name) {
-            *f = t;
-        }
-    }
-
-    /// The library as JSON for the program's settings.
+    /// The frame templates kept in the program's settings (from before 1.10; no longer shown,
+    /// kept so nothing stored is lost) as JSON.
     pub fn library_json(&self) -> String {
         serde_json::to_string(&self.library).unwrap_or_default()
     }
@@ -227,173 +155,81 @@ impl ShapeApp {
         }
     }
 
-    /// The frame manager window.
+    /// Rahmen bearbeiten: the frame of the active page, or one to put on it.
     pub(crate) fn frame_manager(&mut self, ctx: &egui::Context) {
         let Some(mut m) = self.frame_mgr.take() else { return };
-        let lang = self.lang;
-        let mut open = true;
-        let mut acts: Vec<MgrAct> = Vec::new();
-        let mut changed: Option<(usize, String)> = None;
-        if m.sel >= self.library.len() {
-            m.sel = self.library.len().saturating_sub(1);
+        if self.editing_master() {
+            return;
         }
+        let lang = self.lang;
+        let doc_lang = self.doc_lang();
+        let mut open = true;
         let size = self.page.size_mm();
         let info = self.page_info();
-        let active = self.pages.get(self.current).and_then(|p| p.frame.clone());
-        // Time in tenths of a second, for the brief mark.
-        let now = (ctx.input(|i| i.time) * 10.0) as u64;
-        let until = *m.mark_until.get_or_insert(now + 15);
-        let marking = now < until;
-        if marking {
-            ctx.request_repaint_after(std::time::Duration::from_millis(200));
-        }
-        let mark = |on: bool| {
-            let stroke = if on && marking { egui::Stroke::new(2.0, crate::widgets::accent()) } else { egui::Stroke::new(1.0, egui::Color32::from_gray(215)) };
-            egui::Frame::group(&ctx.global_style()).stroke(stroke)
-        };
-        let mut page_edit = self.page.clone();
-        // Opens as large as the program window (a little margin), so templates, fields and the
-        // preview are all in view; no folding up.
-        let screen = ctx.content_rect().shrink(24.0);
-        egui::Window::new(tr(lang, "setup.title"))
-            .id(egui::Id::new("sp_frame_mgr_v2"))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .default_rect(screen)
-            .min_size([480.0, 280.0])
-            .show(ctx, |ui| {
-            // The content scrolls, so the window can be made smaller than it; the buttons stay below.
-            let list_h = (ui.available_height() - 64.0).max(120.0);
-            egui::ScrollArea::both().id_salt("sp_frame_mgr_scroll").auto_shrink([false, false]).max_height(list_h).show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(300.0);
-                    mark(!m.mark_page).show(ui, |ui| {
-                    ui.strong(tr(lang, "frame.library"));
-                    egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
-                        for (i, t) in self.library.iter().enumerate() {
-                            let text = if active.as_deref() == Some(t.name.as_str()) {
-                                RichText::new(format!("{} ({})", t.name, tr(lang, "frame.active"))).strong()
-                            } else {
-                                RichText::new(t.name.as_str())
-                            };
-                            if ui.selectable_label(m.sel == i, text).clicked() {
-                                m.sel = i;
-                            }
-                        }
-                        if self.library.is_empty() {
-                            ui.label(RichText::new(tr(lang, "frame.empty")).small().weak());
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        if ui.button(tr(lang, "frame.new")).clicked() {
-                            acts.push(MgrAct::New);
-                        }
-                        if ui.add_enabled(!self.library.is_empty(), egui::Button::new(tr(lang, "frame.duplicate"))).clicked() {
-                            acts.push(MgrAct::Duplicate);
-                        }
-                        if ui.add_enabled(!self.library.is_empty(), egui::Button::new(tr(lang, "frame.delete"))).clicked() {
-                            acts.push(MgrAct::Delete);
-                        }
-                    });
-                    ui.label(RichText::new(tr(lang, "frame.library_hint")).small().weak());
-                    });
-                });
-                ui.separator();
-                if let Some(t) = self.library.get_mut(m.sel) {
-                    let before = t.clone();
-                    ui.vertical(|ui| {
-                        ui.set_max_width(440.0);
-                        template_ui(ui, lang, t);
-                    });
-                    if *t != before {
-                        changed = Some((m.sel, before.name));
-                    }
-                    ui.separator();
-                    let t = t.clone();
-                    ui.vertical(|ui| {
-                        ui.set_width(270.0);
-                        ui.strong(tr(lang, "frame.preview"));
-                        frame_preview(ui, &t, size, &self.doc, &info, self.doc_lang());
+        let current = self.active_frame().cloned();
+        let mut edit = current.clone();
+        let presets = frames::frame_templates(doc_lang == Lang::En);
+        let (mut insert, mut remove, mut props) = (false, false, false);
+        let max_h = (ctx.content_rect().height() - 180.0).max(200.0);
+        egui::Window::new(tr(lang, "frame.window")).id(egui::Id::new("sp_frame_window")).open(&mut open).collapsible(false).resizable(true).show(ctx, |ui| {
+            egui::ScrollArea::vertical().id_salt("sp_frame_window_scroll").max_height(max_h).show(ui, |ui| match &mut edit {
+                Some(t) => {
+                    ui.horizontal_top(|ui| {
+                        ui.vertical(|ui| {
+                            ui.set_max_width(440.0);
+                            template_ui(ui, lang, t);
+                        });
+                        ui.separator();
+                        ui.vertical(|ui| {
+                            ui.set_width(270.0);
+                            ui.strong(tr(lang, "frame.preview"));
+                            frame_preview(ui, t, size, &self.doc, &info, doc_lang);
+                        });
                     });
                 }
-            });
+                None => {
+                    ui.label(tr(lang, "frame.none_yet"));
+                    ui.horizontal(|ui| {
+                        let name = presets.get(m.preset).map(|p| p.name.clone()).unwrap_or_default();
+                        egui::ComboBox::from_id_salt("sp_frame_preset").selected_text(name).show_ui(ui, |ui| {
+                            for (i, p) in presets.iter().enumerate() {
+                                ui.selectable_value(&mut m.preset, i, p.name.clone());
+                            }
+                        });
+                        insert = ui.button(tr(lang, "frame.insert")).clicked();
+                    });
+                    ui.label(RichText::new(tr(lang, "frame.stencil_hint")).small().weak());
+                }
             });
             ui.separator();
             ui.horizontal(|ui| {
-                let has = !self.library.is_empty();
-                if ui.add_enabled(has, egui::Button::new(tr(lang, "frame.use_here"))).clicked() {
-                    acts.push(MgrAct::UseHere);
+                if current.is_some() {
+                    remove = ui.button(tr(lang, "frame.remove")).clicked();
                 }
-                if ui.add_enabled(has, egui::Button::new(tr(lang, "frame.use_all"))).clicked() {
-                    acts.push(MgrAct::UseAll);
-                }
-                if ui.button(tr(lang, "frame.none_here")).clicked() {
-                    acts.push(MgrAct::NoneHere);
-                }
-                ui.separator();
-                if ui.button(tr(lang, "file.properties")).clicked() {
-                    acts.push(MgrAct::Props);
-                }
+                props = ui.button(tr(lang, "file.properties")).clicked();
             });
-            let now = active.clone().unwrap_or_else(|| tr(lang, "frame.no_frame").to_string());
-            ui.label(RichText::new(format!("{} {}: {now}", tr(lang, "frame.this_page"), info.page)).small().weak());
         });
-        // Page settings take effect at once (guides and lines stay as they are).
-        if page_edit != self.page {
-            page_edit.guides = self.page.guides.clone();
-            page_edit.crosses = self.page.crosses.clone();
-            page_edit.clines = self.page.clines.clone();
-            page_edit.sanitize();
-            self.page = page_edit;
-        }
-        if let Some((sel, old)) = changed {
-            self.library_changed(sel, &old);
-        }
-        for a in acts {
-            match a {
-                MgrAct::New => {
-                    let name = self.unique_frame_name(tr(lang, "frame.default_name"));
-                    self.library.push(FrameTemplate { name, ..FrameTemplate::default() });
-                    m.sel = self.library.len() - 1;
-                }
-                MgrAct::Duplicate => {
-                    if let Some(t) = self.library.get(m.sel).cloned() {
-                        let name = self.unique_frame_name(&format!("{} {}", t.name, tr(lang, "frame.copy")));
-                        self.library.push(FrameTemplate { name, ..t });
-                        m.sel = self.library.len() - 1;
-                    }
-                }
-                MgrAct::Delete => {
-                    if m.sel < self.library.len() {
-                        self.library.remove(m.sel);
-                        m.sel = m.sel.saturating_sub(1);
-                    }
-                }
-                MgrAct::UseHere | MgrAct::UseAll => {
-                    if let Some(t) = self.library.get(m.sel).cloned() {
-                        self.use_frame(&t, a == MgrAct::UseAll);
-                    }
-                }
-                MgrAct::NoneHere => self.clear_frame(false),
-                MgrAct::Props => self.props_dlg = Some(self.doc.clone()),
-                MgrAct::SaveDefault => {
-                    let mut d = self.page.clone();
-                    d.guides.clear();
-                    d.crosses.clear();
-                    d.clines.clear();
-                    self.default_page = d;
-                    self.set_status(tr(lang, "dlg.default_saved"));
-                }
-                MgrAct::LoadDefault => {
-                    let mut d = self.default_page.clone();
-                    d.guides = self.page.guides.clone();
-                    d.crosses = self.page.crosses.clone();
-                    d.clines = self.page.clines.clone();
-                    self.page = d;
-                }
+        if let (Some(t), Some(old)) = (&edit, &current)
+            && t != old
+        {
+            let mut t = t.clone();
+            t.sanitize();
+            if !m.changed {
+                self.remember();
+                m.changed = true;
             }
+            if let Some(f) = self.shapes.iter_mut().find(|s| s.frame.is_some()) {
+                f.frame = Some(Box::new(t));
+            }
+        }
+        if insert && let Some(t) = presets.get(m.preset) {
+            self.use_frame(t);
+        }
+        if remove {
+            self.clear_frame();
+        }
+        if props {
+            self.props_dlg = Some(self.doc.clone());
         }
         if open {
             self.frame_mgr = Some(m);
@@ -473,21 +309,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rename_follows_into_the_drawing() {
+    fn one_frame_per_page() {
         let mut a = ShapeApp::new("x", Lang::De);
-        let t = a.library[0].clone();
-        a.use_frame(&t, true);
-        let old = t.name.clone();
-        a.library[0].name = "Projekt A3".into();
-        a.library[0].line_mm = 1.0;
-        a.library_changed(0, &old);
-        assert_eq!(a.pages[0].frame.as_deref(), Some("Projekt A3"));
-        assert_eq!(a.active_frame().map(|f| f.line_mm), Some(1.0));
-        // A name that is taken is refused.
-        let other = a.library[1].name.clone();
-        a.library[0].name = other;
-        a.library_changed(0, "Projekt A3");
-        assert_eq!(a.library[0].name, "Projekt A3");
+        let [iso, print] = frames::frame_templates(false);
+        a.use_frame(&iso);
+        assert_eq!(a.active_frame().map(|f| f.name.clone()), Some(iso.name.clone()));
+        a.use_frame(&print);
+        assert_eq!(a.shapes.len(), 1, "a second frame replaces the first");
+        assert_eq!(a.active_frame().map(|f| f.name.clone()), Some(print.name.clone()));
+        a.clear_frame();
+        assert!(a.active_frame().is_none());
+        a.undo();
+        assert!(a.active_frame().is_some());
     }
 
     #[test]
@@ -500,6 +333,5 @@ mod tests {
         assert_eq!(b.library, a.library);
         b.apply_library("kaputt");
         assert_eq!(b.library, a.library);
-        assert_eq!(b.unique_frame_name("Eigen"), "Eigen (2)");
     }
 }

@@ -132,6 +132,6 @@ pub fn builtin(english: bool) -> Vec<Stencil> {
         name: t("Architektur und Blöcke", "Architecture and blocks").into(),
         masters: crate::pictos::architecture(english).into_iter().map(|(id, name, s)| master(&format!("sp.arch.{id}"), name, s)).collect(),
     };
-    vec![basic, flow, net, scada, comm, arch]
+    vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english)]
 }
 

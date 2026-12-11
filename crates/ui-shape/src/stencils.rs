@@ -622,9 +622,6 @@ impl ShapeApp {
                                 act = Some(Act::Save(i));
                             }
                         }
-                        if editable && crate::widgets::icon_button(ui, "pencil", true).on_hover_text(tr(lang, "st.rename")).clicked() {
-                            act = Some(Act::Rename(usize::MAX - i));
-                        }
                     })
                     .body(|ui| {
                         if editable && o.stencil.masters.is_empty() {

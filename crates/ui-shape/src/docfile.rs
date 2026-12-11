@@ -489,6 +489,35 @@ impl ShapeApp {
         if self.pages.is_empty() {
             self.pages.push(PageEntry { name: format!("{}-1", self.t("page.prefix")), settings: self.default_page.clone(), ..PageEntry::default() });
         }
+        // Frames from before 1.10 (a frame name on the page) become a frame shape and, with a
+        // title block, a docked head.
+        let english = d.meta.props.english;
+        self.doc_masters.clear();
+        let mut next = max_id + 1;
+        for e in &mut self.pages {
+            let Some(name) = e.frame.take() else { continue };
+            let Some(t) = d.frames.iter().find(|f| f.name == name) else { continue };
+            let size = e.settings.size_mm();
+            let mut add = crate::frames::migrate(t, size, english);
+            for s in &mut add {
+                s.renumber(&mut next);
+            }
+            let (frame, heads): (Vec<_>, Vec<_>) = add.into_iter().partition(|s| s.frame.is_some());
+            for f in frame {
+                e.shapes.insert(0, f);
+            }
+            for h in heads {
+                if let Some(id) = h.master.clone()
+                    && !self.doc_masters.iter().any(|m| m.id == id)
+                    && let Some(m) = crate::frames::frame_stencil(english).masters.into_iter().find(|m| m.id == id)
+                {
+                    self.doc_masters.push(m);
+                }
+                e.shapes.push(h);
+            }
+            crate::frames::fit_layout(&mut e.shapes, size);
+        }
+        max_id = next - 1;
         self.current = d.meta.current.min(self.pages.len() - 1);
         self.page = self.pages[self.current].settings.clone();
         self.load_page_shapes();
@@ -497,7 +526,11 @@ impl ShapeApp {
             None => self.canvas.fit = Some(crate::canvas::Fit::WholePage),
         }
         self.frames = d.frames;
-        self.doc_masters = d.masters;
+        for m in d.masters {
+            if !self.doc_masters.iter().any(|x| x.id == m.id) {
+                self.doc_masters.push(m);
+            }
+        }
         self.doc = d.meta.props;
         self.styles = if d.meta.styles.is_empty() { crate::sheet::default_styles(self.doc.english) } else { d.meta.styles };
         self.protect = d.meta.protect;
@@ -1343,8 +1376,7 @@ mod tests {
 }
 
 impl ShapeApp {
-    /// Datei › Als Visio-Zeichnung exportieren: all pages as a .vsdx; page frames become
-    /// background pages.
+    /// Datei › Als Visio-Zeichnung exportieren: all pages as a .vsdx; frames go out as shapes.
     pub(crate) fn export_visio(&mut self) {
         let d = self.drawing();
         let dir = self.files.path.as_ref().or(self.files.imported.as_ref()).and_then(|p| p.parent().map(Path::to_path_buf));
@@ -1365,40 +1397,39 @@ impl ShapeApp {
         };
         let Some(path) = self.ask_file(&ask) else { return };
         let path = with_ext(path, "vsdx");
-        // Background pages: one per frame (and paper size) the pages use.
+        // A frame goes out as a group of its lines and texts on its page; title blocks are
+        // shapes anyway.
         let lang = self.doc_lang();
-        let mut backs: Vec<cadcraft_shapes::visio_out::OutBack> = Vec::new();
-        let mut keys: Vec<(String, (i64, i64))> = Vec::new();
-        let mut page_back: Vec<Option<usize>> = Vec::new();
-        for (i, p) in d.pages.iter().enumerate() {
-            let Some(t) = p.frame.as_ref().and_then(|n| d.frames.iter().find(|f| &f.name == n)) else {
-                page_back.push(None);
-                continue;
-            };
-            let size = p.settings.size_mm();
-            let key = (t.name.clone(), ((size.0 * 10.0).round() as i64, (size.1 * 10.0).round() as i64));
-            if let Some(k) = keys.iter().position(|x| *x == key) {
-                page_back.push(Some(k));
-                continue;
-            }
-            // Values of the page in front become Visio fields.
-            let mut info = self.page_info_for(i, &p.settings);
-            info.page = "{page}".into();
-            info.sheet = "{sheet}".into();
-            info.pageno = "{pageno}".into();
-            info.pages = "{pages}".into();
-            let shapes = crate::frames::frame_shapes(t, size, &d.meta.props, &info, &|id| crate::tr(lang, id).to_string());
-            let name = if keys.iter().any(|k| k.0 == t.name) { format!("{} ({})", t.name, keys.len() + 1) } else { t.name.clone() };
-            backs.push(cadcraft_shapes::visio_out::OutBack { name, settings: p.settings.clone(), shapes });
-            keys.push(key);
-            page_back.push(Some(keys.len() - 1));
-        }
+        let backs: Vec<cadcraft_shapes::visio_out::OutBack> = Vec::new();
+        let page_back: Vec<Option<usize>> = vec![None; d.pages.len()];
         // Text along an outline: Visio has none, so each character becomes a turned text shape.
         let (styles, protect) = (self.styles.clone(), self.protect);
         let converted: Vec<Vec<crate::shapes::Shape>> = d
             .pages
             .iter()
-            .map(|p| self.last_ctx.as_ref().map_or_else(|| p.shapes.clone(), |c| crate::richtext::letters_for_export(c, &p.shapes, &self.fonts)))
+            .enumerate()
+            .map(|(i, p)| {
+                let size = p.settings.size_mm();
+                let mut v = p.shapes.clone();
+                crate::frames::fit_layout(&mut v, size);
+                let info = self.page_info_for(i, &p.settings);
+                let mut next = v.iter().map(crate::shapes::Shape::max_id).max().unwrap_or(0) + 1;
+                for s in &mut v {
+                    let Some(t) = s.frame.take() else { continue };
+                    let parts = crate::frames::frame_shapes(&t, size, &d.meta.props, &info, &|id| crate::tr(lang, id).to_string());
+                    if parts.is_empty() {
+                        continue;
+                    }
+                    let mut g = crate::shapes::Shape::group(0, parts);
+                    g.renumber(&mut next);
+                    g.id = s.id;
+                    g.name = s.name.clone();
+                    g.layers = s.layers.clone();
+                    *s = g;
+                }
+                v
+            })
+            .map(|v| self.last_ctx.as_ref().map_or_else(|| v.clone(), |c| crate::richtext::letters_for_export(c, &v, &self.fonts)))
             .map(|mut v| {
                 // The names as shown in ShapePilot go to Visio too.
                 self.name_all(&mut v);

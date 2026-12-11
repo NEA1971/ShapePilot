@@ -617,6 +617,19 @@ pub(crate) struct Jumps<'a> {
 /// [`paint_shape_as`] for a connector with jumps.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_shape_jumping(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore, editing: bool, exact: bool, jumps: Option<Jumps<'_>>) {
+    // A frame outside a page (stencil picture, preview): its two frame lines.
+    if let Some(t) = &s.frame {
+        let o = (s.pin.0 - s.w / 2.0, s.pin.1 - s.h / 2.0);
+        let size = (s.w as f32, s.h as f32);
+        let ink = Color32::from_gray(30);
+        for (r, w) in [(t.outer_rect(size), 0.25f32), (t.frame_rect(size), t.line_mm)] {
+            let Some((x0, y0, x1, y1)) = r else { continue };
+            let p = |x: f32, y: f32| to((o.0 + f64::from(x), o.1 + f64::from(y)));
+            let pts = vec![p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1)];
+            painter.add(egui::Shape::closed_line(pts, egui::Stroke::new((w * zoom).max(1.0), ink)));
+        }
+        return;
+    }
     let st = &s.style;
     let w_px = (st.line_w as f32 * zoom).max(1.0);
     let look = Look::of(st, zoom).on_page(to((0.0, 0.0)));
@@ -1482,6 +1495,33 @@ impl ShapeApp {
             }
         }
         walk(copies, &mut taken);
+    }
+
+    /// Kopf auf alle Seiten: a copy of the selected docked shape on every other page; a docked
+    /// shape there in the same corner (or of the same master) goes. Each page can undo it.
+    pub(crate) fn head_on_all_pages(&mut self) {
+        let Some(head) = self.shapes.iter().find(|s| self.sel.len() == 1 && self.sel[0] == s.id && s.dock.is_some()).cloned() else { return };
+        self.sync_page();
+        let mut next = self.next_id + 1;
+        let mut n = 0;
+        for i in 0..self.pages.len() {
+            if i == self.current {
+                continue;
+            }
+            let mut copy = vec![head.clone()];
+            self.fresh_copy_names(&mut copy);
+            let e = &mut self.pages[i];
+            e.history.push(e.shapes.clone());
+            e.shapes.retain(|s| !(s.dock.is_some() && (s.dock == head.dock || (s.master.is_some() && s.master == head.master))));
+            for mut c in copy {
+                c.renumber(&mut next);
+                e.shapes.push(c);
+            }
+            crate::frames::fit_layout(&mut e.shapes, e.settings.size_mm());
+            n += 1;
+        }
+        self.next_id = next - 1;
+        self.set_status(self.t("ctx.head_all_done").replace("{n}", &n.to_string()));
     }
 
     /// Part the selected shapes from their masters; each keeps the name it shows now.

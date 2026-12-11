@@ -26,6 +26,50 @@ impl TitleKind {
     }
 }
 
+/// The corner of the frame a title block sits in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Dock {
+    #[default]
+    BottomRight,
+    BottomLeft,
+    TopRight,
+    TopLeft,
+}
+
+impl Dock {
+    pub const ALL: [Dock; 4] = [Dock::BottomRight, Dock::BottomLeft, Dock::TopRight, Dock::TopLeft];
+
+    pub fn text_id(self) -> &'static str {
+        match self {
+            Dock::BottomRight => "dock.bottom_right",
+            Dock::BottomLeft => "dock.bottom_left",
+            Dock::TopRight => "dock.top_right",
+            Dock::TopLeft => "dock.top_left",
+        }
+    }
+}
+
+/// How far in from the paper edge a title block sits on a page without a frame (mm).
+pub const DOCK_INSET: f32 = 5.0;
+
+/// Where a shape docked at `dock` goes: the shift that brings the matching corner of its box
+/// `b` (x0, y0, x1, y1) onto the same corner of `area`.
+pub fn dock_shift(dock: Dock, b: (f64, f64, f64, f64), area: (f64, f64, f64, f64)) -> (f64, f64) {
+    match dock {
+        Dock::BottomRight => (area.2 - b.2, area.1 - b.1),
+        Dock::BottomLeft => (area.0 - b.0, area.1 - b.1),
+        Dock::TopRight => (area.2 - b.2, area.3 - b.3),
+        Dock::TopLeft => (area.0 - b.0, area.3 - b.3),
+    }
+}
+
+/// What a title block docks to on a page of `size` mm: the inner frame line of frame `t`, or
+/// without a frame the paper 10 mm in from its edges.
+pub fn dock_area(t: Option<&FrameTemplate>, size: (f32, f32)) -> (f64, f64, f64, f64) {
+    let r = t.and_then(|t| t.frame_rect(size)).unwrap_or((DOCK_INSET, DOCK_INSET, size.0 - DOCK_INSET, size.1 - DOCK_INSET));
+    (f64::from(r.0), f64::from(r.1), f64::from(r.2), f64::from(r.3))
+}
+
 /// Fold marks for filing (DIN 824).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FoldKind {
@@ -701,9 +745,261 @@ pub fn frame_shapes(t: &FrameTemplate, size: (f32, f32), props: &DocProps, info:
     out
 }
 
+/// Title block labels in German and English (the shipped stencil is made without the
+/// interface texts).
+const LABELS: &[(&str, &str, &str)] = &[
+    ("tb.scale", "Maßstab", "Scale"),
+    ("tb.sheet", "Blatt", "Sheet"),
+    ("prop.title", "Titel", "Title"),
+    ("prop.subtitle", "Untertitel", "Supplementary title"),
+    ("prop.number", "Zeichnungsnummer", "Drawing number"),
+    ("prop.project", "Projekt", "Project"),
+    ("prop.author", "Erstellt durch", "Created by"),
+    ("prop.approved", "Genehmigt von", "Approved by"),
+    ("prop.department", "Verantwortliche Abteilung", "Responsible department"),
+    ("prop.techref", "Technische Referenz", "Technical reference"),
+    ("prop.doctype", "Dokumentenart", "Document type"),
+    ("prop.status", "Dokumentenstatus", "Document status"),
+    ("prop.revision", "Änderung", "Revision"),
+    ("prop.date", "Ausgabedatum", "Date of issue"),
+    ("prop.language", "Sprache", "Language"),
+    ("prop.owner", "Rechtlicher Eigentümer", "Legal owner"),
+    ("prop.classification", "Klassifikation", "Classification"),
+];
+
+fn label_text(id: &str, english: bool) -> String {
+    LABELS.iter().find(|l| l.0 == id).map(|l| if english { l.2 } else { l.1 }).unwrap_or(id).to_string()
+}
+
+/// The formula of title block field `key`: a page value or a drawing property.
+pub fn field_formula(key: &str) -> String {
+    match key {
+        "scale" | "sheet" | "pagename" | "pageno" | "pages" | "format" => format!("PAGEPROPERTY(\"{key}\")"),
+        _ => format!("DOCPROPERTY(\"{key}\")"),
+    }
+}
+
+/// A text shape from `a` to `b` (page mm), `mm` high letters, aligned left/bottom or left/top.
+fn cell_text(a: (f64, f64), b: (f64, f64), mm: f64, top: bool) -> crate::shapes::Shape {
+    use crate::shapes::{Kind, Shape};
+    use crate::style::{HAlign, MM_PER_PT, VAlign};
+    let mut s = Shape::from_drag(0, Kind::Text, a, b);
+    s.style.fill = None;
+    s.style.line = None;
+    s.style.text.size_pt = mm / MM_PER_PT;
+    s.style.text.color = [30, 30, 30];
+    s.style.text.margin = 0.0;
+    s.style.text.wrap = false;
+    s.style.text.halign = HAlign::Left;
+    s.style.text.valign = if top { VAlign::Top } else { VAlign::Bottom };
+    s
+}
+
+/// A title block as one group shape (bottom right corner at (0, 0)): cells with their labels
+/// and fields for the drawing properties, docked bottom right and protected against moving,
+/// sizing and turning.
+pub fn title_block(kind: TitleKind, english: bool) -> Option<crate::shapes::Shape> {
+    use crate::shapes::{Kind, Shape};
+    let t = FrameTemplate { title: kind, ..FrameTemplate::default() };
+    let w = t.title_w;
+    let cells = title_cells(&t, (-w, 0.0, 0.0, 1000.0));
+    if cells.is_empty() {
+        return None;
+    }
+    let f = |v: f32| f64::from(v);
+    let ink = [30, 30, 30];
+    let top = cells.iter().map(|c| c.rect.3).fold(0.0f32, f32::max);
+    let mut members = Vec::new();
+    let mut outer = Shape::from_drag(0, Kind::Rect, (f(-w), 0.0), (0.0, f(top)));
+    outer.style.fill = Some([255, 255, 255]);
+    outer.style.line = Some(ink);
+    outer.style.line_w = f64::from(t.line_mm);
+    members.push(outer);
+    let (small, big) = (f(t.text_mm) * 0.7, f(t.text_mm) * 1.3);
+    for c in &cells {
+        let (x0, y0, x1, y1) = (f(c.rect.0), f(c.rect.1), f(c.rect.2), f(c.rect.3));
+        let mut r = Shape::from_drag(0, Kind::Rect, (x0, y0), (x1, y1));
+        r.style.fill = None;
+        r.style.line = Some(ink);
+        r.style.line_w = 0.25;
+        members.push(r);
+        let mut l = cell_text((x0 + 1.0, y1 - 1.0 - small * 1.3), (x1 - 1.0, y1 - 1.0), small, true);
+        l.text = label_text(c.label, english);
+        members.push(l);
+        let mut v = cell_text((x0 + 1.0, y0 + 1.0), (x1 - 1.0, y0 + 1.0 + big * 1.3), big, false);
+        let field = crate::rich::TextField { id: 1, formula: field_formula(c.key), format: String::new() };
+        let mut text = String::new();
+        v.rich.insert_field(&mut text, 0, " ", field);
+        v.text = text;
+        members.push(v);
+    }
+    let mut g = Shape::group(0, members);
+    g.dock = Some(Dock::BottomRight);
+    protect(&mut g);
+    Some(g)
+}
+
+/// Protect against moving, sizing and turning (frames and shipped title blocks).
+fn protect(s: &mut crate::shapes::Shape) {
+    let l = &mut s.lock;
+    (l.x, l.y, l.width, l.height, l.aspect, l.rotate) = (true, true, true, true, true, true);
+}
+
+/// A frame shape with template `t` on a page of `size` mm (it covers the page).
+pub fn frame_shape(mut t: FrameTemplate, size: (f32, f32)) -> crate::shapes::Shape {
+    use crate::shapes::{Kind, Shape};
+    t.title = TitleKind::None;
+    let mut s = Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (f64::from(size.0), f64::from(size.1)));
+    s.style.fill = None;
+    s.style.line = None;
+    s.frame = Some(Box::new(t));
+    protect(&mut s);
+    s
+}
+
+/// The frame templates of the shipped stencil: ISO 5457 (with fields) and a print margin.
+pub fn frame_templates(english: bool) -> [FrameTemplate; 2] {
+    let p = FrameTemplate::presets();
+    let iso = FrameTemplate { name: if english { "Frame ISO 5457" } else { "Rahmen ISO 5457" }.into(), title: TitleKind::None, ..FrameTemplate::default() };
+    let print = p.into_iter().nth(2).map(|t| FrameTemplate { name: if english { "Print margin" } else { "Druckrand" }.into(), ..t }).unwrap_or_default();
+    [iso, print]
+}
+
+/// Master ids of the shipped frames and title blocks.
+pub const MASTER_FRAME_ISO: &str = "sp.frame.iso5457";
+pub const MASTER_FRAME_PRINT: &str = "sp.frame.print";
+pub const MASTER_TITLE_SIMPLE: &str = "sp.title.simple";
+pub const MASTER_TITLE_ISO: &str = "sp.title.iso7200";
+
+/// The shipped stencil "Rahmen und Zeichnungsköpfe": two frames, two title blocks; each master
+/// with its pin at (0, 0).
+pub fn frame_stencil(english: bool) -> crate::stencil::Stencil {
+    use crate::stencil::{Master, Stencil};
+    let t = |de: &str, en: &str| if english { en.to_string() } else { de.to_string() };
+    let mk = |id: &str, name: String, mut shape: crate::shapes::Shape| {
+        let pin = shape.pin;
+        shape.shift((-pin.0, -pin.1));
+        shape.id = 0;
+        Master { id: id.into(), name, shape }
+    };
+    let [iso, print] = frame_templates(english);
+    let mut masters = vec![
+        mk(MASTER_FRAME_ISO, iso.name.clone(), frame_shape(iso, (420.0, 297.0))),
+        mk(MASTER_FRAME_PRINT, print.name.clone(), frame_shape(print, (297.0, 210.0))),
+    ];
+    if let Some(s) = title_block(TitleKind::Simple, english) {
+        masters.push(mk(MASTER_TITLE_SIMPLE, t("Zeichnungskopf einfach", "Title block simple"), s));
+    }
+    if let Some(s) = title_block(TitleKind::Iso7200, english) {
+        masters.push(mk(MASTER_TITLE_ISO, t("Zeichnungskopf ISO 7200", "Title block ISO 7200"), s));
+    }
+    Stencil { name: t("Rahmen und Zeichnungsköpfe", "Frames and title blocks"), masters }
+}
+
+/// Keep frames and docked shapes in place on a page of `size` mm: one frame per page (the
+/// newest), covering the page, at the very back; docked shapes in their corner of the frame (or
+/// of the page). Whether anything moved.
+pub fn fit_layout(shapes: &mut Vec<crate::shapes::Shape>, size: (f32, f32)) -> bool {
+    let mut changed = false;
+    let frames: Vec<usize> = shapes.iter().enumerate().filter(|(_, s)| s.frame.is_some()).map(|(i, _)| i).collect();
+    if let Some(&keep) = frames.last() {
+        for &i in frames.iter().rev().skip(1) {
+            shapes.remove(i);
+            changed = true;
+        }
+        let keep = keep - (frames.len() - 1);
+        if keep != 0 {
+            let f = shapes.remove(keep);
+            shapes.insert(0, f);
+            changed = true;
+        }
+    }
+    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    let mut template = None;
+    if let Some(f) = shapes.first_mut().filter(|s| s.frame.is_some()) {
+        if !(near(f.w, w) && near(f.h, h) && near(f.pin.0, w / 2.0) && near(f.pin.1, h / 2.0) && f.angle == 0.0) {
+            f.w = w;
+            f.h = h;
+            f.pin = (w / 2.0, h / 2.0);
+            f.angle = 0.0;
+            changed = true;
+        }
+        template = f.frame.as_deref().cloned();
+    }
+    let area = dock_area(template.as_ref(), size);
+    for s in shapes.iter_mut() {
+        let Some(d) = s.dock else { continue };
+        if s.frame.is_some() {
+            continue;
+        }
+        let m = dock_shift(d, s.bounds(), area);
+        if m.0.abs() > 1e-6 || m.1.abs() > 1e-6 {
+            s.shift(m);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// The frame of a page from before 1.10 (a frame name on the page) as shapes: the frame and,
+/// when it had a title block, a docked head with master id. Ids are 0.
+pub fn migrate(t: &FrameTemplate, size: (f32, f32), english: bool) -> Vec<crate::shapes::Shape> {
+    let mut out = vec![frame_shape(t.clone(), size)];
+    let id = match t.title {
+        TitleKind::None => None,
+        TitleKind::Simple => Some(MASTER_TITLE_SIMPLE),
+        TitleKind::Iso7200 => Some(MASTER_TITLE_ISO),
+    };
+    if let (Some(id), Some(mut head)) = (id, title_block(t.title, english)) {
+        head.master = Some(id.to_string());
+        out.push(head);
+    }
+    fit_layout(&mut out, size);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frames_fill_the_page_and_heads_dock() {
+        let t = FrameTemplate::default();
+        let mut shapes = migrate(&t, (420.0, 297.0), false);
+        assert_eq!(shapes.len(), 2);
+        let inner = t.frame_rect((420.0, 297.0)).unwrap_or_default();
+        let b = shapes[1].bounds();
+        assert!((b.2 - f64::from(inner.2)).abs() < 1e-6 && (b.1 - f64::from(inner.1)).abs() < 1e-6, "{b:?}");
+        // A second frame replaces the first; a smaller page moves the head along.
+        shapes.push(frame_shape(frame_templates(false)[1].clone(), (10.0, 10.0)));
+        assert!(fit_layout(&mut shapes, (297.0, 210.0)));
+        assert_eq!(shapes.iter().filter(|s| s.frame.is_some()).count(), 1);
+        assert!(shapes[0].frame.is_some() && (shapes[0].w - 297.0).abs() < 1e-9);
+        let inner = shapes[0].frame.as_deref().and_then(|t| t.frame_rect((297.0, 210.0))).unwrap_or_default();
+        let b = shapes[1].bounds();
+        assert!((b.2 - f64::from(inner.2)).abs() < 1e-6, "{b:?}");
+        assert!(!fit_layout(&mut shapes, (297.0, 210.0)), "nothing more to do");
+        // Hit only on the band, not inside.
+        assert!(!shapes[0].hit((150.0, 105.0), 1.0));
+        assert!(shapes[0].hit((17.0, 105.0), 1.0));
+        // Without a frame: the page corner, a little in.
+        shapes.remove(0);
+        fit_layout(&mut shapes, (297.0, 210.0));
+        let b = shapes[0].bounds();
+        assert!((b.2 - (297.0 - f64::from(DOCK_INSET))).abs() < 1e-6 && (b.1 - f64::from(DOCK_INSET)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_frame_stencil_has_frames_and_heads() {
+        for english in [false, true] {
+            let st = frame_stencil(english);
+            assert_eq!(st.masters.len(), 4);
+            assert!(st.masters[0].shape.frame.is_some() && st.masters[1].shape.frame.is_some());
+            assert!(st.masters[2].shape.dock.is_some() && st.masters[3].shape.lock.x);
+            assert!(st.masters[3].shape.leaves().iter().any(|m| m.rich.has_fields()));
+        }
+    }
 
     #[test]
     fn frames_become_shapes() {

@@ -139,7 +139,9 @@ impl ShapeApp {
 
     /// The whole drawing area for one frame.
     pub(crate) fn drawing_area(&mut self, ui: &mut Ui) {
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::from_rgb(160, 168, 180))).show(ui, |ui| {
+        // Around a master being edited the area is tinted: it is not a drawing sheet.
+        let desk = if self.editing_master() { Color32::from_rgb(206, 190, 158) } else { Color32::from_rgb(160, 168, 180) };
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(desk)).show(ui, |ui| {
             let full = ui.available_rect_before_wrap();
             let rulers = self.toggles.contains("view.rulers");
             let r = if rulers { RULER } else { 0.0 };
@@ -169,7 +171,6 @@ impl ShapeApp {
             if self.toggles.contains("view.grid") {
                 self.paint_grid(&painter, canvas, center);
             }
-            self.paint_frame(&painter, center);
             self.paint_shapes(&painter, center);
             let (pw, ph) = size;
             let a = self.canvas.view.to_screen(center, (0.0, ph));

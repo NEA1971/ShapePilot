@@ -5,6 +5,7 @@ use egui::{Color32, RichText, Ui};
 
 use crate::sheet::{self, Behavior, DoubleClick, GroupSelect, Layer, Lock, Part, Special, StyleDef};
 use crate::shapes::{Kind, Shape};
+use crate::frames::Dock;
 use crate::{ShapeApp, tr};
 
 /// State of the windows of this module and of protection.
@@ -341,6 +342,7 @@ impl ShapeApp {
     /// behaviour, double click, protection, special.
     pub(crate) fn props_sections(&mut self, ui: &mut Ui, sel: &[Shape]) {
         if let [one] = sel {
+            self.frame_section(ui, one);
             self.hyperlinks_section(ui, one);
         }
         self.behavior_section(ui, sel);
@@ -348,6 +350,25 @@ impl ShapeApp {
         self.protect_section(ui, sel);
         if let [one] = sel {
             self.special_section(ui, one);
+        }
+    }
+
+    /// Rahmen: the settings of a frame shape.
+    fn frame_section(&mut self, ui: &mut Ui, s: &Shape) {
+        let Some(old) = s.frame.as_deref().cloned() else { return };
+        let lang = self.lang;
+        let mut t = old.clone();
+        let mut props = false;
+        egui::CollapsingHeader::new(tr(lang, "frame.section")).id_salt("fmt_frame").default_open(true).open(self.fmt.all_now).show(ui, |ui| {
+            crate::framedlg::template_ui(ui, lang, &mut t);
+            props = ui.button(tr(lang, "file.properties")).clicked();
+        });
+        if t != old {
+            t.sanitize();
+            self.edit_selected(ui, move |s| s.frame = Some(Box::new(t.clone())));
+        }
+        if props {
+            self.props_dlg = Some(self.doc.clone());
         }
     }
 
@@ -381,12 +402,27 @@ impl ShapeApp {
         let Some(first) = sel.first().map(|s| s.behavior.clone()) else { return };
         let mut b = first.clone();
         let group = sel.iter().any(|s| s.kind == Kind::Group);
+        let frame = sel.iter().any(|s| s.frame.is_some());
+        let first_dock = sel.first().and_then(|s| s.dock);
+        let mut dock = first_dock;
         egui::CollapsingHeader::new(tr(lang, "beh.tab")).id_salt("fmt_behavior").default_open(false).open(self.fmt.all_now).show(ui, |ui| {
             ui.label(RichText::new(tr(lang, "beh.style")).strong());
             ui.radio_value(&mut b.as_line, None, tr(lang, "beh.auto"));
             ui.radio_value(&mut b.as_line, Some(true), tr(lang, "beh.line"));
             ui.radio_value(&mut b.as_line, Some(false), tr(lang, "beh.box"));
             ui.checkbox(&mut b.handles, tr(lang, "beh.handles"));
+            if !frame {
+                ui.horizontal(|ui| {
+                    ui.label(tr(lang, "dock.label"));
+                    let shown = |d: Option<Dock>| tr(lang, d.map_or("dock.off", Dock::text_id)).to_string();
+                    egui::ComboBox::from_id_salt("fmt_dock").selected_text(shown(dock)).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut dock, None, shown(None));
+                        for d in Dock::ALL {
+                            ui.selectable_value(&mut dock, Some(d), shown(Some(d)));
+                        }
+                    });
+                });
+            }
             ui.add_enabled_ui(group, |ui| {
                 ui.label(RichText::new(tr(lang, "beh.group")).strong());
                 ui.radio_value(&mut b.group_select, GroupSelect::GroupFirst, tr(lang, "beh.group_first"));
@@ -400,6 +436,9 @@ impl ShapeApp {
         if b.as_line != first.as_line {
             let v = b.as_line;
             self.edit_selected(ui, |s| s.behavior.as_line = v);
+        }
+        if dock != first_dock {
+            self.edit_selected(ui, |s| s.dock = dock);
         }
         if b.handles != first.handles {
             let v = b.handles;

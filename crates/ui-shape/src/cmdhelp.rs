@@ -140,7 +140,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("page.scale", "Stellt den Zeichnungsmaßstab der Seite ein.", "Sets the drawing scale of the page."),
     ("page.units", "Wählt die Maßeinheit für Lineale und Eingaben.", "Chooses the unit for rulers and entries."),
     ("page.background", "Legt eine andere Zeichnung oder ein Bild als Hintergrund der Seite fest.", "Sets another drawing or a picture as the background of the page."),
-    ("page.frame", "Öffnet den Rahmen- und Zeichnungskopf-Manager: Rahmen und Zeichnungskopf der Seite festlegen, Vorlagen anlegen und bearbeiten.", "Sets the frame and title block of the page."),
+    ("page.frame", "Öffnet die Einstellungen des Rahmens dieser Seite (Ränder, Felder, Falzmarken, Kopf- und Fußzeile); hat die Seite keinen, lässt sich einer einfügen. Zeichnungsköpfe sind eigene Shapes aus der Schablone „Rahmen und Zeichnungsköpfe“.", "Opens the settings of the frame of this page; a page without one can get one. Title blocks are shapes of their own from the stencil “Frames and title blocks”."),
     ("page.layout", "Ordnet verbundene Shapes automatisch an.", "Lays out connected shapes automatically."),
     // Daten
     ("data.define", "Legt die Datenfelder fest, die Shapes tragen.", "Defines the data fields that shapes carry."),

@@ -764,12 +764,13 @@ pub fn oriented(sheet: (f32, f32), paper: (f32, f32), m: [f32; 4]) -> ((f32, f32
 }
 
 impl ShapeApp {
-    /// Data of page `i`: settings, frame and shapes (the active page from the live state).
-    fn page_data(&self, i: usize) -> Option<(crate::page::PageSettings, Option<crate::frames::FrameTemplate>, Vec<Shape>)> {
+    /// Data of page `i`: settings and shapes (the active page from the live state), frame and
+    /// title blocks in place.
+    fn page_data(&self, i: usize) -> Option<(crate::page::PageSettings, Vec<Shape>)> {
         let e = self.pages.get(i)?;
-        let (settings, shapes) = if i == self.current { (self.page.clone(), self.shapes.clone()) } else { (e.settings.clone(), e.shapes.clone()) };
-        let frame = e.frame.as_ref().and_then(|n| self.frames.iter().find(|f| &f.name == n)).cloned();
-        Some((settings, frame, shapes))
+        let (settings, mut shapes) = if i == self.current { (self.page.clone(), self.shapes.clone()) } else { (e.settings.clone(), e.shapes.clone()) };
+        crate::frames::fit_layout(&mut shapes, settings.size_mm());
+        Some((settings, shapes))
     }
 
     /// Paint page `i` into shapes that are not shown, at [`Z`] units per mm, y down from the top
@@ -781,21 +782,23 @@ impl ShapeApp {
     /// Paint page `i` at `z` units per mm; `exact` as for PDF (concave fills as one path, pictures
     /// as keys), otherwise as on the screen.
     pub(crate) fn capture_page_at(&self, ctx: &egui::Context, i: usize, mode: ColorMode, salt: u64, z: f32, exact: bool) -> ((f32, f32), Vec<EShape>) {
-        let Some((settings, frame, shapes)) = self.page_data(i) else { return ((0.0, 0.0), Vec::new()) };
+        let Some((settings, shapes)) = self.page_data(i) else { return ((0.0, 0.0), Vec::new()) };
         let (w, h) = settings.size_mm();
         let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new(("sp_capture", i, salt)));
         let painter = egui::Painter::new(ctx.clone(), layer, egui::Rect::NOTHING);
         let to = |p: (f32, f32)| pos2(p.0 * z, (h - p.1) * z);
-        if let Some(t) = &frame {
-            let info = self.page_info_for(i, &settings);
-            crate::pages::paint_frame_on(&painter, t, (w, h), &self.doc, &info, z, to, self.doc_lang());
-        }
+        let info = self.page_info_for(i, &settings);
         let to64 = |p: crate::shapes::P| to((p.0 as f32, p.1 as f32));
         let routing = settings.routing;
         let jumps = crate::route::jumps(&shapes, &routing);
         for s in &shapes {
             // Shapes on layers that are not printed stay off paper and PDF.
             if !settings.layers.printed(&s.layers) {
+                continue;
+            }
+            if let Some(t) = &s.frame {
+                let o = ((s.pin.0 - s.w / 2.0) as f32, (s.pin.1 - s.h / 2.0) as f32);
+                crate::pages::paint_frame_on(&painter, t, (s.w as f32, s.h as f32), &self.doc, &info, z, |p| to((p.0 + o.0, p.1 + o.1)), self.doc_lang());
                 continue;
             }
             let j = jumps.get(&s.id).map(|list| crate::format::Jumps { list, routing: &routing });
@@ -1333,10 +1336,8 @@ mod tests {
     #[test]
     fn pdf_with_frame_and_formats() {
         let mut a = ShapeApp::new("t", crate::Lang::De);
-        if let Some(t) = crate::frames::FrameTemplate::presets().into_iter().next() {
-            a.pages[0].frame = Some(t.name.clone());
-            a.frames.push(t);
-        }
+        let [t, _] = crate::frames::frame_templates(false);
+        a.use_frame(&t);
         let mut r = Shape::from_drag(0, crate::shapes::Kind::Rect, (30.0, 150.0), (110.0, 200.0));
         r.text = "Fett und kursiv ÄÖÜß".into();
         r.style.text.bold = true;
