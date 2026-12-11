@@ -55,6 +55,13 @@ impl ShapeApp {
             self.menu_cmd(ui, "data.define", &mut chosen);
             ui.separator();
             self.menu_cmd(ui, "shape.layer", &mut chosen);
+            // Away from the master: the shape stays as it is, under the name it has now.
+            if self.shapes.iter().any(|s| self.sel.contains(&s.id) && s.master.is_some())
+                && ui.button(tr(lang, "ctx.unlink_master")).on_hover_text(tr(lang, "ctx.unlink_master_tip")).clicked()
+            {
+                self.unlink_master();
+                ui.close();
+            }
             if n == 1 {
                 // Hyperlinks: open one, or change them.
                 let links = self.sel.first().map(|id| self.shape_links(*id)).unwrap_or_default();

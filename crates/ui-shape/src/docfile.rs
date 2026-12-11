@@ -1349,6 +1349,11 @@ impl ShapeApp {
             .pages
             .iter()
             .map(|p| self.last_ctx.as_ref().map_or_else(|| p.shapes.clone(), |c| crate::richtext::letters_for_export(c, &p.shapes, &self.fonts)))
+            .map(|mut v| {
+                // The names as shown in ShapePilot go to Visio too.
+                self.name_all(&mut v);
+                v
+            })
             .collect();
         let pages: Vec<cadcraft_shapes::visio_out::OutPage<'_>> = d
             .pages

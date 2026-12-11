@@ -1432,6 +1432,34 @@ impl ShapeApp {
         format!("{}.{}", self.master_name(s).unwrap_or_else(|| self.kind_name(s)), s.id)
     }
 
+    /// Part the selected shapes from their masters; each keeps the name it shows now.
+    pub(crate) fn unlink_master(&mut self) {
+        let names: Vec<(u64, String)> = self.shapes.iter().filter(|s| self.sel.contains(&s.id) && s.master.is_some()).map(|s| (s.id, self.shape_name(s))).collect();
+        if names.is_empty() {
+            return;
+        }
+        self.remember();
+        for (id, name) in names {
+            if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
+                s.master = None;
+                s.name = Some(name);
+            }
+        }
+    }
+
+    /// Give every shape (members too) the name it shows when it has one of its own or a master
+    /// (others keep none, Visio calls them Sheet.n).
+    pub(crate) fn name_all(&self, v: &mut [Shape]) {
+        for s in v.iter_mut() {
+            if s.name.as_ref().is_none_or(|n| n.trim().is_empty())
+                && let Some(m) = self.master_name(s)
+            {
+                s.name = Some(format!("{m}.{}", s.id));
+            }
+            self.name_all(&mut s.children);
+        }
+    }
+
     /// The name of the shape's master, if it has one in the document stencil.
     pub(crate) fn master_name(&self, s: &Shape) -> Option<String> {
         let id = s.master.as_ref()?;

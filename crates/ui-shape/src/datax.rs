@@ -840,6 +840,15 @@ mod tests {
         a.add_shape(t, false);
         a.refresh_fields();
         assert_eq!(a.shapes.last().map(|s| s.text.as_str()), Some("3/2/4"));
+        // The new names: kinds, a field of another shape by its name, drawing properties.
+        let mut t2 = Shape::from_drag(0, Kind::Rect, (50.0, 20.0), (90.0, 30.0));
+        let mut text = String::new();
+        let formula = format!("COUNTKIND(\"Rechteck\") & \"/\" & PROP(\"Typ\"; \"Kamera.{c1}\") & \"/\" & PAGEPROPERTY(\"pages\") & \"/\" & DOCPROPERTY(\"filename\")");
+        t2.rich.insert_field(&mut text, 0, "?", crate::rich::TextField { id: 1, formula, format: String::new() });
+        t2.text = text;
+        a.add_shape(t2, false);
+        a.refresh_fields();
+        assert_eq!(a.shapes.last().map(|s| s.text.as_str()), Some("5/Kamera/1/"));
         // A bill of materials by type.
         let r = ReportDef { name: "B".into(), columns: vec!["Typ".into(), "Leistung".into()], group_by: "Typ".into(), ..Default::default() };
         let tb = a.report_table(&r);

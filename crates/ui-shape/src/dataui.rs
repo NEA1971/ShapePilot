@@ -8,7 +8,7 @@ use crate::formula::{self, Env, Value};
 use crate::frames::{DocProps, PageInfo};
 use crate::rich::TextField;
 use crate::shapes::{DataField, DataSet, Shape, data_name};
-use crate::{ShapeApp, tr};
+use crate::{Lang, ShapeApp, tr};
 
 /// The kinds of shape data in Visio's order, with their text ids.
 const KINDS: [&str; 8] = [
@@ -85,6 +85,8 @@ struct ShapeEnv<'a> {
     name: String,
     master: String,
     layers: String,
+    /// The name of its kind.
+    kind: String,
     page: &'a PageInfo,
     props: &'a DocProps,
     now: f64,
@@ -113,6 +115,34 @@ pub(crate) struct Item {
     pub master_id: String,
     pub layers: Vec<String>,
     pub data: Vec<DataField>,
+    /// Its kind as the key of its name (rect, ellipse, line, text, connector, polygon, polyline,
+    /// arc, group).
+    pub kind: &'static str,
+}
+
+/// The key of the kind of `s` (as in `kind.*` of the texts).
+pub(crate) fn kind_key(s: &Shape) -> &'static str {
+    use crate::shapes::Kind;
+    match s.kind {
+        Kind::Rect => "rect",
+        Kind::Ellipse => "ellipse",
+        Kind::Line => "line",
+        Kind::Text => "text",
+        Kind::Poly if s.link.is_some() => "connector",
+        Kind::Poly if s.closed => "polygon",
+        Kind::Poly => "polyline",
+        Kind::Arc => "arc",
+        Kind::Group => "group",
+    }
+}
+
+/// The kind key that `name` means: the key itself or the kind's name in German or English.
+fn kind_of(name: &str) -> Option<&'static str> {
+    let n = name.trim();
+    ["rect", "ellipse", "line", "text", "connector", "polygon", "polyline", "arc", "group"].into_iter().find(|k| {
+        let key = format!("kind.{k}");
+        n.eq_ignore_ascii_case(k) || [Lang::De, Lang::En].iter().any(|l| tr(*l, &key).eq_ignore_ascii_case(n))
+    })
 }
 
 /// All shapes of the drawing.
@@ -199,6 +229,57 @@ impl Env for ShapeEnv<'_> {
             "SUBJECT" => Value::Str(self.props.subtitle.clone()),
             "FILENAME" => Value::Str(self.page.file.clone()),
             "FIELD" => Value::Str(crate::frames::field_value(&args.first().map(|a| a.text(false)).unwrap_or_default(), self.props, self.page)),
+            // ShapePilot's own names: one function per kind of property, the property by name.
+            "DOCPROPERTY" => {
+                let k = args.first().map(|a| a.text(false)).unwrap_or_default().trim().to_ascii_lowercase();
+                Value::Str(match k.as_str() {
+                    "filename" | "file" => self.page.file.clone(),
+                    _ => crate::frames::field_value(&k, self.props, self.page),
+                })
+            }
+            "PAGEPROPERTY" => {
+                let k = args.first().map(|a| a.text(false)).unwrap_or_default().trim().to_ascii_lowercase();
+                match k.as_str() {
+                    "pagename" | "name" => Value::Str(self.page.page.clone()),
+                    "pageno" | "number" => num(&self.page.pageno),
+                    "pages" | "count" => num(&self.page.pages),
+                    "sheet" => Value::Str(format!("{}/{}", self.page.pageno, self.page.pages)),
+                    _ => Value::Str(crate::frames::field_value(&k, self.props, self.page)),
+                }
+            }
+            "DATETIME" => Value::Date(self.now),
+            "SHAPE" => {
+                let k = args.first().map(|a| a.text(false)).unwrap_or_default().trim().to_ascii_lowercase();
+                match k.as_str() {
+                    "name" => Value::Str(self.name.clone()),
+                    "id" => Value::Num(self.s.id as f64),
+                    "master" => Value::Str(self.master.clone()),
+                    "layers" => Value::Str(self.layers.clone()),
+                    "width" => Value::Num(self.s.w),
+                    "height" => Value::Num(self.s.h),
+                    "angle" => Value::Num(self.s.angle),
+                    "kind" => Value::Str(self.kind.clone()),
+                    "data1" => Value::Str(self.s.special.data1.clone()),
+                    "data2" => Value::Str(self.s.special.data2.clone()),
+                    "data3" => Value::Str(self.s.special.data3.clone()),
+                    _ => return None,
+                }
+            }
+            // A shape data field of this shape, or of the shape with the name given second.
+            "PROP" => {
+                let f = args.first().map(|a| a.text(false)).unwrap_or_default();
+                match args.get(1).map(|a| a.text(false)) {
+                    None => self.prop(f.trim())?,
+                    Some(other) => {
+                        let it = self.census.items.iter().find(|i| i.name.trim().eq_ignore_ascii_case(other.trim()))?;
+                        item_field(it, &f).map(data_value)?
+                    }
+                }
+            }
+            "COUNTKIND" => {
+                let k = args.first().map(|a| a.text(false)).and_then(|a| kind_of(&a));
+                Value::Num(self.census.scoped(args.get(1), self.page_no).filter(|i| k == Some(i.kind)).count() as f64)
+            }
             "COUNT" => {
                 let m = args.first().map(|a| a.text(false)).unwrap_or_default();
                 let m = m.trim();
@@ -352,6 +433,7 @@ fn census_add(
         master_id,
         layers: s.layers.iter().filter_map(|i| layers.get(*i).map(|l| l.name.clone())).collect(),
         data: s.data.clone(),
+        kind: kind_key(s),
     });
     for c in &s.children {
         census_add(out, c, page, page_name, layers, masters, name);
@@ -379,6 +461,7 @@ impl ShapeApp {
             name: self.shape_name(s),
             master: self.master_name(s).unwrap_or_default(),
             layers: s.layers.iter().filter_map(|i| cx.layers.get(*i).map(|l| l.name.clone())).collect::<Vec<_>>().join(", "),
+            kind: self.t(&format!("kind.{}", kind_key(s))),
             page: cx.page,
             props: &self.doc,
             now: cx.now,
@@ -1023,92 +1106,116 @@ impl ShapeApp {
         }
     }
 
-    /// The entries of category `cat` of the field window: text, formula, picture.
+    /// The entries of category `cat` of the field window (text, formula, picture), sorted by name
+    /// (in the shape category the data fields first).
     fn field_items(&self, cat: usize, s: &Shape) -> Vec<(String, String, String)> {
         let lang = self.lang;
         let t = |k: &str| tr(lang, k).to_string();
         let f = |a: &str, b: &str, c: &str| (t(a), b.to_string(), c.to_string());
+        let q = |x: &str| x.replace('"', "\"\"");
+        let by_name = |mut v: Vec<(String, String, String)>| {
+            v.sort_by_key(|x| x.0.to_lowercase());
+            v
+        };
         match cat {
-            0 => s
-                .data
+            0 => {
+                let mut v = by_name(
+                    s.data
+                        .iter()
+                        .map(|d| (if d.label.trim().is_empty() { d.name.clone() } else { d.label.clone() }, format!("PROP(\"{}\")", q(&d.name)), d.format.clone()))
+                        .collect(),
+                );
+                v.extend(by_name(vec![
+                    f("fld.name", "SHAPE(\"name\")", ""),
+                    f("fld.id", "SHAPE(\"id\")", ""),
+                    f("fld.master", "SHAPE(\"master\")", ""),
+                    f("fld.kind", "SHAPE(\"kind\")", ""),
+                    f("fld.width", "SHAPE(\"width\")", "0.0\" mm\""),
+                    f("fld.height", "SHAPE(\"height\")", "0.0\" mm\""),
+                    f("fld.angle", "SHAPE(\"angle\")", "0\"°\""),
+                    f("fld.layers", "SHAPE(\"layers\")", ""),
+                    f("fld.data1", "SHAPE(\"data1\")", ""),
+                    f("fld.data2", "SHAPE(\"data2\")", ""),
+                    f("fld.data3", "SHAPE(\"data3\")", ""),
+                ]));
+                v
+            }
+            1 => by_name(vec![
+                f("fld.pagename", "PAGEPROPERTY(\"pagename\")", ""),
+                f("fld.pageno", "PAGEPROPERTY(\"pageno\")", ""),
+                f("fld.pages", "PAGEPROPERTY(\"pages\")", ""),
+                f("fld.sheet", "PAGEPROPERTY(\"sheet\")", ""),
+                f("fld.scale", "PAGEPROPERTY(\"scale\")", ""),
+                f("fld.format", "PAGEPROPERTY(\"format\")", ""),
+            ]),
+            2 => by_name(
+                [
+                    "title",
+                    "subtitle",
+                    "number",
+                    "project",
+                    "author",
+                    "approved",
+                    "department",
+                    "techref",
+                    "doctype",
+                    "status",
+                    "revision",
+                    "date",
+                    "language",
+                    "owner",
+                    "classification",
+                ]
                 .iter()
-                .map(|d| (if d.label.trim().is_empty() { d.name.clone() } else { d.label.clone() }, format!("Prop.{}", d.name), d.format.clone()))
+                .map(|k| (t(&format!("prop.{k}")), format!("DOCPROPERTY(\"{k}\")"), String::new()))
+                .chain(std::iter::once(f("fld.filename", "DOCPROPERTY(\"filename\")", "")))
                 .collect(),
-            1 => vec![
-                f("fld.name", "NAME()", ""),
-                f("fld.id", "ID()", ""),
-                f("fld.master", "MASTERNAME()", ""),
-                f("fld.width", "Width", "0.0\" mm\""),
-                f("fld.height", "Height", "0.0\" mm\""),
-                f("fld.angle", "Angle", "0\"°\""),
-                f("fld.layers", "LAYERS()", ""),
-                f("fld.data1", "Data1", ""),
-                f("fld.data2", "Data2", ""),
-                f("fld.data3", "Data3", ""),
-            ],
-            2 => vec![
-                f("fld.pagename", "PAGENAME()", ""),
-                f("fld.pageno", "PAGENUMBER()", ""),
-                f("fld.pages", "PAGECOUNT()", ""),
-                f("fld.sheet", "PAGENUMBER()&\"/\"&PAGECOUNT()", ""),
-                f("fld.scale", "FIELD(\"scale\")", ""),
-                f("fld.format", "FIELD(\"format\")", ""),
-            ],
-            3 => [
-                "title",
-                "subtitle",
-                "number",
-                "project",
-                "author",
-                "approved",
-                "department",
-                "techref",
-                "doctype",
-                "status",
-                "revision",
-                "date",
-                "language",
-                "owner",
-                "classification",
-            ]
-            .iter()
-            .map(|k| {
-                let formula = match *k {
-                    "title" => "TITLE()".to_string(),
-                    "author" => "CREATOR()".to_string(),
-                    _ => format!("FIELD(\"{k}\")"),
-                };
-                (t(&format!("prop.{k}")), formula, String::new())
-            })
-            .chain(std::iter::once(f("fld.filename", "FILENAME()", "")))
-            .collect(),
-            4 => vec![f("fld.date", "NOW()", "dd.MM.yyyy"), f("fld.time", "NOW()", "HH:mm"), f("fld.datetime", "NOW()", "dd.MM.yyyy HH:mm")],
-            5 => {
-                // Each master of the drawing, each number field; and the two with a condition.
-                let q = |x: &str| x.replace('"', "\"\"");
-                let mut v: Vec<(String, String, String)> = self
-                    .doc_masters
-                    .iter()
-                    .map(|m| (t("fld.count_master").replace("{}", &m.name), format!("COUNT(\"{}\")", q(&m.name)), String::new()))
-                    .collect();
+            ),
+            3 => vec![f("fld.datetime", "DATETIME(\"now\")", "dd.MM.yyyy HH:mm")],
+            4 => {
+                // Examples (with the master of this shape, if it has one) and the sums of the
+                // number fields of the drawing.
+                let m = self.master_name(s).unwrap_or_else(|| t("fld.example_master"));
                 let census = self.census();
+                let mut sums: Vec<(String, String, String)> = Vec::new();
                 let mut seen: Vec<String> = Vec::new();
                 for it in &census.items {
                     for d in it.data.iter().filter(|d| matches!(d.kind, 2 | 6 | 7)) {
                         if !seen.contains(&d.name) {
                             seen.push(d.name.clone());
                             let label = if d.label.trim().is_empty() { d.name.clone() } else { d.label.clone() };
-                            v.push((t("fld.sum_field").replace("{}", &label), format!("SUMPROP(\"{}\")", q(&d.name)), d.format.clone()));
+                            sums.push((t("fld.sum_field").replace("{}", &label), format!("SUMPROP(\"{}\")", q(&d.name)), d.format.clone()));
                         }
                     }
                 }
-                v.push((t("fld.countif"), "COUNTIF(\"Typ\"; \"Kamera\")".into(), String::new()));
-                v.push((t("fld.sumif"), "SUMIF(\"Leistung\"; \"Typ\"; \"Kamera\")".into(), String::new()));
-                v.push((t("fld.count_page"), "COUNT(\"Kamera\"; \"Seite\")".into(), String::new()));
-                v
+                let mut v = vec![
+                    (t("fld.count_all"), format!("COUNT(\"{}\")", q(&m)), String::new()),
+                    (t("fld.count_page"), format!("COUNT(\"{}\"; \"{}\")", q(&m), t("fld.scope_page")), String::new()),
+                    (t("fld.count_kind"), format!("COUNTKIND(\"{}\")", t("kind.connector")), String::new()),
+                    (t("fld.countif"), t("fld.countif_f"), String::new()),
+                    (t("fld.sumif"), t("fld.sumif_f"), String::new()),
+                ];
+                v.extend(sums);
+                by_name(v)
             }
+            5 => by_name(vec![
+                (t("fld.ex_if"), t("fld.ex_if_f"), String::new()),
+                (t("fld.ex_join"), t("fld.ex_join_f"), String::new()),
+                (t("fld.ex_calc"), t("fld.ex_calc_f"), String::new()),
+                (t("fld.ex_other"), t("fld.ex_other_f"), String::new()),
+            ]),
             _ => Vec::new(),
         }
+    }
+
+    /// What a counting formula counts in: the whole drawing or only this page; `None` for others.
+    fn field_scope(&self, formula: &str) -> Option<String> {
+        let up = formula.to_uppercase();
+        if !["COUNT", "SUMPROP", "SUMIF"].iter().any(|k| up.contains(k)) {
+            return None;
+        }
+        let page = ["\"SEITE\"", "\"PAGE\"", "\"BLATT\"", "\"SHEET\""].iter().any(|k| up.contains(k));
+        Some(self.t(if page { "fld.in_page" } else { "fld.in_drawing" }))
     }
 
     fn field_window(&mut self, ctx: &egui::Context) {
@@ -1119,13 +1226,14 @@ impl ShapeApp {
         };
         let lang = self.lang;
         let (mut ok, mut cancel, mut open) = (false, false, true);
-        let cats = ["fld.cat_data", "fld.cat_shape", "fld.cat_page", "fld.cat_doc", "fld.cat_date", "fld.cat_count", "fld.cat_custom"];
+        let cats = ["fld.cat_shape", "fld.cat_page", "fld.cat_doc", "fld.cat_system", "fld.cat_count", "fld.cat_custom"];
         let items = self.field_items(d.cat, &s);
         let info = self.page_info();
         let census = self.census();
         let cx = Cx { page: &info, layers: &self.page.layers, now: now_secs(), census: &census, page_no: self.current };
         let preview = self.field_text(&s, &TextField { id: 0, formula: d.formula.clone(), format: d.format.clone() }, &cx);
         let check = formula::check(&d.formula);
+        let scope = self.field_scope(&d.formula);
         egui::Window::new(tr(lang, "insert.field")).id(egui::Id::new("sp_insert_field")).collapsible(false).resizable(false).open(&mut open).show(
             ctx,
             |ui| {
@@ -1145,10 +1253,10 @@ impl ShapeApp {
                         ui.set_width(230.0);
                         ui.label(RichText::new(tr(lang, "fld.field")).strong());
                         egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("sp_fld_items").max_height(220.0).show(ui, |ui| {
-                            if items.is_empty() && d.cat == 0 {
+                            if d.cat == 0 && s.data.is_empty() {
                                 ui.label(RichText::new(tr(lang, "data.none_here")).small().weak());
                             }
-                            if d.cat == 6 {
+                            if d.cat == 5 {
                                 ui.label(RichText::new(tr(lang, "fld.custom_hint")).small().weak());
                             }
                             for (i, (text, formula, pic)) in items.iter().enumerate() {
@@ -1184,7 +1292,13 @@ impl ShapeApp {
                     ui.end_row();
                     ui.label(tr(lang, "fld.preview"));
                     match &check {
-                        Ok(()) => ui.label(RichText::new(&preview).strong()),
+                        Ok(()) => ui.horizontal(|ui| {
+                            ui.label(RichText::new(&preview).strong());
+                            if let Some(sc) = &scope {
+                                ui.label(RichText::new(sc).weak());
+                            }
+                        })
+                        .response,
                         Err(e) => ui.label(RichText::new(format!("{}: {e}", tr(lang, "fld.bad"))).color(egui::Color32::from_rgb(190, 40, 40))),
                     };
                     ui.end_row();

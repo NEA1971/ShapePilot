@@ -445,7 +445,7 @@ const VISIO_FUNCS: [&str; 30] = [
 /// Formula `src` as Visio writes it (arguments separated by commas), or `None` when it uses
 /// something Visio does not have.
 pub fn to_visio(src: &str) -> Option<String> {
-    let t = tokens(src).ok()?;
+    let t = visio_names(tokens(src).ok()?);
     let mut out = String::new();
     for (i, k) in t.iter().enumerate() {
         match k {
@@ -476,6 +476,50 @@ pub fn to_visio(src: &str) -> Option<String> {
         }
     }
     Some(out)
+}
+
+/// The Visio form of ShapePilot's names: `DOCPROPERTY("title")` → `TITLE()`, `PAGEPROPERTY("pagename")`
+/// → `PAGENAME()`, `DATETIME("now")` → `NOW()`, `PROP("Feld")` → `Prop.Feld`, `SHAPE("width")` →
+/// `Width`; what has no Visio form stays (and makes [`to_visio`] give up).
+fn visio_names(t: Vec<Tok>) -> Vec<Tok> {
+    let call = |n: &str| vec![Tok::Id(n.to_string()), Tok::Open, Tok::Close];
+    let mut out = Vec::with_capacity(t.len());
+    let mut i = 0;
+    while i < t.len() {
+        if let (Some(Tok::Id(f)), Some(Tok::Open), Some(Tok::Str(k)), Some(Tok::Close)) = (t.get(i), t.get(i + 1), t.get(i + 2), t.get(i + 3)) {
+            let k = k.trim().to_ascii_lowercase();
+            let new = match (f.to_ascii_uppercase().as_str(), k.as_str()) {
+                ("DOCPROPERTY", "title") => Some(call("TITLE")),
+                ("DOCPROPERTY", "author") => Some(call("CREATOR")),
+                ("DOCPROPERTY", "subtitle") => Some(call("SUBJECT")),
+                ("DOCPROPERTY", "filename") => Some(call("FILENAME")),
+                ("PAGEPROPERTY", "pagename") => Some(call("PAGENAME")),
+                ("PAGEPROPERTY", "pageno") => Some(call("PAGENUMBER")),
+                ("PAGEPROPERTY", "pages") => Some(call("PAGECOUNT")),
+                ("DATETIME", "now" | "date" | "time") => Some(call("NOW")),
+                ("SHAPE", "name") => Some(call("NAME")),
+                ("SHAPE", "id") => Some(call("ID")),
+                ("SHAPE", "master") => Some(call("MASTERNAME")),
+                ("SHAPE", "width") => Some(vec![Tok::Id("Width".into())]),
+                ("SHAPE", "height") => Some(vec![Tok::Id("Height".into())]),
+                ("SHAPE", "angle") => Some(vec![Tok::Id("Angle".into())]),
+                ("SHAPE", "data1" | "data2" | "data3") => Some(vec![Tok::Id(format!("Data{}", &k[4..]))]),
+                ("PROP", _) if !k.is_empty() && k.chars().all(|c| c.is_alphanumeric() || c == '_') => {
+                    let Some(Tok::Str(orig)) = t.get(i + 2) else { break };
+                    Some(vec![Tok::Id(format!("Prop.{}", orig.trim()))])
+                }
+                _ => None,
+            };
+            if let Some(n) = new {
+                out.extend(n);
+                i += 4;
+                continue;
+            }
+        }
+        out.push(t[i].clone());
+        i += 1;
+    }
+    out
 }
 
 /// A number with at most `places` decimals, trailing zeros dropped.
@@ -768,6 +812,9 @@ mod tests {
     #[test]
     fn visio_writing() {
         assert_eq!(to_visio("IF(Prop.Anzahl>1;\"a;b\";Width)").as_deref(), Some("IF(Prop.Anzahl>1,\"a;b\",Width)"));
+        assert_eq!(to_visio("DOCPROPERTY(\"title\") & \" \" & PAGEPROPERTY(\"pagename\")").as_deref(), Some("TITLE()&\" \"&PAGENAME()"));
+        assert_eq!(to_visio("PROP(\"Leistung\") * SHAPE(\"width\")").as_deref(), Some("Prop.Leistung*Width"));
+        assert_eq!(to_visio("PROP(\"ID\"; \"Firewall SIG.4972\")"), None, "another shape: Visio gets the value");
         assert_eq!(to_visio("FIELD(\"scale\")"), None);
         assert_eq!(to_visio("PAGENUMBER()&\"/\"&PAGECOUNT()").as_deref(), Some("PAGENUMBER()&\"/\"&PAGECOUNT()"));
     }

@@ -228,6 +228,8 @@ struct PageW<'p, 'a> {
     /// Glued points: (shape, point number as glue counts it) → the shape or member that has it
     /// and its own number there.
     owners: HashMap<(u64, usize), (u64, usize)>,
+    /// Shape names already written on the page (Visio wants each once).
+    names: std::collections::HashSet<String>,
 }
 
 impl PageW<'_, '_> {
@@ -462,10 +464,23 @@ fn text_xml(text: &str, fields: bool, marks: &[(usize, String)], flds: &[(usize,
                 sec.push_str("<Section N='Field'>");
             }
             let date = f.to_ascii_uppercase().starts_with("NOW()");
+            // The value as shown (Visio shows it until it works the formula out itself); a
+            // number as a number.
+            let number = value.trim().replace(',', ".").parse::<f64>().ok().filter(|x| x.is_finite() && !f.contains('"'));
             let _ = write!(sec, "<Row IX='{n}'>");
-            let _ = write!(sec, "<Cell N='Value' V='' U='{}' F='{}'/>", if date { "DATE" } else { "STR" }, esc(f));
+            match (date, number) {
+                (true, _) => {
+                    let _ = write!(sec, "<Cell N='Value' V='' U='DATE' F='{}'/>", esc(f));
+                }
+                (false, Some(x)) => {
+                    let _ = write!(sec, "<Cell N='Value' V='{}' F='{}'/>", num(x), esc(f));
+                }
+                (false, None) => {
+                    let _ = write!(sec, "<Cell N='Value' V='{}' U='STR' F='{}'/>", esc(&value), esc(f));
+                }
+            }
             cell(&mut sec, "Format", fmt);
-            cell(&mut sec, "Type", if date { "5" } else { "0" });
+            cell(&mut sec, "Type", if date { "5" } else if number.is_some() { "2" } else { "0" });
             cell(&mut sec, "UICat", "0");
             cell(&mut sec, "UICod", "0");
             cell(&mut sec, "UIFmt", "0");
@@ -581,7 +596,14 @@ fn text_rows(text: &str, t: &crate::style::TextStyle, rich: &crate::rich::Rich) 
             }
         };
         if ix != last {
-            marks.push((a, format!("<cp IX='{ix}'/>")));
+            // A change at the same place as the last one replaces it (Visio refuses a mark that
+            // formats no text).
+            if marks.last().is_some_and(|m| m.0 == a) {
+                marks.pop();
+            }
+            if marks.last().is_none_or(|m| m.1 != format!("<cp IX='{ix}'/>")) {
+                marks.push((a, format!("<cp IX='{ix}'/>")));
+            }
             last = ix;
         }
     }
@@ -601,6 +623,9 @@ fn text_rows(text: &str, t: &crate::style::TextStyle, rich: &crate::rich::Rich) 
             }
         };
         if ix != plast {
+            if let Some(i) = marks.iter().rposition(|m| m.0 == a && m.1.starts_with("<pp ")) {
+                marks.remove(i);
+            }
             marks.push((a, format!("<pp IX='{ix}'/>")));
             plast = ix;
         }
@@ -649,7 +674,19 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
         "Shape"
     };
     let sid = |v: Option<u32>| v.filter(|x| STYLE_IDS.with(|ids| ids.borrow().contains(x))).map_or(0, style_vid);
-    let _ = write!(o, "<Shape ID='{vid}' Type='{ty}' LineStyle='{}' FillStyle='{}' TextStyle='{}'>", sid(s.styles.line), sid(s.styles.fill), sid(s.styles.text));
+    // Its name (made unique on the page with the ID, as Visio does).
+    let name = s.name.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(|n| {
+        let n: String = n.chars().take(200).collect();
+        if w.names.contains(&n.to_lowercase()) { format!("{n}.{vid}") } else { n }
+    });
+    let name_attr = match name {
+        Some(n) => {
+            w.names.insert(n.to_lowercase());
+            format!(" NameU='{0}' Name='{0}'", esc(&n))
+        }
+        None => String::new(),
+    };
+    let _ = write!(o, "<Shape ID='{vid}'{name_attr} Type='{ty}' LineStyle='{}' FillStyle='{}' TextStyle='{}'>", sid(s.styles.line), sid(s.styles.fill), sid(s.styles.text));
     sheet_cells(o, s);
     let mut secs = String::new();
     // Placement. A 1-D shape (line, connector) runs from its begin to its end.
@@ -805,14 +842,22 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
             }
         };
         let c = own(f.c);
-        cell(o, "TxtPinX", &w.len(c.0));
-        cell(o, "TxtPinY", &w.len(c.1));
         let tw = if t.wrap { f.w } else { f.w.max(text.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f64 * t.size_pt * crate::style::MM_PER_PT * 0.6) };
+        // A text that does not wrap gets a wider block so Visio does not wrap it; the block grows
+        // away from the side the text is aligned to, so the text starts where ShapePilot draws it.
+        let base = if one_d { angle_of(s, fr) } else { s.angle };
+        let grow = match t.halign {
+            HAlign::Left => (tw - f.w) / 2.0,
+            HAlign::Right => -(tw - f.w) / 2.0,
+            HAlign::Center => 0.0,
+        };
+        let d = rot((grow, 0.0), f.angle - base);
+        cell(o, "TxtPinX", &w.len(c.0 + d.0));
+        cell(o, "TxtPinY", &w.len(c.1 + d.1));
         cell(o, "TxtWidth", &w.len(tw));
         cell(o, "TxtHeight", &w.len(f.h));
         cell_f(o, "TxtLocPinX", &w.len(tw / 2.0), "TxtWidth*0.5");
         cell_f(o, "TxtLocPinY", &w.len(f.h / 2.0), "TxtHeight*0.5");
-        let base = if one_d { angle_of(s, fr) } else { s.angle };
         cell(o, "TxtAngle", &num((f.angle - base).to_radians()));
         cell(o, "VerticalAlign", match t.valign {
             VAlign::Top => "0",
@@ -1137,7 +1182,13 @@ fn page_sheet(set: &PageSettings) -> (String, f64) {
     cell(&mut o, "ShdwOffsetY", "-0.1181102362204724");
     let _ = write!(o, "<Cell N='PageScale' V='{}' U='MM'/>", num(1.0 / IN));
     let _ = write!(o, "<Cell N='DrawingScale' V='{}' U='MM'/>", num(k / IN));
-    cell(&mut o, "DrawingSizeType", "0");
+    // A fixed size as set (ISO, US or own), never "as the printer" or growing with the drawing.
+    cell(&mut o, "DrawingSizeType", match set.format {
+        crate::page::PaperFormat::Custom => "3",
+        crate::page::PaperFormat::Letter | crate::page::PaperFormat::Legal => "2",
+        _ => "5",
+    });
+    cell(&mut o, "DrawingResizeType", "2");
     cell(&mut o, "DrawingScaleType", if (k - 1.0).abs() < 1e-9 { "0" } else { "3" });
     cell(&mut o, "InhibitSnap", "0");
     cell(&mut o, "PrintPageOrientation", if w > h { "2" } else { "1" });
@@ -1226,7 +1277,7 @@ fn page_xml(pkg: &mut Pkg<'_>, rep: &mut ExportReport, set: &PageSettings, shape
     unique_ids(&mut split);
     let shapes = split.as_slice();
     let (_, u) = page_sheet(set);
-    let mut w = PageW { pkg, rep, u, ids: HashMap::new(), next: 0, rels: Vec::new(), connects: String::new(), fields, owners: glue_owners(shapes) };
+    let mut w = PageW { pkg, rep, u, ids: HashMap::new(), next: 0, rels: Vec::new(), connects: String::new(), fields, owners: glue_owners(shapes), names: std::collections::HashSet::new() };
     for s in shapes {
         w.assign(s);
     }
