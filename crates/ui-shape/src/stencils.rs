@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
 
-use crate::shapes::{Kind, Shape};
+use crate::shapes::Shape;
 use crate::stencil::{self, Master, Stencil};
 use crate::{ShapeApp, tr};
 
@@ -986,6 +986,7 @@ fn masters_ui(ui: &mut Ui, stencil: Option<(usize, bool)>, masters: &[Master], v
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shapes::Kind;
 
     #[test]
     fn placing_a_master_adds_it_to_the_document_stencil() {

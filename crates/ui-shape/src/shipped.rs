@@ -101,14 +101,18 @@ pub(crate) fn deploy(from: &Path, dir: &Path, lang: &str, restore: bool) -> Vec<
         let had = note.iter().find(|n| n.0 == key).map(|n| n.1);
         let now = std::fs::read(&target).ok().map(|b| hash(&b));
         match (had, now) {
-            // Never copied (or deleted and to be restored): copy if missing.
-            (None, None) | (Some(_), None) if had.is_none() || restore => {
+            // Never copied: copy it.
+            (None, None) => {
                 if std::fs::write(&target, &bytes).is_ok() {
                     set_note(&mut note, &key, h);
                 }
             }
-            // Deleted by the user: stays deleted.
-            (Some(_), None) => {}
+            // Deleted by the user: stays deleted, unless restored.
+            (Some(_), None) => {
+                if restore && std::fs::write(&target, &bytes).is_ok() {
+                    set_note(&mut note, &key, h);
+                }
+            }
             // There already: the same is fine; else the user's own file of that name.
             (None, Some(n)) => {
                 if n == h {
