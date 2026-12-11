@@ -1,8 +1,8 @@
-# Vorübergehend: schreibt die mitgelieferten Schablonen (wird danach wieder entfernt).
+# Vorübergehend: schreibt die mitgelieferten Schablonen ins Repo (wird danach wieder entfernt).
 name: Schablonen erzeugen
 on: workflow_dispatch
 permissions:
-  contents: read
+  contents: write
 jobs:
   gen:
     runs-on: ubuntu-22.04
@@ -12,7 +12,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Schablonen
         run: SP_STENCIL_OUT=$PWD/out cargo test --release --locked -p cadcraft-shapes --lib write_shipped_stencils -- --ignored
-      - uses: actions/upload-artifact@v4
-        with:
-          name: stencils
-          path: out
+      - name: Private Bahn-Schablone ins Protokoll
+        run: |
+          for f in out/private/de/*.spss out/private/en/*.spss; do echo "BEGIN $f"; base64 -w0 "$f"; echo; echo "END $f"; done
+      - name: Ins Repo
+        run: |
+          mkdir -p packaging/stencils
+          rm -rf packaging/stencils/de packaging/stencils/en
+          cp -r out/de out/en packaging/stencils/
+          git config user.name "NEA1971"
+          git config user.email "NEA1971@users.noreply.github.com"
+          git add packaging/stencils
+          git commit -m "Mitgelieferte Schablonen als Dateien (erzeugt)" || true
+          git push
