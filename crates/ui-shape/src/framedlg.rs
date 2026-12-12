@@ -284,7 +284,9 @@ impl ShapeApp {
                         let w = (h * p.logo_px.0 as f32 / p.logo_px.1.max(1) as f32).clamp(8.0, 160.0);
                         let (r, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
                         match crate::pictures::texture(ui.ctx(), &p.logo) {
-                            Some(t) => ui.painter().image(t, r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE),
+                            Some(t) => {
+                                ui.painter().image(t, r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                            }
                             None => {
                                 ui.painter().rect_stroke(r, 0.0, egui::Stroke::new(1.0, Color32::GRAY), egui::StrokeKind::Inside);
                             }

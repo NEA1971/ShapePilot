@@ -188,7 +188,7 @@ pub fn is_svg(b: &[u8]) -> bool {
 
 /// An SVG drawing as PNG bytes, [`LOGO_SIDE`] pixels on its longer side.
 pub fn svg_png(b: &[u8]) -> Option<Vec<u8>> {
-    let tree = resvg::usvg::Tree::from_data(b, &resvg::usvg::Options::default()).ok()?;
+    let tree = resvg::usvg::Tree::from_data(b, &resvg::usvg::Options::default(), &resvg::usvg::Resolvers::default()).ok()?;
     let size = tree.size();
     let long = size.width().max(size.height());
     if !(long.is_finite() && long > 0.0) {
