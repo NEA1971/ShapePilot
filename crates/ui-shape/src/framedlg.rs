@@ -244,6 +244,7 @@ impl ShapeApp {
         let mut apply = false;
         let mut close = false;
         let protected = self.protect;
+        let mut upload = false;
         egui::Window::new(tr(lang, "file.properties").trim_end_matches('…')).id(egui::Id::new("sp_props")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             if protected {
                 ui.label(RichText::new(format!("🔒 {}", tr(lang, "set.protected_props"))).color(Color32::from_rgb(180, 60, 40)));
@@ -273,6 +274,29 @@ impl ShapeApp {
                 ui.label(tr(lang, "prop.notice"));
                 ui.add(egui::TextEdit::multiline(&mut p.notice).desired_width(260.0).desired_rows(3));
                 ui.end_row();
+                // The logo shown by logo placeholders (in title blocks).
+                ui.label(tr(lang, "prop.logo"));
+                ui.horizontal(|ui| {
+                    if p.logo.is_empty() {
+                        ui.label(tr(lang, "logo.none"));
+                    } else {
+                        let h = 32.0;
+                        let w = (h * p.logo_px.0 as f32 / p.logo_px.1.max(1) as f32).clamp(8.0, 160.0);
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
+                        match crate::pictures::texture(ui.ctx(), &p.logo) {
+                            Some(t) => ui.painter().image(t, r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE),
+                            None => {
+                                ui.painter().rect_stroke(r, 0.0, egui::Stroke::new(1.0, Color32::GRAY), egui::StrokeKind::Inside);
+                            }
+                        }
+                    }
+                    upload = ui.button(tr(lang, "logo.upload")).clicked();
+                    if !p.logo.is_empty() && ui.button(tr(lang, "logo.remove")).clicked() {
+                        p.logo.clear();
+                        p.logo_px = (0, 0);
+                    }
+                });
+                ui.end_row();
             });
             ui.label(RichText::new(tr(lang, "prop.hint")).small().weak());
             ui.separator();
@@ -289,6 +313,9 @@ impl ShapeApp {
                 }
             });
         });
+        if upload {
+            self.upload_logo(&mut p);
+        }
         if apply {
             for (key, _) in frames::PROP_FIELDS {
                 if let Some(v) = p.field_mut(key) {

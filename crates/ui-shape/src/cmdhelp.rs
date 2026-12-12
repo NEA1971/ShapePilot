@@ -128,6 +128,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("page.duplicate", "Legt eine Kopie der aktuellen Seite mit allen Shapes an.", "Makes a copy of the current page with all its shapes."),
     ("page.prev", "Wechselt zur vorigen Seite.", "Goes to the previous page."),
     ("page.next", "Wechselt zur nächsten Seite.", "Goes to the next page."),
+    ("insert.logo", "Fügt einen Logo-Platzhalter ein: Er zeigt das Logo der Zeichnung (Zeichnungseigenschaften › Logo) eingepasst und mittig, ohne Logo bleibt er leer und wird nicht gedruckt. Gedacht für eigene Zeichnungsköpfe im Shape-Editor.", "Inserts a logo placeholder: it shows the drawing's logo (Drawing Properties › Logo) fitted and centred; without a logo it stays empty and is not printed. Meant for own title blocks in the shape editor."),
     ("insert.picture", "Fügt ein Bild aus einer Datei ein (PNG, JPEG, GIF, BMP, WebP, TIFF).", "Inserts a picture from a file (PNG, JPEG, GIF, BMP, WebP, TIFF)."),
     ("insert.cad", "Fügt eine CAD-Zeichnung (DXF/DWG) ein.", "Inserts a CAD drawing (DXF/DWG)."),
     ("insert.crop", "Schneidet das markierte Bild zu; Enter übernimmt, Esc bricht ab.", "Crops the selected picture; Enter applies, Esc cancels."),

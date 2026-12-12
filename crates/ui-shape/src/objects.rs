@@ -1125,11 +1125,45 @@ impl ShapeApp {
                 crate::pages::paint_frame_on(painter, t, (s.w as f32, s.h as f32), &self.doc, &info, zoom, to32, self.doc_lang());
                 continue;
             }
+            // Logo placeholders show the drawing's logo; without one a dashed box on screen.
+            let with_logo;
+            let s = if crate::frames::has_logo(s) {
+                let mut c = s.clone();
+                crate::frames::put_logo(&mut c, &self.doc.logo, self.doc.logo_px);
+                if self.doc.logo.is_empty() {
+                    self.paint_logo_boxes(painter, s, &to);
+                }
+                with_logo = c;
+                &with_logo
+            } else {
+                s
+            };
             let editing = self.text_edit.as_ref().is_some_and(|t| t.0 == s.id);
             let j = jumps.get(&s.id).map(|list| crate::format::Jumps { list, routing: &routing });
             let coloured = self.layer_colored(s);
             crate::format::paint_shape_jumping(painter, coloured.as_ref().unwrap_or(s), &to, zoom, &self.fonts, editing, false, j);
         }
+    }
+
+    /// The logo placeholders in `s` as dashed boxes with "Logo" (screen only, never printed).
+    fn paint_logo_boxes(&self, painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2) {
+        for c in &s.children {
+            self.paint_logo_boxes(painter, c, to);
+        }
+        if !s.logo {
+            return;
+        }
+        let grey = Color32::from_rgb(150, 150, 150);
+        let pts: Vec<Pos2> = s.outline().iter().map(|p| to(*p)).collect();
+        if pts.len() < 2 {
+            return;
+        }
+        let mut ring = pts.clone();
+        ring.push(pts[0]);
+        painter.extend(egui::Shape::dashed_line(&ring, Stroke::new(1.0, grey), 4.0, 3.0));
+        let r = egui::Rect::from_points(&pts);
+        let size = (r.height() * 0.35).clamp(6.0, 40.0);
+        painter.text(r.center(), egui::Align2::CENTER_CENTER, self.t("logo.placeholder"), egui::FontId::proportional(size), grey);
     }
 
     /// Selection marks, handles, the selection rectangle and the shape being drawn.

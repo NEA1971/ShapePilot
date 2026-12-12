@@ -26,6 +26,9 @@ base64 = "0.22"
 gif = "0.14"
 image = { workspace = true }
 image-webp = "0.2"
+# SVG logos are turned into PNG once when they are chosen (MIT OR Apache-2.0); no text, fonts or
+# embedded pictures needed for that.
+resvg = { version = "0.51", default-features = false }
 # Filling outlines that are not convex (curves, crossings), like the CAD renderer.
 lyon_tessellation = { workspace = true }
 serde = { workspace = true }

@@ -106,7 +106,11 @@ pub fn write(d: &Drawing) -> Result<Vec<u8>, String> {
     }
     part("frames.json", json(&d.frames)?)?;
     part("masters.json", json(&d.masters)?)?;
-    let ids = crate::media::used(d.pages.iter().flat_map(|p| p.shapes.iter()).chain(d.masters.iter().map(|m| &m.shape)));
+    let mut ids = crate::media::used(d.pages.iter().flat_map(|p| p.shapes.iter()).chain(d.masters.iter().map(|m| &m.shape)));
+    // The drawing's logo, shown by logo placeholders.
+    if crate::media::get(&d.meta.props.logo).is_some() {
+        ids.insert(d.meta.props.logo.clone());
+    }
     crate::media::write_zip(&mut z, &ids)?;
     let cur = z.finish().map_err(|e| e.to_string())?;
     Ok(cur.into_inner())

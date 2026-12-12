@@ -177,6 +177,48 @@ pub fn png_of(img: &ColorImage) -> Option<Vec<u8>> {
     Some(out.into_inner())
 }
 
+/// Longer side of a logo made from an SVG file, pixels.
+const LOGO_SIDE: f32 = 2000.0;
+
+/// Whether bytes look like an SVG drawing.
+pub fn is_svg(b: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&b[..b.len().min(4096)]).to_ascii_lowercase();
+    head.contains("<svg")
+}
+
+/// An SVG drawing as PNG bytes, [`LOGO_SIDE`] pixels on its longer side.
+pub fn svg_png(b: &[u8]) -> Option<Vec<u8>> {
+    let tree = resvg::usvg::Tree::from_data(b, &resvg::usvg::Options::default()).ok()?;
+    let size = tree.size();
+    let long = size.width().max(size.height());
+    if !(long.is_finite() && long > 0.0) {
+        return None;
+    }
+    let k = LOGO_SIDE / long;
+    let w = ((size.width() * k).round() as u32).max(1);
+    let h = ((size.height() * k).round() as u32).max(1);
+    let mut pm = resvg::tiny_skia::Pixmap::new(w, h)?;
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(k, k), &mut pm.as_mut());
+    let img = ColorImage::from_rgba_premultiplied([w as usize, h as usize], pm.data());
+    png_of(&img)
+}
+
+/// A logo file (picture or SVG, which becomes PNG) put in the picture store: its id and size in
+/// pixels; `None` for an empty path or a file that cannot be read.
+pub fn load_logo(p: &std::path::Path) -> Option<(String, (u32, u32))> {
+    if p.as_os_str().is_empty() {
+        return None;
+    }
+    let bytes = match std::fs::metadata(p) {
+        Ok(m) if m.is_file() && m.len() <= media::MAX_BYTES as u64 => std::fs::read(p).ok()?,
+        _ => return None,
+    };
+    let bytes = if media::sniff(&bytes).is_none() && is_svg(&bytes) { svg_png(&bytes)? } else { bytes };
+    let (_, px) = rgba(&bytes)?;
+    let id = media::put(bytes)?;
+    Some((id, px))
+}
+
 /// The resolution stored in a picture, dots per inch (PNG pHYs, JPEG JFIF), if any.
 pub fn dpi(bytes: &[u8]) -> Option<f64> {
     match media::sniff(bytes)? {
@@ -278,6 +320,51 @@ impl ShapeApp {
         if let Some(p) = self.ask_file(&ask) {
             self.insert_picture_file(&p, None);
         }
+    }
+
+    /// The file dialog for a logo (pictures and SVG).
+    pub(crate) fn ask_logo_file(&self) -> Option<std::path::PathBuf> {
+        let mut exts: Vec<String> = EXTS.iter().map(|e| (*e).to_string()).collect();
+        exts.push("svg".into());
+        let ask = crate::docfile::FileAsk { save: false, title: self.t("logo.choose_title"), dir: None, name: String::new(), filters: vec![(self.t("logo.filter"), exts)] };
+        self.ask_file(&ask)
+    }
+
+    /// Hochladen… in the drawing properties: a logo file for the drawing (props being edited).
+    pub(crate) fn upload_logo(&mut self, props: &mut crate::frames::DocProps) {
+        let Some(p) = self.ask_logo_file() else { return };
+        match load_logo(&p) {
+            Some((id, px)) => {
+                props.logo = id;
+                props.logo_px = px;
+            }
+            None => self.files.error = Some(format!("{}\n{}", self.t("picture.unreadable"), p.display())),
+        }
+    }
+
+    /// Drawing properties for a new drawing: language, date format and logo as set in Optionen.
+    pub(crate) fn new_props(&self) -> crate::frames::DocProps {
+        let mut p = crate::frames::DocProps { english: self.default_english, date_fmt: self.default_date, ..Default::default() };
+        if let Some((id, px)) = load_logo(std::path::Path::new(self.default_logo.trim())) {
+            p.logo = id;
+            p.logo_px = px;
+        }
+        p
+    }
+
+    /// Einfügen › Logo-Platzhalter: a box that shows the drawing's logo, in the middle of the view.
+    pub(crate) fn insert_logo_placeholder(&mut self) {
+        let c = (f64::from(self.canvas.view.center.0), f64::from(self.canvas.view.center.1));
+        let (w, h) = (40.0, 15.0);
+        let mut s = Shape::from_drag(0, Kind::Rect, (c.0 - w / 2.0, c.1 - h / 2.0), (c.0 + w / 2.0, c.1 + h / 2.0));
+        s.logo = true;
+        self.remember();
+        s.id = self.new_id();
+        s.style = crate::style::Style { fill: None, line: None, gradient: None, ..self.default_style.clone() };
+        s.sanitize();
+        let sid = s.id;
+        self.shapes.push(s);
+        self.sel = vec![sid];
     }
 
     /// Insert the picture in file `p` (at page point `at`, else in the middle of the view).

@@ -1,0 +1,20 @@
+# Vorübergehend: trägt neue Abhängigkeiten in Cargo.lock ein (wird danach wieder entfernt).
+name: Cargo.lock ergänzen
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  lock:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Lock
+        run: cargo fetch
+      - name: Ins Repo
+        run: |
+          git config user.name "NEA1971"
+          git config user.email "NEA1971@users.noreply.github.com"
+          git add Cargo.lock
+          git commit -m "Cargo.lock: resvg für SVG-Logos" || true
+          git push

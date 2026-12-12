@@ -418,6 +418,15 @@ pub struct DocProps {
     pub language: String,
     pub owner: String,
     pub classification: String,
+    /// Who checked the drawing (Geprüft von).
+    pub checker: String,
+    /// The organisation the drawing comes from (company, department name).
+    pub organisation: String,
+    /// The logo shown by logo placeholders ([`crate::shapes::Shape::logo`]): a picture in the
+    /// media store, empty for none.
+    pub logo: String,
+    /// Size of the logo in pixels.
+    pub logo_px: (u32, u32),
     /// Legal notice (copyright etc.), may have several lines.
     pub notice: String,
     /// Language of the printed texts (title block labels).
@@ -432,7 +441,9 @@ pub const PROP_FIELDS: &[(&str, &str)] = &[
     ("number", "prop.number"),
     ("project", "prop.project"),
     ("author", "prop.author"),
+    ("checker", "prop.checker"),
     ("approved", "prop.approved"),
+    ("organisation", "prop.organisation"),
     ("department", "prop.department"),
     ("techref", "prop.techref"),
     ("doctype", "prop.doctype"),
@@ -453,6 +464,8 @@ impl DocProps {
             "project" => &mut self.project,
             "author" => &mut self.author,
             "approved" => &mut self.approved,
+            "checker" => &mut self.checker,
+            "organisation" => &mut self.organisation,
             "department" => &mut self.department,
             "techref" => &mut self.techref,
             "doctype" => &mut self.doctype,
@@ -474,6 +487,8 @@ impl DocProps {
             "project" => &self.project,
             "author" => &self.author,
             "approved" => &self.approved,
+            "checker" => &self.checker,
+            "organisation" => &self.organisation,
             "department" => &self.department,
             "techref" => &self.techref,
             "doctype" => &self.doctype,
@@ -756,6 +771,8 @@ const LABELS: &[(&str, &str, &str)] = &[
     ("prop.project", "Projekt", "Project"),
     ("prop.author", "Erstellt durch", "Created by"),
     ("prop.approved", "Genehmigt von", "Approved by"),
+    ("prop.checker", "Geprüft von", "Checked by"),
+    ("prop.organisation", "Organisation", "Organisation"),
     ("prop.department", "Verantwortliche Abteilung", "Responsible department"),
     ("prop.techref", "Technische Referenz", "Technical reference"),
     ("prop.doctype", "Dokumentenart", "Document type"),
@@ -896,6 +913,37 @@ pub fn frame_stencil(english: bool) -> crate::stencil::Stencil {
     Stencil { name: t("Rahmen und Zeichnungsköpfe", "Frames and title blocks"), masters }
 }
 
+/// Whether `s` is or holds a logo placeholder.
+pub fn has_logo(s: &crate::shapes::Shape) -> bool {
+    s.logo || s.children.iter().any(has_logo)
+}
+
+/// `s` as it is shown and printed: each logo placeholder in it showing picture `id` of `px`
+/// pixels (fitted into its box, centred, no fill, line or text), or nothing when `id` is empty.
+pub fn put_logo(s: &mut crate::shapes::Shape, id: &str, px: (u32, u32)) {
+    for c in &mut s.children {
+        put_logo(c, id, px);
+    }
+    if !s.logo {
+        return;
+    }
+    s.style.fill = None;
+    s.style.line = None;
+    s.style.gradient = None;
+    s.text.clear();
+    s.rich = Default::default();
+    if id.is_empty() || px.0 == 0 || px.1 == 0 {
+        s.image = None;
+        return;
+    }
+    let k = (s.w / f64::from(px.0)).min(s.h / f64::from(px.1));
+    if k.is_finite() && k > 0.0 {
+        s.w = f64::from(px.0) * k;
+        s.h = f64::from(px.1) * k;
+    }
+    s.image = Some(crate::media::Picture::new(id, px));
+}
+
 /// Keep frames and docked shapes in place on a page of `size` mm: one frame per page (the
 /// newest), covering the page, at the very back; docked shapes in their corner of the frame (or
 /// of the page). Whether anything moved.
@@ -988,6 +1036,23 @@ mod tests {
         fit_layout(&mut shapes, (297.0, 210.0));
         let b = shapes[0].bounds();
         assert!((b.2 - (297.0 - f64::from(DOCK_INSET))).abs() < 1e-6 && (b.1 - f64::from(DOCK_INSET)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn logo_placeholders_fit_the_logo() {
+        use crate::shapes::{Kind, Shape};
+        let mut box_ = Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (40.0, 10.0));
+        box_.logo = true;
+        let mut g = Shape::group(0, vec![box_, Shape::from_drag(0, Kind::Rect, (0.0, 20.0), (5.0, 25.0))]);
+        assert!(has_logo(&g));
+        let mut empty = g.clone();
+        put_logo(&mut empty, "", (0, 0));
+        assert!(empty.children[0].image.is_none() && empty.children[0].style.line.is_none());
+        put_logo(&mut g, "0123456789abcdef.png", (200, 100));
+        let c = &g.children[0];
+        assert!(c.image.is_some());
+        assert!((c.w - 20.0).abs() < 1e-9 && (c.h - 10.0).abs() < 1e-9, "fitted: {} × {}", c.w, c.h);
+        assert!((c.pin.0 - 20.0).abs() < 1e-9 && (c.pin.1 - 5.0).abs() < 1e-9, "centred");
     }
 
     #[test]

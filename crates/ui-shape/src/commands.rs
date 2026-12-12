@@ -141,6 +141,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("page.prev", "chevron-up"),
     c("page.next", "chevron-down"),
     c("insert.picture", "image"),
+    c("insert.logo", "stamp"),
     c("insert.cad", "drafting-compass"),
     c("insert.crop", "crop"),
     c("insert.textbox", "text-cursor-input"),
@@ -401,6 +402,7 @@ pub fn is_active(id: &str) -> bool {
                 | "file.properties"
                 | "insert.page"
                 | "insert.picture"
+                | "insert.logo"
                 | "insert.crop"
                 | "page.frame"
                 | "page.size"
@@ -598,7 +600,7 @@ pub const TABS: &[Tab] = &[
         title: "tab.insert",
         groups: &[
             Group { title: "grp.pages", items: &[Large("insert.page"), Small(&["page.duplicate"])] },
-            Group { title: "grp.graphics", items: &[Large("insert.picture"), Large("insert.cad"), Small(&["insert.crop"])] },
+            Group { title: "grp.graphics", items: &[Large("insert.picture"), Large("insert.cad"), Small(&["insert.crop", "insert.logo"])] },
             Group { title: "grp.text", items: &[Large("insert.textbox"), Small(&["insert.field"])] },
             Group { title: "grp.links", items: &[Large("insert.hyperlink")] },
         ],
@@ -817,6 +819,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("page.duplicate"),
             S,
             M("insert.picture"),
+            M("insert.logo"),
             M("insert.cad"),
             M("insert.crop"),
             S,

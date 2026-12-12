@@ -78,6 +78,10 @@ pub struct Settings {
     /// How often to look for updates, and what happens to the old AppImage.
     pub upd_mode: crate::updates::Mode,
     pub upd_old: crate::updates::OldFile,
+    /// The logo file new drawings get (empty: none).
+    pub default_logo: String,
+    /// "Auswählen…" for that logo was clicked (the file dialog opens after the window).
+    pub pick_logo: bool,
 }
 
 impl Tab {
@@ -560,6 +564,8 @@ impl ShapeApp {
             only_bound: false,
             upd_mode: self.sys.upd_mode,
             upd_old: self.sys.upd_old,
+            default_logo: self.default_logo.clone(),
+            pick_logo: false,
         })));
     }
 
@@ -760,6 +766,19 @@ impl ShapeApp {
                                 }
                             });
                             ui.end_row();
+                            // The logo new drawings get (Zeichnungseigenschaften has the drawing's own).
+                            ui.label(tr(lang, "logo.default"));
+                            ui.horizontal(|ui| {
+                                let name = std::path::Path::new(st.default_logo.trim()).file_name().map(|n| n.to_string_lossy().to_string());
+                                ui.label(name.unwrap_or_else(|| tr(lang, "logo.none").to_string())).on_hover_text(st.default_logo.as_str());
+                                if ui.button(tr(lang, "logo.choose")).clicked() {
+                                    st.pick_logo = true;
+                                }
+                                if !st.default_logo.is_empty() && ui.button(tr(lang, "logo.remove")).clicked() {
+                                    st.default_logo.clear();
+                                }
+                            });
+                            ui.end_row();
                         });
                     }
                     Tab::Keys => {
@@ -836,6 +855,7 @@ impl ShapeApp {
         crate::keys::set_overrides(&st.keys);
         self.sys.upd_mode = st.upd_mode;
         self.sys.upd_old = st.upd_old;
+        self.default_logo = st.default_logo.trim().to_string();
     }
 
     /// While a command waits for its new key: take the next key press.
@@ -1003,6 +1023,14 @@ impl ShapeApp {
                     b = buttons(ui, lang, false);
                 }
             });
+        if let Dialog::Settings(st) = &mut dialog
+            && st.pick_logo
+        {
+            st.pick_logo = false;
+            if let Some(p) = self.ask_logo_file() {
+                st.default_logo = p.to_string_lossy().to_string();
+            }
+        }
         if clear.0 {
             self.page.guides.clear();
         }

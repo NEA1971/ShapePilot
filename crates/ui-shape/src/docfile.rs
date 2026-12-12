@@ -563,7 +563,7 @@ impl ShapeApp {
     /// A new, empty drawing.
     pub(crate) fn new_drawing(&mut self) {
         let page = PageFile { name: format!("{}-1", self.t("page.prefix")), settings: self.default_page.clone(), ..PageFile::default() };
-        let props = crate::frames::DocProps { english: self.default_english, date_fmt: self.default_date, ..Default::default() };
+        let props = self.new_props();
         let d = Drawing { meta: Meta { props, ..Meta::default() }, pages: vec![page], frames: Vec::new(), masters: Vec::new() };
         self.load_drawing(d, None);
         self.remove_recovery();
@@ -663,7 +663,7 @@ impl ShapeApp {
             std::fs::read(p).map_err(|e| e.to_string()).and_then(|b| crate::visio::import_vsdx(&b, &self.default_page, &self.t("st.picture")));
         match result {
             Ok((mut d, rep)) => {
-                d.meta.props = crate::frames::DocProps { english: self.default_english, date_fmt: self.default_date, ..Default::default() };
+                d.meta.props = self.new_props();
                 self.load_drawing(d, None);
                 self.remove_recovery();
                 self.release_lock();
@@ -1426,6 +1426,11 @@ impl ShapeApp {
                     g.name = s.name.clone();
                     g.layers = s.layers.clone();
                     *s = g;
+                }
+                for s in &mut v {
+                    if crate::frames::has_logo(s) {
+                        crate::frames::put_logo(s, &d.meta.props.logo, d.meta.props.logo_px);
+                    }
                 }
                 v
             })

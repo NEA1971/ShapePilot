@@ -173,6 +173,8 @@ pub struct ShapeApp {
     pub wheel: Wheel,
     /// Drawing language and date format for new drawings (Extras > Optionen).
     pub default_english: bool,
+    /// The logo file new drawings get (Optionen; empty: none).
+    pub default_logo: String,
     pub default_date: frames::DateFmt,
     /// View, pointer and drag state of the drawing area.
     canvas: canvas::Canvas,
@@ -336,6 +338,7 @@ impl ShapeApp {
             default_page: page::PageSettings::default(),
             wheel: Wheel::default(),
             default_english: true,
+            default_logo: String::new(),
             default_date: frames::DateFmt::Iso,
             canvas: canvas::Canvas::default(),
             dialog: None,
@@ -486,7 +489,9 @@ impl ShapeApp {
             self.rot_step,
             keys::to_setting(&keys::overrides()),
             self.tdatax.kind.ext()
-        ) + ";"
+        ) + ";dlogo="
+            + &self.default_logo.replace('%', "%25").replace(';', "%3B")
+            + ";"
             + &self.sys.settings()
     }
 
@@ -522,6 +527,7 @@ impl ShapeApp {
                 "measures" => self.show_measures = v.trim() != "0",
                 "wheel" => self.wheel = if v.trim() == "visio" { Wheel::Visio } else { Wheel::Cad },
                 "dlang" => self.default_english = v.trim() != "de",
+                "dlogo" => self.default_logo = v.trim().replace("%3B", ";").replace("%25", "%"),
                 "dfmt" => self.default_date = frames::DateFmt::from_code(v.trim()),
                 "keeptool" => self.keep_tool = v.trim() == "1",
                 "tkind" => self.tdatax.kind = table::Kind::from_ext(v.trim()).unwrap_or_default(),
@@ -547,6 +553,10 @@ impl ShapeApp {
         // The drawing open at start is a new one.
         self.doc.english = self.default_english;
         self.doc.date_fmt = self.default_date;
+        if let Some((id, px)) = pictures::load_logo(std::path::Path::new(self.default_logo.trim())) {
+            self.doc.logo = id;
+            self.doc.logo_px = px;
+        }
         // Switches that are newer than the stored settings start with their default.
         if let Some(mut toggles) = stored {
             // Snapping to shape points (0.5): on once for settings from before.
@@ -900,6 +910,7 @@ impl ShapeApp {
                 self.link_hop = true;
             }
             "insert.picture" => self.insert_picture_dialog(),
+            "insert.logo" => self.insert_logo_placeholder(),
             "insert.crop" => self.start_crop(),
             "shape.connect" => self.connect_selected(),
             "tool.text_block" => self.set_tb_tool(true),

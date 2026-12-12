@@ -116,6 +116,10 @@ pub struct Shape {
     /// Sits in this corner of the frame (a title block), following the page and the frame.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dock: Option<crate::frames::Dock>,
+    /// A logo placeholder: shows the drawing's logo (fitted, centred) in its box, nothing when
+    /// the drawing has none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub logo: bool,
 }
 
 fn is_unlocked(l: &crate::sheet::Lock) -> bool {
@@ -356,6 +360,7 @@ impl Shape {
                 special: Default::default(),
                 frame: None,
                 dock: None,
+                logo: false,
             },
         }
     }
@@ -395,6 +400,7 @@ impl Shape {
                 special: Default::default(),
                 frame: None,
                 dock: None,
+                logo: false,
         }
     }
 
