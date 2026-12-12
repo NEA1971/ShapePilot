@@ -344,7 +344,7 @@ impl ShapeApp {
 
     /// Drawing properties for a new drawing: language, date format and logo as set in Optionen.
     pub(crate) fn new_props(&self) -> crate::frames::DocProps {
-        let mut p = crate::frames::DocProps { english: self.default_english, date_fmt: self.default_date, ..Default::default() };
+        let mut p = crate::frames::DocProps { english: self.default_english, date_fmt: self.default_date, oldest_top: self.default_oldest_top, ..Default::default() };
         if let Some((id, px)) = load_logo(std::path::Path::new(self.default_logo.trim())) {
             p.logo = id;
             p.logo_px = px;

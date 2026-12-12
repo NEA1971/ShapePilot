@@ -614,7 +614,7 @@ pub const TABS: &[Tab] = &[
                 title: "grp.page_setup",
                 items: &[Large("page.size"), Small(&["page.orientation", "page.rotate", "page.scale"]), Small(&["page.units"])],
             },
-            Group { title: "grp.background_frame", items: &[Small(&["page.background", "page.frame"])] },
+            Group { title: "grp.background_frame", items: &[Small(&["page.background"])] },
         ],
     },
     Tab {
@@ -1100,6 +1100,8 @@ mod tests {
         }
         // Paging through the pages: their keys, the page tabs and the classic Page menu.
         elsewhere.extend_from_slice(&["page.prev", "page.next"]);
+        // The frame: double-click on its band, Object Properties › Frame and the classic menu.
+        elsewhere.push("page.frame");
         // Reached through the status bar switches' menus.
         for t in STATUS_TOGGLES {
             elsewhere.extend_from_slice(toggle_options(t));

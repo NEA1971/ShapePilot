@@ -248,6 +248,19 @@ impl Env for ShapeEnv<'_> {
                 }
             }
             "DATETIME" => Value::Date(self.now),
+            // A text in German or English, by the language of the drawing.
+            "LANG" => {
+                let i = usize::from(self.props.english);
+                args.get(i).or(args.first()).cloned().unwrap_or(Value::Str(String::new()))
+            }
+            // A field of the revision list: row (1 = top), field, rows of the table (default 3).
+            "REVISION" => {
+                let row = args.first().map(|a| a.text(false)).and_then(|t| t.trim().parse::<f64>().ok()).filter(|x| x.is_finite() && *x >= 1.0)? as usize;
+                let key = args.get(1).map(|a| a.text(false)).unwrap_or_default().trim().to_ascii_lowercase();
+                let rows = args.get(2).map(|a| a.text(false)).and_then(|t| t.trim().parse::<f64>().ok()).filter(|x| x.is_finite() && *x >= 1.0).map_or(3, |x| x.min(500.0) as usize);
+                let r = crate::frames::revision_in_row(&self.props.revisions, row, rows, self.props.oldest_top);
+                Value::Str(r.and_then(|r| r.field(&key)).unwrap_or_default().to_string())
+            }
             "SHAPE" => {
                 let k = args.first().map(|a| a.text(false)).unwrap_or_default().trim().to_ascii_lowercase();
                 match k.as_str() {
@@ -1155,7 +1168,9 @@ impl ShapeApp {
                     "number",
                     "project",
                     "author",
+                    "checker",
                     "approved",
+                    "organisation",
                     "department",
                     "techref",
                     "doctype",
@@ -1169,6 +1184,8 @@ impl ShapeApp {
                 .iter()
                 .map(|k| (t(&format!("prop.{k}")), format!("DOCPROPERTY(\"{k}\")"), String::new()))
                 .chain(std::iter::once(f("fld.filename", "DOCPROPERTY(\"filename\")", "")))
+                .chain(["version", "description", "date", "name"].iter().map(|k| (t("fld.revision").replace("{}", &t(&format!("rev.{k}"))), format!("REVISION(1; \"{k}\"; 3)"), String::new())))
+                .chain(std::iter::once(f("fld.lang", "LANG(\"Deutsch\"; \"English\")", "")))
                 .collect(),
             ),
             3 => vec![f("fld.datetime", "DATETIME(\"now\")", "dd.MM.yyyy HH:mm")],

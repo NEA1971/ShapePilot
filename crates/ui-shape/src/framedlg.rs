@@ -300,6 +300,40 @@ impl ShapeApp {
                 });
                 ui.end_row();
             });
+            // The revision list (oldest first; the first is the initial version).
+            ui.separator();
+            ui.strong(tr(lang, "rev.title"));
+            let mut remove = None;
+            egui::ScrollArea::vertical().id_salt("sp_props_rev").max_height(160.0).show(ui, |ui| {
+                egui::Grid::new("sp_props_rev_grid").num_columns(5).spacing([6.0, 3.0]).show(ui, |ui| {
+                    for k in ["rev.version", "rev.description", "rev.date", "rev.name"] {
+                        ui.label(RichText::new(tr(lang, k)).small());
+                    }
+                    ui.end_row();
+                    for (i, r) in p.revisions.iter_mut().enumerate() {
+                        ui.add(egui::TextEdit::singleline(&mut r.version).desired_width(50.0));
+                        ui.add(egui::TextEdit::singleline(&mut r.description).desired_width(220.0));
+                        ui.add(egui::TextEdit::singleline(&mut r.date).desired_width(80.0));
+                        ui.add(egui::TextEdit::singleline(&mut r.name).desired_width(70.0));
+                        if ui.small_button("×").on_hover_text(tr(lang, "rev.remove")).clicked() {
+                            remove = Some(i);
+                        }
+                        ui.end_row();
+                    }
+                });
+            });
+            if let Some(i) = remove {
+                p.revisions.remove(i);
+            }
+            ui.horizontal(|ui| {
+                if ui.button(tr(lang, "rev.add")).clicked() && p.revisions.len() < 500 {
+                    p.revisions.push(frames::Revision::default());
+                }
+                ui.label(tr(lang, "rev.order"));
+                ui.radio_value(&mut p.oldest_top, false, tr(lang, "rev.newest_top"));
+                ui.radio_value(&mut p.oldest_top, true, tr(lang, "rev.oldest_top"));
+            });
+            ui.label(RichText::new(tr(lang, "rev.hint")).small().weak());
             ui.label(RichText::new(tr(lang, "prop.hint")).small().weak());
             ui.separator();
             ui.horizontal(|ui| {
@@ -325,6 +359,12 @@ impl ShapeApp {
                 }
             }
             p.notice.truncate(2000);
+            p.revisions.truncate(500);
+            for r in &mut p.revisions {
+                for v in [&mut r.version, &mut r.description, &mut r.date, &mut r.name] {
+                    v.truncate(200);
+                }
+            }
             self.doc = p.clone();
         }
         if open && !close {

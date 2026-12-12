@@ -80,6 +80,8 @@ pub struct Settings {
     pub upd_old: crate::updates::OldFile,
     /// The logo file new drawings get (empty: none).
     pub default_logo: String,
+    /// Revision tables of new drawings show the oldest at the top.
+    pub default_oldest_top: bool,
     /// "Auswählen…" for that logo was clicked (the file dialog opens after the window).
     pub pick_logo: bool,
 }
@@ -565,6 +567,7 @@ impl ShapeApp {
             upd_mode: self.sys.upd_mode,
             upd_old: self.sys.upd_old,
             default_logo: self.default_logo.clone(),
+            default_oldest_top: self.default_oldest_top,
             pick_logo: false,
         })));
     }
@@ -779,6 +782,12 @@ impl ShapeApp {
                                 }
                             });
                             ui.end_row();
+                            ui.label(tr(lang, "rev.default_order"));
+                            ui.horizontal(|ui| {
+                                ui.radio_value(&mut st.default_oldest_top, false, tr(lang, "rev.newest_top"));
+                                ui.radio_value(&mut st.default_oldest_top, true, tr(lang, "rev.oldest_top"));
+                            });
+                            ui.end_row();
                         });
                     }
                     Tab::Keys => {
@@ -856,6 +865,7 @@ impl ShapeApp {
         self.sys.upd_mode = st.upd_mode;
         self.sys.upd_old = st.upd_old;
         self.default_logo = st.default_logo.trim().to_string();
+        self.default_oldest_top = st.default_oldest_top;
     }
 
     /// While a command waits for its new key: take the next key press.

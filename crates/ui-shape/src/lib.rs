@@ -175,6 +175,8 @@ pub struct ShapeApp {
     pub default_english: bool,
     /// The logo file new drawings get (Optionen; empty: none).
     pub default_logo: String,
+    /// Revision tables of new drawings show the oldest at the top (Optionen).
+    pub default_oldest_top: bool,
     pub default_date: frames::DateFmt,
     /// View, pointer and drag state of the drawing area.
     canvas: canvas::Canvas,
@@ -339,6 +341,7 @@ impl ShapeApp {
             wheel: Wheel::default(),
             default_english: true,
             default_logo: String::new(),
+            default_oldest_top: false,
             default_date: frames::DateFmt::Iso,
             canvas: canvas::Canvas::default(),
             dialog: None,
@@ -489,7 +492,9 @@ impl ShapeApp {
             self.rot_step,
             keys::to_setting(&keys::overrides()),
             self.tdatax.kind.ext()
-        ) + ";dlogo="
+        ) + ";drevold="
+            + if self.default_oldest_top { "1" } else { "0" }
+            + ";dlogo="
             + &self.default_logo.replace('%', "%25").replace(';', "%3B")
             + ";"
             + &self.sys.settings()
@@ -527,6 +532,7 @@ impl ShapeApp {
                 "measures" => self.show_measures = v.trim() != "0",
                 "wheel" => self.wheel = if v.trim() == "visio" { Wheel::Visio } else { Wheel::Cad },
                 "dlang" => self.default_english = v.trim() != "de",
+                "drevold" => self.default_oldest_top = v.trim() == "1",
                 "dlogo" => self.default_logo = v.trim().replace("%3B", ";").replace("%25", "%"),
                 "dfmt" => self.default_date = frames::DateFmt::from_code(v.trim()),
                 "keeptool" => self.keep_tool = v.trim() == "1",
@@ -553,6 +559,7 @@ impl ShapeApp {
         // The drawing open at start is a new one.
         self.doc.english = self.default_english;
         self.doc.date_fmt = self.default_date;
+        self.doc.oldest_top = self.default_oldest_top;
         if let Some((id, px)) = pictures::load_logo(std::path::Path::new(self.default_logo.trim())) {
             self.doc.logo = id;
             self.doc.logo_px = px;

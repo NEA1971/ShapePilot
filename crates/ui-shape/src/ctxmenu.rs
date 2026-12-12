@@ -171,7 +171,7 @@ impl ShapeApp {
             self.menu_cmd(ui, id, &mut chosen);
         }
         ui.separator();
-        for id in ["file.page_setup", "page.frame", "tools.ruler_grid"] {
+        for id in ["file.page_setup", "tools.ruler_grid"] {
             self.menu_cmd(ui, id, &mut chosen);
         }
         ui.separator();

@@ -370,18 +370,11 @@ impl ShapeApp {
                                     ui.close();
                                 }
                                 ui.separator();
-                                ui.menu_button(tr(lang, "setup.menu"), |ui| {
-                                    if ui.button(tr(lang, "setup.format")).clicked() {
-                                        acts.push(TabAct::Switch(i));
-                                        acts.push(TabAct::Setup(true));
-                                        ui.close();
-                                    }
-                                    if ui.button(tr(lang, "setup.frame")).clicked() {
-                                        acts.push(TabAct::Switch(i));
-                                        acts.push(TabAct::Setup(false));
-                                        ui.close();
-                                    }
-                                });
+                                if ui.button(tr(lang, "setup.format")).clicked() {
+                                    acts.push(TabAct::Switch(i));
+                                    acts.push(TabAct::Setup(true));
+                                    ui.close();
+                                }
                             });
                         }
                     });

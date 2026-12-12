@@ -427,11 +427,56 @@ pub struct DocProps {
     pub logo: String,
     /// Size of the logo in pixels.
     pub logo_px: (u32, u32),
+    /// The revision list, oldest first (the first is the initial version).
+    pub revisions: Vec<Revision>,
+    /// Revision tables show the oldest at the top (default: the newest).
+    pub oldest_top: bool,
     /// Legal notice (copyright etc.), may have several lines.
     pub notice: String,
     /// Language of the printed texts (title block labels).
     pub english: bool,
     pub date_fmt: DateFmt,
+}
+
+/// One entry of the revision list.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Revision {
+    pub version: String,
+    pub description: String,
+    pub date: String,
+    pub name: String,
+}
+
+impl Revision {
+    /// Field `key` (version, description, date, name).
+    pub fn field(&self, key: &str) -> Option<&str> {
+        Some(match key {
+            "version" => &self.version,
+            "description" => &self.description,
+            "date" => &self.date,
+            "name" => &self.name,
+            _ => return None,
+        })
+    }
+}
+
+/// The revision shown in row `row` (1 = top) of a revision table with `rows` rows: with more
+/// revisions than rows, the initial version and the newest ones; newest at the top unless
+/// `oldest_top`.
+pub fn revision_in_row(list: &[Revision], row: usize, rows: usize, oldest_top: bool) -> Option<&Revision> {
+    let rows = rows.max(1);
+    let mut shown: Vec<&Revision> = if list.len() <= rows {
+        list.iter().collect()
+    } else if rows == 1 {
+        list.last().into_iter().collect()
+    } else {
+        list.first().into_iter().chain(list[list.len() - (rows - 1)..].iter()).collect()
+    };
+    if !oldest_top {
+        shown.reverse();
+    }
+    shown.get(row.checked_sub(1)?).copied()
 }
 
 /// The editable drawing properties: (field key, text id).
@@ -788,6 +833,12 @@ fn label_text(id: &str, english: bool) -> String {
     LABELS.iter().find(|l| l.0 == id).map(|l| if english { l.2 } else { l.1 }).unwrap_or(id).to_string()
 }
 
+/// The formula of a title block label: its German or English text, by the drawing's language.
+pub fn lang_formula(id: &str) -> String {
+    let (de, en) = LABELS.iter().find(|l| l.0 == id).map_or((id, id), |l| (l.1, l.2));
+    format!("LANG(\"{}\"; \"{}\")", de.replace('"', "\"\""), en.replace('"', "\"\""))
+}
+
 /// The formula of title block field `key`: a page value or a drawing property.
 pub fn field_formula(key: &str) -> String {
     match key {
@@ -840,8 +891,12 @@ pub fn title_block(kind: TitleKind, english: bool) -> Option<crate::shapes::Shap
         r.style.line = Some(ink);
         r.style.line_w = 0.25;
         members.push(r);
+        // The label follows the language of the drawing.
         let mut l = cell_text((x0 + 1.0, y1 - 1.0 - small * 1.3), (x1 - 1.0, y1 - 1.0), small, true);
-        l.text = label_text(c.label, english);
+        let field = crate::rich::TextField { id: 1, formula: lang_formula(c.label), format: String::new() };
+        let mut text = String::new();
+        l.rich.insert_field(&mut text, 0, &label_text(c.label, english), field);
+        l.text = text;
         members.push(l);
         let mut v = cell_text((x0 + 1.0, y0 + 1.0), (x1 - 1.0, y0 + 1.0 + big * 1.3), big, false);
         let field = crate::rich::TextField { id: 1, formula: field_formula(c.key), format: String::new() };
@@ -1036,6 +1091,19 @@ mod tests {
         fit_layout(&mut shapes, (297.0, 210.0));
         let b = shapes[0].bounds();
         assert!((b.2 - (297.0 - f64::from(DOCK_INSET))).abs() < 1e-6 && (b.1 - f64::from(DOCK_INSET)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn revision_tables_show_the_initial_and_the_newest() {
+        let r = |v: &str| Revision { version: v.into(), ..Revision::default() };
+        let list: Vec<Revision> = ["1", "2", "3", "4", "5"].iter().map(|v| r(v)).collect();
+        let rows = |n: usize, oldest: bool| (1..=n).map(|i| revision_in_row(&list, i, n, oldest).map(|x| x.version.clone()).unwrap_or_default()).collect::<Vec<_>>();
+        assert_eq!(rows(3, false), ["5", "4", "1"]);
+        assert_eq!(rows(3, true), ["1", "4", "5"]);
+        assert_eq!(rows(6, false), ["5", "4", "3", "2", "1", ""]);
+        assert_eq!(rows(1, false), ["5"]);
+        assert!(revision_in_row(&list, 0, 3, false).is_none());
+        assert_eq!(lang_formula("tb.sheet"), "LANG(\"Blatt\"; \"Sheet\")");
     }
 
     #[test]
