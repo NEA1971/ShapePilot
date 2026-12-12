@@ -1048,11 +1048,12 @@ mod tests {
         let mut empty = g.clone();
         put_logo(&mut empty, "", (0, 0));
         assert!(empty.children[0].image.is_none() && empty.children[0].style.line.is_none());
+        let before = g.children[0].pin;
         put_logo(&mut g, "0123456789abcdef.png", (200, 100));
         let c = &g.children[0];
         assert!(c.image.is_some());
         assert!((c.w - 20.0).abs() < 1e-9 && (c.h - 10.0).abs() < 1e-9, "fitted: {} × {}", c.w, c.h);
-        assert!((c.pin.0 - 20.0).abs() < 1e-9 && (c.pin.1 - 5.0).abs() < 1e-9, "centred");
+        assert_eq!(c.pin, before, "centred where the box was");
     }
 
     #[test]
