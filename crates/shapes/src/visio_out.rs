@@ -1651,7 +1651,10 @@ mod tests {
         let pic = got.iter().find_map(|s| s.image.clone()).unwrap_or_default();
         assert!((pic.crop[0] - 0.25).abs() < 1e-6);
         assert!(got.iter().any(|s| s.kind == Kind::Group && s.children.len() == 2));
-        assert!(got.iter().any(|s| s.text.contains("Blatt")), "background shapes come along");
+        // The background page comes back as a background sheet behind the page.
+        let sheet = d.pages.iter().find(|p| p.settings.bg_sheet != 0).unwrap_or_else(|| panic!("background sheet"));
+        assert_eq!(d.pages[0].settings.background.as_ref().map(|b| b.sheet), Some(sheet.settings.bg_sheet));
+        assert!(sheet.shapes.iter().any(|s| s.text.contains("Blatt")), "background shapes come along");
         let holed = got.iter().find(|s| s.style.fill == Some([200, 0, 0])).unwrap_or_else(|| panic!("polygon with a hole"));
         assert_eq!(holed.hole_paths().len(), 1, "the hole comes back");
         assert!(!holed.hit((170.0, 23.0), 0.1) && holed.hit((155.0, 15.0), 0.1), "a click into the hole misses");
