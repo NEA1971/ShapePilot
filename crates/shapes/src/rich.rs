@@ -570,7 +570,8 @@ impl Rich {
                 Some(f) => {
                     self.replace(text, a, b, "");
                     let id = self.next_field_id();
-                    self.insert_field(text, a, " ", TextField { id, formula: f, format: String::new() });
+                    // A placeholder that cannot blend with the text around (the value comes next).
+                    self.insert_field(text, a, "\u{2026}", TextField { id, formula: f, format: String::new() });
                 }
                 None => self.replace(text, a, b, &plain),
             }
@@ -846,7 +847,7 @@ mod tests {
         let mut r = Rich::default();
         let mut t = String::from("Seite {PAGEPROPERTY(\"pageno\")} von {x} {{y}}");
         assert!(r.braces_to_fields(&mut t, &|f| f.contains('(')));
-        assert_eq!(t, "Seite   von {x} {y}");
+        assert_eq!(t, "Seite \u{2026} von {x} {y}");
         let f = r.fields(t.chars().count());
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].0, 6);
