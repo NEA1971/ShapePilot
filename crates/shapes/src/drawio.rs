@@ -987,8 +987,9 @@ fn read_model(model: &Node, name: String, base: &crate::page::PageSettings, opts
         w_px = ((x1 + sx) / pw).ceil().clamp(1.0, 50.0) * pw;
         h_px = ((y1 + sy) / ph).ceil().clamp(1.0, 50.0) * ph;
     }
-    pg.height = h_px * K;
     let mut settings = settings_for(base, w_px * K, h_px * K);
+    // y is flipped against the page as set (a standard size may differ from px × 0.254 a little).
+    pg.height = f64::from(settings.size_mm().1);
     let layered = layers.len() > 1;
     let mut shapes: Vec<Shape> = Vec::new();
     for (n, &l) in layers.iter().enumerate() {
