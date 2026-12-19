@@ -205,7 +205,7 @@ impl ShapeApp {
                 Some(mode) => crate::output::styled(one, mode),
                 None => one.clone(),
             };
-            crate::format::paint_shape_jumping(p2, &one, map, z, &self.fonts, false, exact, None);
+            crate::format::paint_shape_jumping(p2, &one, &|q: P| map(q), z, &self.fonts, false, exact, None);
             if one.viewport.is_some() {
                 self.paint_viewport(p2, &one, map, z, print, exact, src, depth + 1);
             }

@@ -146,7 +146,7 @@ impl ShapeApp {
                 Some(mode) => crate::output::styled(&s, mode),
                 None => s,
             };
-            crate::format::paint_shape_jumping(painter, &s, to, zoom, &self.fonts, false, exact, None);
+            crate::format::paint_shape_jumping(painter, &s, &|q: P| to(q), zoom, &self.fonts, false, exact, None);
         } else if b.sheet != 0
             && let Some((_, j, _)) = self.bg_sheets().into_iter().find(|(id, j, _)| *id == b.sheet && *j != page)
         {
