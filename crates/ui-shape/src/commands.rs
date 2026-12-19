@@ -25,6 +25,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("file.close", "x"),
     c("file.export", "file-output"),
     c("file.export_visio", "file-output"),
+    c("file.export_drawio", "file-output"),
     c("file.page_setup", "file-cog"),
     c("file.print", "printer"),
     c("file.properties", "info"),
@@ -143,6 +144,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("insert.picture", "image"),
     c("insert.logo", "stamp"),
     c("insert.viewport", "app-window"),
+    c("insert.drawio", "file-input"),
     c("view.views", "scan-search"),
     c("insert.cad", "drafting-compass"),
     c("insert.crop", "crop"),
@@ -273,6 +275,7 @@ pub fn is_active(id: &str) -> bool {
                 | "file.close"
                 | "file.export"
                 | "file.export_visio"
+                | "file.export_drawio"
                 | "file.print"
                 | "help.about"
                 | "help.commands"
@@ -406,6 +409,7 @@ pub fn is_active(id: &str) -> bool {
                 | "insert.picture"
                 | "insert.logo"
                 | "insert.viewport"
+                | "insert.drawio"
                 | "view.views"
                 | "insert.crop"
                 | "page.frame"
@@ -603,7 +607,7 @@ pub const TABS: &[Tab] = &[
     Tab {
         title: "tab.insert",
         groups: &[
-            Group { title: "grp.pages", items: &[Large("insert.page"), Small(&["page.duplicate"])] },
+            Group { title: "grp.pages", items: &[Large("insert.page"), Small(&["page.duplicate", "insert.drawio"])] },
             Group { title: "grp.graphics", items: &[Large("insert.picture"), Large("insert.cad"), Small(&["insert.crop", "insert.logo", "insert.viewport"])] },
             Group { title: "grp.text", items: &[Large("insert.textbox"), Small(&["insert.field"])] },
             Group { title: "grp.links", items: &[Large("insert.hyperlink")] },
@@ -715,6 +719,7 @@ pub const BACKSTAGE: &[Option<&str>] = &[
     Some("file.save_template"),
     Some("file.export"),
     Some("file.export_visio"),
+    Some("file.export_drawio"),
     Some("file.close"),
     None,
     Some("file.page_setup"),
@@ -752,7 +757,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("file.save"),
             M("file.save_as"),
             M("file.save_template"),
-            Sub("menu.export", &[M("file.export"), M("file.export_visio")]),
+            Sub("menu.export", &[M("file.export"), M("file.export_visio"), M("file.export_drawio")]),
             S,
             M("file.close"),
             S,
@@ -823,6 +828,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
         &[
             M("insert.page"),
             M("page.duplicate"),
+            M("insert.drawio"),
             S,
             M("insert.picture"),
             M("insert.logo"),

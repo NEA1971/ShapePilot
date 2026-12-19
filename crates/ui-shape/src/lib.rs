@@ -36,6 +36,7 @@ mod framedlg;
 mod viewport;
 mod background;
 pub use cadcraft_shapes::doc;
+pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::formula;
 pub use cadcraft_shapes::frames;
 pub use cadcraft_shapes::glue;
@@ -902,6 +903,10 @@ impl ShapeApp {
                 self.backstage = false;
                 self.export_visio();
             }
+            "file.export_drawio" => {
+                self.backstage = false;
+                self.export_drawio();
+            }
             "file.print" => {
                 self.backstage = false;
                 self.open_print_dialog();
@@ -1054,6 +1059,7 @@ impl ShapeApp {
             "edit.select_all" => self.select_all_shapes(),
             "tools.snap" => self.open_dialog(id),
             "insert.page" => self.add_page(),
+            "insert.drawio" => self.insert_drawio(),
             "page.frame" => self.open_setup(false),
             "file.properties" => self.props_dlg = Some(self.doc.clone()),
             "view.zoom_in" => self.zoom_center(1.25),

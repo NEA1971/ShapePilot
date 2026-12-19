@@ -593,8 +593,9 @@ impl ShapeApp {
                     dir: self.files.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)),
                     name: String::new(),
                     filters: vec![
-                        (self.t("file.filter_any"), vec![doc::EXT.into(), doc::TEMPLATE_EXT.into(), doc::VISIO_EXT.into()]),
+                        (self.t("file.filter_any"), vec![doc::EXT.into(), doc::TEMPLATE_EXT.into(), doc::VISIO_EXT.into(), "drawio".into(), "dio".into(), "xml".into()]),
                         (self.t("file.filter_visio"), vec![doc::VISIO_EXT.into()]),
+                        (self.t("file.filter_drawio"), doc::DRAWIO_EXTS.iter().map(|e| (*e).to_string()).collect()),
                     ],
                 };
                 if let Some(p) = self.ask_file(&ask) {
@@ -625,6 +626,10 @@ impl ShapeApp {
     pub(crate) fn open_path(&mut self, p: &Path, as_template: bool) {
         if doc::is_visio(p) {
             self.open_visio(p);
+            return;
+        }
+        if doc::is_drawio(p) {
+            self.open_drawio(p);
             return;
         }
         if !as_template && !doc::is_template(p) && lock_state(p) == LockState::Other {
@@ -679,6 +684,113 @@ impl ShapeApp {
                     .replace("{c}", &rep.connectors.to_string())
                     .replace("{g}", &rep.glued.to_string())
                     .replace("{b}", &rep.pictures.to_string());
+                self.set_status(msg);
+            }
+            Err(e) => {
+                self.files.error = Some(format!("{}\n{}\n{e}", self.t("file.open_failed"), p.display()));
+            }
+        }
+    }
+
+    /// Read a draw.io file into pages (one per draw.io page).
+    fn read_drawio(&self, p: &Path) -> Result<(Vec<crate::drawio::DrawioPage>, crate::drawio::ReadReport), String> {
+        let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
+        if !crate::drawio::looks_like_drawio(&bytes) {
+            return Err(self.t("drawio.not_drawio"));
+        }
+        let svg = |b: &[u8]| crate::pictures::svg_png(b);
+        let (picture, layer, page) = (self.t("st.picture"), self.t("drawio.layer"), tr(self.lang, "page.prefix").to_string());
+        let opts = crate::drawio::ReadOpts { picture: &picture, layer: &layer, page: &page, svg: &svg };
+        crate::drawio::read(&bytes, &self.default_page, &opts)
+    }
+
+    /// The status line after reading a draw.io file.
+    fn drawio_message(&self, id: &str, p: &Path, rep: &crate::drawio::ReadReport) -> String {
+        let mut msg = self
+            .t(id)
+            .replace("{f}", &file_name(p))
+            .replace("{p}", &rep.pages.to_string())
+            .replace("{s}", &rep.shapes.to_string())
+            .replace("{c}", &rep.connectors.to_string())
+            .replace("{g}", &rep.glued.to_string());
+        if rep.pictures > 0 {
+            msg.push_str(" · ");
+            msg.push_str(&self.t("drawio.pictures").replace("{n}", &rep.pictures.to_string()));
+        }
+        if rep.unknown > 0 {
+            msg.push_str(" · ");
+            msg.push_str(&self.t("drawio.unknown").replace("{n}", &rep.unknown.to_string()));
+        }
+        msg
+    }
+
+    /// Open a draw.io drawing: it becomes a new ShapePilot drawing, one page per draw.io page;
+    /// the draw.io file stays as it is.
+    pub(crate) fn open_drawio(&mut self, p: &Path) {
+        match self.read_drawio(p) {
+            Ok((pages, rep)) => {
+                let pages = pages
+                    .into_iter()
+                    .map(|pg| crate::doc::PageFile { name: pg.name, settings: pg.settings, frame: None, view: None, shapes: pg.shapes })
+                    .collect();
+                let mut d = crate::doc::Drawing { pages, ..crate::doc::Drawing::default() };
+                d.meta.props = self.new_props();
+                self.load_drawing(d, None);
+                self.remove_recovery();
+                self.release_lock();
+                self.files.imported = Some(p.to_path_buf());
+                self.files.saved = Some(String::new());
+                self.files.dirty = true;
+                let msg = self.drawio_message("drawio.opened", p, &rep);
+                self.set_status(msg);
+            }
+            Err(e) => {
+                self.files.error = Some(format!("{}\n{}\n{e}", self.t("file.open_failed"), p.display()));
+            }
+        }
+    }
+
+    /// Einfügen › draw.io-Zeichnung…: its pages come in after the active page.
+    pub(crate) fn insert_drawio(&mut self) {
+        let ask = FileAsk {
+            save: false,
+            title: self.t("insert.drawio"),
+            dir: self.files.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)),
+            name: String::new(),
+            filters: vec![(self.t("file.filter_drawio"), doc::DRAWIO_EXTS.iter().map(|e| (*e).to_string()).collect())],
+        };
+        let Some(p) = self.ask_file(&ask) else { return };
+        match self.read_drawio(&p) {
+            Ok((pages, rep)) => {
+                if self.pages.len() + pages.len() > 999 {
+                    self.files.error = Some(self.t("drawio.too_many"));
+                    return;
+                }
+                self.tab_sel.clear();
+                self.sync_page();
+                let mut at = (self.current + 1).min(self.pages.len());
+                let first = at;
+                for pg in pages {
+                    let mut shapes = pg.shapes;
+                    self.fresh_copy_names(&mut shapes);
+                    let top = shapes.iter().map(crate::shapes::Shape::max_id).max().unwrap_or(0);
+                    self.next_id = self.next_id.max(top);
+                    let base = pg.name;
+                    let name = if self.pages.iter().any(|e| e.name == base) {
+                        (2..).map(|n| format!("{base} ({n})")).find(|n| !self.pages.iter().any(|e| &e.name == n)).unwrap_or(base)
+                    } else {
+                        base
+                    };
+                    self.pages.insert(at, crate::pages::PageEntry { name, settings: pg.settings, shapes, ..crate::pages::PageEntry::default() });
+                    at += 1;
+                }
+                self.current = first;
+                self.page = self.pages[first].settings.clone();
+                self.load_page_shapes();
+                self.canvas.fit = Some(crate::canvas::Fit::WholePage);
+                self.canvas.selected = None;
+                self.files.dirty = true;
+                let msg = self.drawio_message("drawio.inserted", &p, &rep);
                 self.set_status(msg);
             }
             Err(e) => {
@@ -1376,33 +1488,16 @@ mod tests {
 }
 
 impl ShapeApp {
-    /// Datei › Als Visio-Zeichnung exportieren: all pages as a .vsdx; frames go out as shapes.
-    pub(crate) fn export_visio(&mut self) {
-        let d = self.drawing();
-        let dir = self.files.path.as_ref().or(self.files.imported.as_ref()).and_then(|p| p.parent().map(Path::to_path_buf));
-        let stem = self
-            .files
-            .path
-            .as_ref()
-            .or(self.files.imported.as_ref())
-            .and_then(|p| p.file_stem())
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| self.t("file.untitled"));
-        let ask = FileAsk {
-            save: true,
-            title: self.t("file.export_visio"),
-            dir,
-            name: format!("{stem}.vsdx"),
-            filters: vec![(self.t("file.filter_visio"), vec!["vsdx".into()])],
-        };
-        let Some(path) = self.ask_file(&ask) else { return };
-        let path = with_ext(path, "vsdx");
+    /// The shapes of every page as they go out to Visio or draw.io: frames as groups of their
+    /// lines and texts, a picture behind the page at the very back, viewports as pictures, logos
+    /// filled in, shapes hidden by a formula left out, names as shown.
+    fn export_shapes(&self, d: &Drawing) -> Vec<Vec<crate::shapes::Shape>> {
         // A frame goes out as a group of its lines and texts on its page; title blocks are
         // shapes anyway.
         let lang = self.doc_lang();
-        // Text along an outline: Visio has none, so each character becomes a turned text shape.
-        let (styles, protect) = (self.styles.clone(), self.protect);
-        let converted: Vec<Vec<crate::shapes::Shape>> = d
+        // Text along an outline: Visio and draw.io have none, so each character becomes a turned
+        // text shape.
+        d
             .pages
             .iter()
             .enumerate()
@@ -1467,7 +1562,32 @@ impl ShapeApp {
                 self.name_all(&mut v);
                 v
             })
-            .collect();
+            .collect()
+    }
+
+    /// Datei › Als Visio-Zeichnung exportieren: all pages as a .vsdx; frames go out as shapes.
+    pub(crate) fn export_visio(&mut self) {
+        let d = self.drawing();
+        let dir = self.files.path.as_ref().or(self.files.imported.as_ref()).and_then(|p| p.parent().map(Path::to_path_buf));
+        let stem = self
+            .files
+            .path
+            .as_ref()
+            .or(self.files.imported.as_ref())
+            .and_then(|p| p.file_stem())
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| self.t("file.untitled"));
+        let ask = FileAsk {
+            save: true,
+            title: self.t("file.export_visio"),
+            dir,
+            name: format!("{stem}.vsdx"),
+            filters: vec![(self.t("file.filter_visio"), vec!["vsdx".into()])],
+        };
+        let Some(path) = self.ask_file(&ask) else { return };
+        let path = with_ext(path, "vsdx");
+        let (styles, protect) = (self.styles.clone(), self.protect);
+        let converted = self.export_shapes(&d);
         // Background sheets become Visio background pages behind the pages that use them.
         let mut backs: Vec<cadcraft_shapes::visio_out::OutBack> = Vec::new();
         let mut back_of: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
@@ -1516,6 +1636,83 @@ impl ShapeApp {
                 Err(e) => self.files.error = Some(format!("{}\n{}\n{e}", self.t("visio.export_failed"), path.display())),
             },
             Err(e) => self.files.error = Some(format!("{}\n{e}", self.t("visio.export_failed"))),
+        }
+    }
+
+    /// Datei › Exportieren › draw.io: all pages as an uncompressed .drawio file; frames, title
+    /// blocks, viewports and backgrounds go out as plain shapes and pictures, formulas as their
+    /// values.
+    pub(crate) fn export_drawio(&mut self) {
+        let d = self.drawing();
+        let dir = self.files.path.as_ref().or(self.files.imported.as_ref()).and_then(|p| p.parent().map(Path::to_path_buf));
+        let stem = self
+            .files
+            .path
+            .as_ref()
+            .or(self.files.imported.as_ref())
+            .and_then(|p| p.file_stem())
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| self.t("file.untitled"));
+        let ask = FileAsk {
+            save: true,
+            title: self.t("file.export_drawio"),
+            dir,
+            name: format!("{stem}.drawio"),
+            filters: vec![(self.t("file.filter_drawio"), vec!["drawio".into()])],
+        };
+        let Some(path) = self.ask_file(&ask) else { return };
+        let path = with_ext(path, "drawio");
+        let converted = self.export_shapes(&d);
+        // The shapes of a background sheet lie at the back of the pages that use it.
+        let mut sheets: std::collections::HashMap<u64, &Vec<crate::shapes::Shape>> = std::collections::HashMap::new();
+        for (p, shapes) in d.pages.iter().zip(&converted) {
+            if p.settings.bg_sheet != 0 {
+                sheets.insert(p.settings.bg_sheet, shapes);
+            }
+        }
+        let mut pages: Vec<crate::drawio::DrawioPage> = Vec::new();
+        for (p, shapes) in d.pages.iter().zip(&converted) {
+            if p.settings.bg_sheet != 0 {
+                continue;
+            }
+            let mut v: Vec<crate::shapes::Shape> = Vec::new();
+            if let Some(back) = p.settings.background.as_ref().filter(|b| b.picture.is_none()).and_then(|b| sheets.get(&b.sheet)) {
+                let mut next = shapes.iter().map(crate::shapes::Shape::max_id).max().unwrap_or(0) + 1;
+                for s in back.iter() {
+                    // Fresh ids (the page's own may be the same); glue inside the sheet is let go.
+                    let mut c = s.clone();
+                    c.renumber(&mut next);
+                    c.link = c.link.take().map(|mut l| {
+                        l.begin = None;
+                        l.end = None;
+                        l
+                    });
+                    c.layers.clear();
+                    v.push(c);
+                }
+            }
+            v.extend(shapes.iter().cloned());
+            let mut settings = p.settings.clone();
+            settings.background = None;
+            pages.push(crate::drawio::DrawioPage { name: p.name.clone(), settings, shapes: v });
+        }
+        let to_png = |b: &[u8]| {
+            crate::pictures::rgba(b)
+                .and_then(|(px, (w, h))| crate::pictures::png_of(&egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px)))
+        };
+        let (xml, rep) = crate::drawio::write(&pages, &to_png);
+        match std::fs::write(&path, xml) {
+            Ok(()) => {
+                let msg = self
+                    .t("drawio.exported")
+                    .replace("{f}", &file_name(&path))
+                    .replace("{p}", &rep.pages.to_string())
+                    .replace("{s}", &rep.shapes.to_string())
+                    .replace("{c}", &rep.connectors.to_string())
+                    .replace("{b}", &rep.pictures.to_string());
+                self.status = Some(msg);
+            }
+            Err(e) => self.files.error = Some(format!("{}\n{}\n{e}", self.t("drawio.export_failed"), path.display())),
         }
     }
 }

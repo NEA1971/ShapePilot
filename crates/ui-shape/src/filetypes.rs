@@ -5,9 +5,10 @@
 
 use std::path::{Path, PathBuf};
 
-/// Whether ShapePilot (not the CAD interface) opens `p`: drawings, templates, stencils, Visio files.
+/// Whether ShapePilot (not the CAD interface) opens `p`: drawings, templates, stencils, Visio and
+/// draw.io files.
 pub fn opens_here(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["spdx", "sptx", "spss", "vsdx", "vssx"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["spdx", "sptx", "spss", "vsdx", "vssx", "drawio", "dio", "xml"].iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// The desktop id and icon name.

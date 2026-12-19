@@ -11,6 +11,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("file.save_template", "Speichert die Zeichnung als Vorlage (.sptx), aus der neue Zeichnungen entstehen.", "Saves the drawing as a template (.sptx) that new drawings start from."),
     ("file.close", "Schließt die Zeichnung; ungespeicherte Änderungen werden vorher abgefragt.", "Closes the drawing; unsaved changes are asked about first."),
     ("file.export", "Schreibt die Seiten als PDF, wahlweise in Farbe oder Schwarz-Weiß.", "Writes the pages as a PDF, in colour or black and white."),
+    ("file.export_drawio", "Schreibt die Zeichnung als draw.io-Datei (.drawio) mit Seiten, Ebenen, Shapes, Verbindern, Gruppen und Bildern; Rahmen, Ansichtsfenster und Hintergründe als einfache Shapes und Bilder.", "Writes the drawing as a draw.io file (.drawio) with pages, layers, shapes, connectors, groups and pictures; frames, viewports and backgrounds as plain shapes and pictures."),
     ("file.export_visio", "Schreibt die Zeichnung als Visio-Zeichnung (.vsdx) mit Seiten, Verbindern, Bildern und Shape-Daten.", "Writes the drawing as a Visio drawing (.vsdx) with pages, connectors, pictures and shape data."),
     ("file.page_setup", "Stellt Papierformat, Ausrichtung, Maßstab und Einheiten der Seite ein.", "Sets the paper size, orientation, scale and units of the page."),
     ("file.print", "Druckt die Zeichnung; Drucker, Papier und Seiten werden im Druckdialog gewählt.", "Prints the drawing; printer, paper and pages are chosen in the print dialog."),
@@ -124,6 +125,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("ops.offset", "Legt eine Kopie des Umrisses im eingegebenen Abstand nach innen und außen.", "Places copies of the outline at the entered distance inside and outside."),
     ("shape.connect", "Verbindet die markierten Shapes in der Reihenfolge der Auswahl mit Verbindern.", "Connects the selected shapes with connectors in the order they were selected."),
     // Einfügen und Seite
+    ("insert.drawio", "Fügt die Seiten einer draw.io-Zeichnung (.drawio, .xml) nach der aktuellen Seite ein.", "Inserts the pages of a draw.io drawing (.drawio, .xml) after the current page."),
     ("insert.page", "Fügt nach der aktuellen Seite eine neue Seite ein.", "Inserts a new page after the current one."),
     ("page.duplicate", "Legt eine Kopie der aktuellen Seite mit allen Shapes an.", "Makes a copy of the current page with all its shapes."),
     ("page.prev", "Wechselt zur vorigen Seite.", "Goes to the previous page."),

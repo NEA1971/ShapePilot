@@ -252,9 +252,19 @@ pub fn load_file(path: &Path) -> Result<(Drawing, Vec<String>), String> {
 /// Extension of Visio drawings (opened by import).
 pub const VISIO_EXT: &str = "vsdx";
 
-/// Whether `path` is a drawing or template by its extension (Visio drawings included).
+/// Extensions of draw.io drawings (opened by import; .xml only when it holds one).
+pub const DRAWIO_EXTS: [&str; 3] = ["drawio", "dio", "xml"];
+
+/// Whether `path` is a drawing or template by its extension (Visio and draw.io drawings included).
 pub fn is_drawing(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(EXT) || e.eq_ignore_ascii_case(TEMPLATE_EXT) || e.eq_ignore_ascii_case(VISIO_EXT))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        e.eq_ignore_ascii_case(EXT) || e.eq_ignore_ascii_case(TEMPLATE_EXT) || e.eq_ignore_ascii_case(VISIO_EXT) || e.eq_ignore_ascii_case("drawio") || e.eq_ignore_ascii_case("dio")
+    })
+}
+
+/// Whether `path` may be a draw.io drawing by its extension (.drawio, .dio, .xml).
+pub fn is_drawio(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| DRAWIO_EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// Whether `path` is a Visio drawing by its extension.
