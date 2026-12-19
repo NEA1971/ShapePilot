@@ -253,6 +253,13 @@ impl Env for ShapeEnv<'_> {
                 }
             }
             "DATETIME" => Value::Date(self.now),
+            // A control handle of this shape: HANDLE("name"; "x" or "y"), mm from its bottom left.
+            "HANDLE" => {
+                let n = args.first().map(|a| a.text(false)).unwrap_or_default();
+                let c = self.s.controls.iter().find(|c| c.name.trim().eq_ignore_ascii_case(n.trim()))?;
+                let k = args.get(1).map(|a| a.text(false)).unwrap_or_else(|| "x".into());
+                Value::Num(if k.trim().eq_ignore_ascii_case("y") { c.y } else { c.x })
+            }
             // A text in German or English, by the language of the drawing.
             "LANG" => {
                 let i = usize::from(self.props.english);
@@ -403,6 +410,18 @@ fn apply_value(s: &mut Shape, key: &str, v: &Value, comma: bool, skip_text: Opti
             }
         }
         "visible" => *hidden = !v.truth(),
+        // The text block's centre, mm from the shape's bottom left corner.
+        "text_x" | "text_y" => {
+            let x = num()?;
+            let (w, h) = (s.w, s.h);
+            let mut tb = s.tb.clone().unwrap_or_default();
+            let part = if key == "text_x" { if w > 1e-9 { (x - w / 2.0) / w } else { 0.0 } } else if h > 1e-9 { (x - h / 2.0) / h } else { 0.0 };
+            let cur = if key == "text_x" { &mut tb.pin.0 } else { &mut tb.pin.1 };
+            if (*cur - part).abs() > 1e-9 {
+                *cur = part;
+                s.tb = Some(tb);
+            }
+        }
         _ => {
             let field = key.strip_prefix("data:").ok_or("fx.unknown")?;
             let d = s.data.iter_mut().find(|d| d.name.eq_ignore_ascii_case(field)).ok_or("fx.no_field")?;
@@ -1722,6 +1741,27 @@ mod tests {
         a.refresh_formulas();
         assert!(matches!(a.formula_results.get(&(ia, "height".into())), Some(Err(_))));
         assert!(matches!(a.formula_results.get(&(ib, "height".into())), Some(Err(_))));
+    }
+
+    #[test]
+    fn control_handles_drive_formulas() {
+        use crate::shapes::{ControlHandle, Kind, Motion};
+        let mut a = ShapeApp::new("x", Lang::De);
+        let mut s = Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (40.0, 10.0));
+        s.controls = vec![ControlHandle { name: "Wert".into(), x: 20.0, y: 5.0, motion: Motion::Horizontal, min_x: Some(0.0), max_x: Some(40.0), ..Default::default() }];
+        s.formulas.insert("text".into(), "ROUND(HANDLE(\"Wert\"; \"x\")/40*100; 0)&\" %\"".into());
+        s.formulas.insert("text_x".into(), "HANDLE(\"Wert\"; \"x\")".into());
+        a.add_shape(s, false);
+        a.refresh_formulas();
+        assert_eq!(a.shapes[0].text, "50 %");
+        // Only across, within its limits.
+        a.shapes[0].drag_control(0, (100.0, 30.0));
+        assert_eq!((a.shapes[0].controls[0].x, a.shapes[0].controls[0].y), (40.0, 5.0));
+        a.refresh_formulas();
+        assert_eq!(a.shapes[0].text, "100 %");
+        let tb = a.shapes[0].tb.clone().unwrap_or_default();
+        assert!((tb.pin.0 - 0.5).abs() < 1e-9, "the text block sits at the handle");
+        assert!(a.shapes[0].control_page(0).is_some_and(|p| (p.0 - 40.0).abs() < 1e-9 && (p.1 - 5.0).abs() < 1e-9));
     }
 
     #[test]

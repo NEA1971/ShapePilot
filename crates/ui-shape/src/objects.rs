@@ -34,6 +34,8 @@ pub enum ObjDrag {
     EditPt { idx: usize, orig: Vec<Shape>, start: Vec<shapes::P> },
     /// Drawing a connector from `a` to `b`.
     Link { a: shapes::P, b: shapes::P },
+    /// Dragging control handle `idx` of shape `id`.
+    Control { id: u64, idx: usize, orig: Vec<Shape> },
 }
 
 /// What a drag with the text block tool does.
@@ -502,6 +504,16 @@ impl ShapeApp {
     }
 
     /// The handle of the single selected shape under screen position `p`.
+    /// The control handle (Steuergriff) of the selected shape under screen point `p`.
+    fn control_at(&self, center: (f32, f32), p: Pos2) -> Option<(u64, usize)> {
+        let s = self.selected_shape().filter(|s| !s.controls.is_empty() && !s.hidden)?;
+        (0..s.controls.len()).find_map(|i| {
+            let q = s.control_page(i)?;
+            let sp = self.canvas.view.to_screen(center, p32(q));
+            ((sp.0 - p.x).abs() <= HANDLE_PX + 1.0 && (sp.1 - p.y).abs() <= HANDLE_PX + 1.0).then_some((s.id, i))
+        })
+    }
+
     fn handle_at(&self, center: (f32, f32), p: Pos2) -> Option<(u64, Handle)> {
         let s = self.selected_shape().filter(|s| s.behavior.handles)?;
         let rot_mm = f64::from(ROT_PX / self.canvas.view.zoom.max(page::ZOOM_MIN));
@@ -530,7 +542,16 @@ impl ShapeApp {
         let free = self.draw_tool.is_none() && self.obj_drag.is_none() && self.text_edit.is_none() && resp.hovered();
         let link = if free { pointer.and_then(|p| self.link_under(ui.painter(), center, p)) } else { None };
         // The name of the shape under the pointer (and its links) as tooltip, at the pointer.
-        let tip = link.as_ref().map(|(id, _)| *id).or_else(|| if free { raw.and_then(|p| self.shape_at(p)) } else { None });
+        // Over a control handle: a hand and its tip.
+        let over_control = if free { pointer.and_then(|p| self.control_at(center, p)) } else { None };
+        if let Some((id, i)) = over_control {
+            ctx.set_cursor_icon(CursorIcon::Grab);
+            let tip = self.shapes.iter().find(|s| s.id == id).and_then(|s| s.controls.get(i)).map(|c| if c.tip.trim().is_empty() { c.name.clone() } else { c.tip.clone() });
+            if let Some(t) = tip {
+                resp.clone().on_hover_text_at_pointer(t);
+            }
+        }
+        let tip = link.as_ref().map(|(id, _)| *id).or_else(|| if free && over_control.is_none() { raw.and_then(|p| self.shape_at(p)) } else { None });
         if let Some(id) = tip
             && let Some(s) = self.shapes.iter().find(|s| s.id == id)
         {
@@ -668,6 +689,16 @@ impl ShapeApp {
                     if let Some(c) = cursor {
                         self.obj_drag = Some(ObjDrag::Conn { id, idx, orig, at: c });
                     }
+                }
+                ObjDrag::Control { id, idx, orig } => {
+                    // Snapped like any point; with Alt where the pointer is.
+                    let at = if mods.alt { raw } else { cursor.or(raw) };
+                    if let Some(p) = at
+                        && let Some(s) = self.shapes.iter_mut().find(|s| s.id == id)
+                    {
+                        s.drag_control(idx, p);
+                    }
+                    self.obj_drag = Some(ObjDrag::Control { id, idx, orig });
                 }
                 ObjDrag::EditPt { idx, ref start, .. } => {
                     if let Some(c) = cursor {
@@ -887,6 +918,11 @@ impl ShapeApp {
                 self.obj_drag = Some(ObjDrag::Rubber { a: start_raw, b: r });
                 return true;
             }
+            // A control handle of the selected shape comes first.
+            if let Some((id, idx)) = self.control_at(center, start) {
+                self.obj_drag = Some(ObjDrag::Control { id, idx, orig: self.shapes.clone() });
+                return true;
+            }
             let handle = self.handle_at(center, start);
             let hit = if handle.is_some() { None } else { self.shape_at(start_raw) };
             if let Some((id, h)) = handle {
@@ -1015,7 +1051,7 @@ impl ShapeApp {
                     self.add_connector(a, b);
                 }
             }
-            ObjDrag::TextBlock { orig, .. } | ObjDrag::EditPt { orig, .. } => {
+            ObjDrag::TextBlock { orig, .. } | ObjDrag::EditPt { orig, .. } | ObjDrag::Control { orig, .. } => {
                 if orig != self.shapes {
                     self.history.push(orig);
                 }
@@ -1195,6 +1231,16 @@ impl ShapeApp {
             pos2(s.0, s.1)
         };
         let blue = Color32::from_rgb(30, 120, 230);
+        // Control handles of the selected shape: yellow diamonds.
+        if let Some(s) = self.selected_shape().filter(|s| !s.controls.is_empty() && !s.hidden) {
+            for i in 0..s.controls.len() {
+                let Some(q) = s.control_page(i) else { continue };
+                let c = to(q);
+                let r = HANDLE_PX - 1.0;
+                let pts = vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)];
+                painter.add(egui::Shape::convex_polygon(pts, Color32::from_rgb(255, 214, 0), Stroke::new(1.0, Color32::from_rgb(120, 90, 0))));
+            }
+        }
         // Connection points: small blue crosses; the picked one and the one being moved larger.
         if self.toggles.contains("view.connection_points") || self.conn_tool {
             let cross = |q: Pos2, r: f32, c: Color32, w: f32| {

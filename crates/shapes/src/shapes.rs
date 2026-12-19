@@ -130,6 +130,70 @@ pub struct Shape {
     /// Hidden by its `visible` formula (worked out anew, not stored).
     #[serde(skip)]
     pub hidden: bool,
+    /// Control handles (Steuergriffe): named points to drag; formulas read them with HANDLE.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<ControlHandle>,
+}
+
+/// How a control handle may be dragged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Motion {
+    #[default]
+    Free,
+    Horizontal,
+    Vertical,
+}
+
+impl Motion {
+    pub const ALL: [Motion; 3] = [Motion::Free, Motion::Horizontal, Motion::Vertical];
+
+    pub fn text_id(self) -> &'static str {
+        match self {
+            Motion::Free => "ctl.free",
+            Motion::Horizontal => "ctl.horizontal",
+            Motion::Vertical => "ctl.vertical",
+        }
+    }
+}
+
+/// A control handle (Steuergriff): a named point of a shape, in mm from the shape's bottom left
+/// corner (turning with it), dragged on the page; formulas read it with HANDLE("name"; "x").
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ControlHandle {
+    pub name: String,
+    pub x: f64,
+    pub y: f64,
+    pub motion: Motion,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_x: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_x: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_y: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_y: Option<f64>,
+    /// Shown when the pointer rests on it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub tip: String,
+}
+
+impl ControlHandle {
+    /// Keep x and y within the limits.
+    pub fn clamp(&mut self) {
+        let lim = |v: f64, lo: Option<f64>, hi: Option<f64>| {
+            let v = lo.map_or(v, |l| v.max(l));
+            hi.map_or(v, |h| v.min(h))
+        };
+        self.x = lim(self.x, self.min_x, self.max_x);
+        self.y = lim(self.y, self.min_y, self.max_y);
+        if !self.x.is_finite() {
+            self.x = 0.0;
+        }
+        if !self.y.is_finite() {
+            self.y = 0.0;
+        }
+    }
 }
 
 /// What a viewport shows and how.
@@ -398,6 +462,7 @@ impl Shape {
                 viewport: None,
                 formulas: Default::default(),
                 hidden: false,
+                controls: Vec::new(),
             },
         }
     }
@@ -441,6 +506,7 @@ impl Shape {
                 viewport: None,
                 formulas: Default::default(),
                 hidden: false,
+                controls: Vec::new(),
         }
     }
 
@@ -1073,6 +1139,26 @@ impl Shape {
     pub fn set_conn_page(&mut self, pts: &[P]) {
         let parts = pts.iter().map(|p| self.page_to_part(*p)).collect();
         self.conn = Some(parts);
+    }
+
+    /// Control handle `i` on the page.
+    pub fn control_page(&self, i: usize) -> Option<P> {
+        let c = self.controls.get(i)?;
+        Some(self.to_page((c.x - self.w / 2.0, c.y - self.h / 2.0)))
+    }
+
+    /// Drag control handle `i` to page point `p` (as far as its motion and limits allow).
+    pub fn drag_control(&mut self, i: usize, p: P) {
+        let l = self.to_local(p);
+        let (w, h) = (self.w, self.h);
+        let Some(c) = self.controls.get_mut(i) else { return };
+        let (x, y) = (l.0 + w / 2.0, l.1 + h / 2.0);
+        match c.motion {
+            Motion::Free => (c.x, c.y) = (x, y),
+            Motion::Horizontal => c.x = x,
+            Motion::Vertical => c.y = y,
+        }
+        c.clamp();
     }
 
     /// The text block (the whole shape when none is set).

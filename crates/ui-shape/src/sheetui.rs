@@ -345,6 +345,7 @@ impl ShapeApp {
             self.frame_section(ui, one);
             self.viewport_section(ui, one);
             self.formulas_section(ui, one);
+            self.controls_section(ui, one);
             self.hyperlinks_section(ui, one);
         }
         self.behavior_section(ui, sel);
@@ -359,7 +360,7 @@ impl ShapeApp {
     fn formulas_section(&mut self, ui: &mut Ui, s: &Shape) {
         let lang = self.lang;
         let mut rows: Vec<(String, String)> =
-            ["width", "height", "angle", "fill", "line", "line_w", "text", "visible"].iter().map(|k| ((*k).to_string(), tr(lang, &format!("fx.row.{k}")).to_string())).collect();
+            ["width", "height", "angle", "fill", "line", "line_w", "text", "text_x", "text_y", "visible"].iter().map(|k| ((*k).to_string(), tr(lang, &format!("fx.row.{k}")).to_string())).collect();
         for d in &s.data {
             let label = if d.label.trim().is_empty() { d.name.clone() } else { d.label.clone() };
             rows.push((format!("data:{}", d.name), format!("{} {label}", tr(lang, "fx.data"))));
@@ -407,6 +408,83 @@ impl ShapeApp {
                     s.formulas.insert(key.clone(), v.clone());
                 }
             });
+        }
+    }
+
+    /// Steuergriffe: control handles of the shape.
+    fn controls_section(&mut self, ui: &mut Ui, s: &Shape) {
+        let lang = self.lang;
+        let old = s.controls.clone();
+        let mut list = old.clone();
+        let mut remove = None;
+        let opt = |ui: &mut Ui, v: &mut Option<f64>, salt: (u64, usize, u8)| {
+            let id = egui::Id::new(("sp_ctl_lim", salt));
+            let shown = v.map(|x| crate::page::trim_num(x as f32)).unwrap_or_default();
+            let mut buf: String = ui.data(|d| d.get_temp::<String>(id)).unwrap_or(shown.clone());
+            let r = ui.add(egui::TextEdit::singleline(&mut buf).desired_width(42.0));
+            if r.has_focus() {
+                ui.data_mut(|d| d.insert_temp(id, buf.clone()));
+            }
+            if r.lost_focus() {
+                *v = buf.trim().replace(',', ".").parse::<f64>().ok().filter(|x| x.is_finite());
+                ui.data_mut(|d| d.remove::<String>(id));
+            }
+        };
+        egui::CollapsingHeader::new(tr(lang, "ctl.section")).id_salt("fmt_controls").default_open(!old.is_empty()).open(self.fmt.all_now).show(ui, |ui| {
+            for (i, c) in list.iter_mut().enumerate() {
+                ui.push_id(("sp_ctl", s.id, i), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(tr(lang, "ctl.name"));
+                        ui.add(egui::TextEdit::singleline(&mut c.name).desired_width(120.0));
+                        if ui.small_button("×").on_hover_text(tr(lang, "ctl.remove")).clicked() {
+                            remove = Some(i);
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("X");
+                        ui.add(egui::DragValue::new(&mut c.x).speed(0.5).max_decimals(2).suffix(" mm"));
+                        ui.label("Y");
+                        ui.add(egui::DragValue::new(&mut c.y).speed(0.5).max_decimals(2).suffix(" mm"));
+                        egui::ComboBox::from_id_salt("motion").selected_text(tr(lang, c.motion.text_id())).show_ui(ui, |ui| {
+                            for m in crate::shapes::Motion::ALL {
+                                ui.selectable_value(&mut c.motion, m, tr(lang, m.text_id()));
+                            }
+                        });
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(tr(lang, "ctl.limits"));
+                        ui.label("X");
+                        opt(ui, &mut c.min_x, (s.id, i, 0));
+                        ui.label("…");
+                        opt(ui, &mut c.max_x, (s.id, i, 1));
+                        ui.label("Y");
+                        opt(ui, &mut c.min_y, (s.id, i, 2));
+                        ui.label("…");
+                        opt(ui, &mut c.max_y, (s.id, i, 3));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(tr(lang, "ctl.tip"));
+                        ui.add(egui::TextEdit::singleline(&mut c.tip).desired_width(170.0));
+                    });
+                    ui.separator();
+                });
+            }
+            if ui.button(tr(lang, "ctl.add")).clicked() && list.len() < 50 {
+                let n = (1..).map(|k| format!("{} {k}", tr(lang, "ctl.default_name"))).find(|n| !list.iter().any(|c| &c.name == n)).unwrap_or_default();
+                list.push(crate::shapes::ControlHandle { name: n, x: s.w / 2.0, y: s.h / 2.0, ..Default::default() });
+            }
+            ui.label(RichText::new(tr(lang, "ctl.hint")).small().weak());
+        });
+        if let Some(i) = remove {
+            list.remove(i);
+        }
+        for c in &mut list {
+            c.name = c.name.chars().take(60).collect();
+            c.tip = c.tip.chars().take(200).collect();
+            c.clamp();
+        }
+        if list != old {
+            self.edit_selected(ui, move |s| s.controls = list.clone());
         }
     }
 

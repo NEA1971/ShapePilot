@@ -51,6 +51,47 @@ fn master(id: &str, name: &str, mut shape: Shape) -> Master {
     Master { id: id.into(), name: name.into(), shape }
 }
 
+/// A rectangle whose label sits where its control handle is (example for control handles).
+fn movable_label(english: bool) -> Shape {
+    use crate::shapes::{ControlHandle, Motion};
+    let name = if english { "Label" } else { "Beschriftung" };
+    let mut s = rect(30.0, 20.0);
+    s.text = name.into();
+    s.tb = Some(crate::shapes::TextBlock { w: 1.6, h: 0.5, ..Default::default() });
+    s.controls = vec![ControlHandle {
+        name: name.into(),
+        x: 15.0,
+        y: -6.0,
+        motion: Motion::Free,
+        tip: if english { "Drag the label" } else { "Beschriftung verschieben" }.into(),
+        ..Default::default()
+    }];
+    s.formulas.insert("text_x".into(), format!("HANDLE(\"{name}\"; \"x\")"));
+    s.formulas.insert("text_y".into(), format!("HANDLE(\"{name}\"; \"y\")"));
+    s
+}
+
+/// A bar whose colour and percentage follow its control handle (example for control handles).
+fn slider(english: bool) -> Shape {
+    use crate::shapes::{ControlHandle, Motion};
+    let name = if english { "Value" } else { "Wert" };
+    let mut s = rect(40.0, 10.0);
+    s.controls = vec![ControlHandle {
+        name: name.into(),
+        x: 20.0,
+        y: 5.0,
+        motion: Motion::Horizontal,
+        min_x: Some(0.0),
+        max_x: Some(40.0),
+        tip: if english { "Set the value" } else { "Wert einstellen" }.into(),
+        ..Default::default()
+    }];
+    let h = format!("HANDLE(\"{name}\"; \"x\")");
+    s.formulas.insert("fill".into(), format!("IF({h}<13.33; RGB(220;60;60); IF({h}<26.67; RGB(240;190;40); RGB(60;170;80)))"));
+    s.formulas.insert("text".into(), format!("ROUND({h}/40*100; 0)&\" %\""));
+    s
+}
+
 /// The built-in stencils: basic shapes and flowchart, named in German or English.
 pub fn builtin(english: bool) -> Vec<Stencil> {
     let t = |de: &'static str, en: &'static str| if english { en } else { de };
@@ -78,6 +119,8 @@ pub fn builtin(english: bool) -> Vec<Stencil> {
                 poly(&[(-15.0, 0.0), (-6.0, -8.0), (-6.0, -4.0), (6.0, -4.0), (6.0, -8.0), (15.0, 0.0), (6.0, 8.0), (6.0, 4.0), (-6.0, 4.0), (-6.0, 8.0)]),
             ),
             master("sp.basic.arrow_up", t("Pfeil nach oben", "Up arrow"), poly(&[(-4.0, -15.0), (4.0, -15.0), (4.0, 5.0), (9.0, 5.0), (0.0, 15.0), (-9.0, 5.0), (-4.0, 5.0)])),
+            master("sp.basic.movable_label", t("Rechteck mit verschiebbarer Beschriftung", "Rectangle with movable label"), movable_label(english)),
+            master("sp.basic.slider", t("Wertregler", "Value slider"), slider(english)),
         ],
     };
     let doc = {
