@@ -34,6 +34,7 @@ mod textui;
 mod format;
 mod framedlg;
 mod viewport;
+mod background;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::formula;
 pub use cadcraft_shapes::frames;
@@ -198,6 +199,13 @@ pub struct ShapeApp {
     views_win: Option<viewport::ViewsWin>,
     /// Bereich aufziehen: the next rectangle drawn on the canvas becomes a view.
     view_pick: bool,
+    /// The background window, a PDF whose page is asked for, the align mode, its drag and
+    /// the points of Maßstab über zwei Punkte.
+    bg_win: Option<background::BgWin>,
+    pdf_pick: Option<background::PdfPick>,
+    bg_align: bool,
+    bg_drag: Option<background::BgDrag>,
+    bg_measure: Option<Vec<shapes::P>>,
     props_dlg: Option<frames::DocProps>,
     /// Shapes of the active page, its undo history, the selected shape ids.
     shapes: Vec<shapes::Shape>,
@@ -359,6 +367,11 @@ impl ShapeApp {
             frame_mgr: None,
             views_win: None,
             view_pick: false,
+            bg_win: None,
+            pdf_pick: None,
+            bg_align: false,
+            bg_drag: None,
+            bg_measure: None,
             props_dlg: None,
             shapes: Vec::new(),
             history: shapes::History::default(),
@@ -653,6 +666,7 @@ impl ShapeApp {
         self.system_frame(ui.ctx());
         self.frame_manager(ui.ctx());
         self.views_window(ui.ctx());
+        self.background_windows(ui.ctx());
         self.props_dialog(ui.ctx());
         self.color_dialog(ui.ctx());
         self.file_windows(ui.ctx());
@@ -927,6 +941,13 @@ impl ShapeApp {
             }
             "insert.picture" => self.insert_picture_dialog(),
             "insert.logo" => self.insert_logo_placeholder(),
+            "page.background" => {
+                if self.page.background.is_some() {
+                    self.bg_win.get_or_insert_with(background::BgWin::default);
+                } else {
+                    self.set_status(self.t("bg.choose_hint"));
+                }
+            }
             "view.views" | "insert.viewport" => {
                 self.views_win.get_or_insert_with(viewport::ViewsWin::default);
             }
@@ -1116,15 +1137,10 @@ impl ShapeApp {
     fn button(&mut self, ui: &mut egui::Ui, id: &'static str, look: Look, clicked: &mut Option<String>) -> egui::Response {
         let resp = cmd_button(ui, self.lang, id, look, commands::is_active(id), self.checked(id));
         if id == "page.background" {
-            // Picture, PDF or another drawing behind the page: comes with a later version.
+            // Picture, PDF page or background sheet behind the page.
             #[cfg(test)]
             self.dropdowns.push((id, resp.rect));
-            let lang = self.lang;
-            egui::Popup::menu(&resp).id(resp.id.with("sp_dropdown")).show(|ui| {
-                for t in ["ctx.bg_picture", "ctx.bg_pdf", "ctx.bg_drawing"] {
-                    ui.add_enabled(false, egui::Button::new(tr(lang, t))).on_disabled_hover_text(tr(lang, "status.soon"));
-                }
-            });
+            egui::Popup::menu(&resp).id(resp.id.with("sp_dropdown")).show(|ui| self.background_menu(ui));
         } else if let Some(target) = color_target(id) {
             // A colour button: its menu holds the palette for the selected shapes.
             #[cfg(test)]

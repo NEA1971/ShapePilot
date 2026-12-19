@@ -142,7 +142,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("page.rotate", "Dreht die Seite samt Inhalt.", "Rotates the page with its contents."),
     ("page.scale", "Stellt den Zeichnungsmaßstab der Seite ein.", "Sets the drawing scale of the page."),
     ("page.units", "Wählt die Maßeinheit für Lineale und Eingaben.", "Chooses the unit for rulers and entries."),
-    ("page.background", "Legt eine andere Zeichnung oder ein Bild als Hintergrund der Seite fest.", "Sets another drawing or a picture as the background of the page."),
+    ("page.background", "Hinter die Seite: ein Bild, eine Seite aus einer PDF-Datei (eingelesen mit 300 dpi) oder ein Hintergrundblatt. Danach verschieben und skalieren mit „Hintergrund ausrichten“ oder über Zahlen, 90° drehen, Maßstab über zwei Punkte, Deckkraft, drucken oder nicht.", "Behind the page: a picture, a page of a PDF file (read in at 300 dpi) or a background sheet. Then move and scale with “Align Background” or by numbers, turn by 90°, scale by two points, opacity, printed or not."),
     ("page.frame", "Öffnet die Einstellungen des Rahmens dieser Seite (Ränder, Felder, Falzmarken, Kopf- und Fußzeile); hat die Seite keinen, lässt sich einer einfügen. Zeichnungsköpfe sind eigene Shapes aus der Schablone „Rahmen und Zeichnungsköpfe“.", "Opens the settings of the frame of this page; a page without one can get one. Title blocks are shapes of their own from the stencil “Frames and title blocks”."),
     ("page.layout", "Ordnet verbundene Shapes automatisch an.", "Lays out connected shapes automatically."),
     // Daten

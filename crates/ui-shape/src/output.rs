@@ -816,6 +816,8 @@ impl ShapeApp {
         let to64 = |p: crate::shapes::P| to((p.0 as f32, p.1 as f32));
         let routing = settings.routing;
         let jumps = crate::route::jumps(&shapes, &routing);
+        // What lies behind the page (picture, PDF page, background sheet).
+        self.paint_background(&painter, i, &to64, z, Some(mode), exact, 0);
         for s in &shapes {
             // Shapes on layers that are not printed stay off paper and PDF.
             if !settings.layers.printed(&s.layers) {
@@ -847,14 +849,20 @@ impl ShapeApp {
     /// The pages an output covers.
     fn chosen(&self, pages: Pages, from: usize, to: usize) -> Vec<usize> {
         let n = self.pages.len();
-        match pages {
+        // Background sheets are no pages of their own.
+        let list: Vec<usize> = match pages {
             Pages::All => (0..n).collect(),
             Pages::Current => vec![self.current.min(n.saturating_sub(1))],
             Pages::Range => {
                 let (a, b) = (from.clamp(1, n.max(1)), to.clamp(1, n.max(1)));
                 (a.min(b) - 1..a.max(b)).collect()
             }
+        };
+        // The active page is printed even as a background sheet, when asked for alone.
+        if pages == Pages::Current {
+            return list;
         }
+        list.into_iter().filter(|&i| !self.is_bg_sheet(i)).collect()
     }
 
     fn metadata(&self) -> Metadata {

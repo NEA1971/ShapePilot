@@ -168,6 +168,7 @@ impl ShapeApp {
 
             let painter = ui.painter_at(canvas);
             self.paint_page(&painter, canvas, center);
+            self.paint_page_background(&painter, center);
             if self.toggles.contains("view.grid") {
                 self.paint_grid(&painter, canvas, center);
             }
@@ -246,6 +247,20 @@ impl ShapeApp {
             self.canvas.snap_kind = kind;
         }
 
+        // Aligning or measuring the background: the mouse is for that alone.
+        if self.bg_align || self.bg_measure.is_some() {
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.bg_align = false;
+                self.bg_measure = None;
+                return;
+            }
+            let at = resp.interact_pointer_pos().or(pointer).map(|p| self.canvas.view.to_page(center, (p.x, p.y)));
+            if let Some(q) = at
+                && self.bg_input(resp, center, (f64::from(q.0), f64::from(q.1)))
+            {
+                return;
+            }
+        }
         // Shapes first (handles, shapes, drawing tools); guide lines lying over a shape still win.
         let over_line = self.canvas.drag != Drag::None
             || pointer.is_some_and(|p| self.cross_at(center, p).is_some() || self.guide_at(center, p).is_some() || self.cline_at(center, p).is_some());

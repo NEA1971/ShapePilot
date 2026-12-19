@@ -50,6 +50,8 @@ enum TabAct {
     Move(usize, isize),
     /// Open page setup, with the page part (true) or the frames marked.
     Setup(bool),
+    /// Make the page a background sheet, or a page again.
+    BgSheet(usize),
 }
 
 impl ShapeApp {
@@ -250,11 +252,15 @@ impl ShapeApp {
             p.format.name().to_string()
         };
         let (today, now) = frames::today_now(self.doc.date_fmt);
+        // Background sheets are no pages of their own: they do not count.
+        let sheet = |j: usize| if j == self.current { self.page.bg_sheet != 0 } else { self.pages.get(j).is_some_and(|e| e.settings.bg_sheet != 0) };
+        let n = (0..self.pages.len()).filter(|&j| !sheet(j)).count();
+        let no = (0..=i.min(self.pages.len().saturating_sub(1))).filter(|&j| !sheet(j)).count();
         PageInfo {
             page: self.pages.get(i).map(|e| e.name.clone()).unwrap_or_default(),
-            sheet: format!("{}/{}", i + 1, self.pages.len()),
-            pageno: (i + 1).to_string(),
-            pages: self.pages.len().to_string(),
+            sheet: format!("{no}/{n}"),
+            pageno: no.to_string(),
+            pages: n.to_string(),
             scale: p.scale_text(),
             format,
             today,
@@ -273,6 +279,7 @@ impl ShapeApp {
         let lang = self.lang;
         let mut acts: Vec<TabAct> = Vec::new();
         let names: Vec<String> = self.pages.iter().map(|p| p.name.clone()).collect();
+        let sheets: Vec<bool> = (0..self.pages.len()).map(|i| self.is_bg_sheet(i)).collect();
         let current = self.current;
         let count = names.len();
         let renaming = self.renaming.clone();
@@ -324,7 +331,11 @@ impl ShapeApp {
                                 }
                                 continue;
                             }
-                            let r = ui.selectable_label(picked.contains(&i), name.as_str()).on_hover_text(tr(lang, "pages.tab_hint"));
+                            // Background sheets: italic and grey.
+                            let is_sheet = sheets.get(i).copied().unwrap_or(false);
+                            let label = if is_sheet { egui::RichText::new(name.as_str()).italics().color(egui::Color32::from_gray(120)) } else { egui::RichText::new(name.as_str()) };
+                            let tip = if is_sheet { tr(lang, "bg.sheet_tab_hint") } else { tr(lang, "pages.tab_hint") };
+                            let r = ui.selectable_label(picked.contains(&i), label).on_hover_text(tip);
                             if i == current && reveal && scroll_by == 0.0 {
                                 r.scroll_to_me(None);
                             }
@@ -351,6 +362,11 @@ impl ShapeApp {
                                 }
                                 if ui.button(tr(lang, "pages.rename")).clicked() {
                                     acts.push(TabAct::StartRename(i));
+                                    ui.close();
+                                }
+                                let key = if is_sheet { "bg.sheet_off" } else { "bg.sheet_on" };
+                                if ui.button(tr(lang, key)).clicked() {
+                                    acts.push(TabAct::BgSheet(i));
                                     ui.close();
                                 }
                                 if picked.len() > 1 && picked.contains(&i) {
@@ -494,6 +510,7 @@ impl ShapeApp {
             }
             TabAct::Move(i, by) => self.move_page(i, by),
             TabAct::Setup(page) => self.open_setup(page),
+            TabAct::BgSheet(i) => self.toggle_bg_sheet(i),
         }
     }
 }

@@ -107,6 +107,12 @@ pub fn write(d: &Drawing) -> Result<Vec<u8>, String> {
     part("frames.json", json(&d.frames)?)?;
     part("masters.json", json(&d.masters)?)?;
     let mut ids = crate::media::used(d.pages.iter().flat_map(|p| p.shapes.iter()).chain(d.masters.iter().map(|m| &m.shape)));
+    // Pictures behind pages.
+    for p in &d.pages {
+        if let Some(id) = p.settings.background.as_ref().and_then(|b| b.picture.as_ref()).map(|pic| pic.id.clone()) {
+            ids.insert(id);
+        }
+    }
     // The drawing's logo, shown by logo placeholders.
     if crate::media::get(&d.meta.props.logo).is_some() {
         ids.insert(d.meta.props.logo.clone());

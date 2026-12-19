@@ -156,18 +156,30 @@ impl ShapeApp {
             missing("vp.loop_shown");
             return;
         }
-        let Some((settings, source)) = self.page_parts(src) else { return };
+        let Some((settings, _)) = self.page_parts(src) else { return };
         let size = settings.size_mm();
         let area = view.rect(size);
         let k = vp.factor(s.w, s.h, area);
         let (cx, cy) = ((area.0 + area.2) / 2.0, (area.1 + area.3) / 2.0);
         let pin = ((b.0 + b.2) / 2.0, (b.1 + b.3) / 2.0);
         let map = |q: P| to((pin.0 + (q.0 - cx) * k, pin.1 + (q.1 - cy) * k));
-        let z = zoom * k as f32;
         let p2 = painter.with_clip_rect(rect);
+        self.paint_background(&p2, src, &map, zoom * k as f32, print, exact, depth + 1);
+        self.paint_page_shapes(&p2, src, &map, zoom * k as f32, print, exact, vp.show_frame, src, depth);
+    }
+
+    /// Paint the shapes of page `src` (page mm → screen by `map`, `z` screen units per mm), with
+    /// frame and title blocks if `with_frame`; page values (in frames) of page `info_of`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn paint_page_shapes(&self, p2: &egui::Painter, src: usize, map: &dyn Fn(P) -> Pos2, z: f32, print: Option<ColorMode>, exact: bool, with_frame: bool, info_of: usize, depth: u8) {
+        let Some((settings, source)) = self.page_parts(src) else { return };
+        let size = settings.size_mm();
         let mut shapes: Vec<Shape> = source.to_vec();
         crate::frames::fit_layout(&mut shapes, size);
-        let info = self.page_info_for(src, settings);
+        let info = match self.page_parts(info_of) {
+            Some((st, _)) => self.page_info_for(info_of, st),
+            None => self.page_info_for(src, settings),
+        };
         for sh in &mut shapes {
             if crate::frames::has_logo(sh) {
                 crate::frames::put_logo(sh, &self.doc.logo, self.doc.logo_px);
@@ -178,13 +190,13 @@ impl ShapeApp {
                 Some(_) => settings.layers.printed(&sh.layers),
                 None => settings.layers.visible(&sh.layers),
             };
-            if !shown || (!vp.show_frame && (sh.frame.is_some() || sh.dock.is_some())) {
+            if !shown || (!with_frame && (sh.frame.is_some() || sh.dock.is_some())) {
                 continue;
             }
             if let Some(t) = &sh.frame {
                 let o = (sh.pin.0 - sh.w / 2.0, sh.pin.1 - sh.h / 2.0);
                 let to32 = |p: (f32, f32)| map((f64::from(p.0) + o.0, f64::from(p.1) + o.1));
-                crate::pages::paint_frame_on(&p2, t, (sh.w as f32, sh.h as f32), &self.doc, &info, z, to32, self.doc_lang());
+                crate::pages::paint_frame_on(p2, t, (sh.w as f32, sh.h as f32), &self.doc, &info, z, to32, self.doc_lang());
                 continue;
             }
             let coloured = crate::sheetui::layer_colored(&settings.layers, sh);
@@ -193,9 +205,9 @@ impl ShapeApp {
                 Some(mode) => crate::output::styled(one, mode),
                 None => one.clone(),
             };
-            crate::format::paint_shape_jumping(&p2, &one, &map, z, &self.fonts, false, exact, None);
+            crate::format::paint_shape_jumping(p2, &one, map, z, &self.fonts, false, exact, None);
             if one.viewport.is_some() {
-                self.paint_viewport(&p2, &one, &map, z, print, exact, src, depth + 1);
+                self.paint_viewport(p2, &one, map, z, print, exact, src, depth + 1);
             }
         }
     }

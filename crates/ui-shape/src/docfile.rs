@@ -1400,8 +1400,6 @@ impl ShapeApp {
         // A frame goes out as a group of its lines and texts on its page; title blocks are
         // shapes anyway.
         let lang = self.doc_lang();
-        let backs: Vec<cadcraft_shapes::visio_out::OutBack> = Vec::new();
-        let page_back: Vec<Option<usize>> = vec![None; d.pages.len()];
         // Text along an outline: Visio has none, so each character becomes a turned text shape.
         let (styles, protect) = (self.styles.clone(), self.protect);
         let converted: Vec<Vec<crate::shapes::Shape>> = d
@@ -1414,6 +1412,15 @@ impl ShapeApp {
                 crate::frames::fit_layout(&mut v, size);
                 let info = self.page_info_for(i, &p.settings);
                 let mut next = v.iter().map(crate::shapes::Shape::max_id).max().unwrap_or(0) + 1;
+                // A picture behind the page goes out as a picture at the very back.
+                if let Some(b) = p.settings.background.as_ref()
+                    && let Some(pic) = &b.picture
+                {
+                    let mut s = crate::background::picture_shape(b, pic);
+                    s.id = next;
+                    next += 1;
+                    v.insert(0, s);
+                }
                 for s in &mut v {
                     let Some(t) = s.frame.take() else { continue };
                     let parts = crate::frames::frame_shapes(&t, size, &d.meta.props, &info, &|id| crate::tr(lang, id).to_string());
@@ -1453,11 +1460,22 @@ impl ShapeApp {
                 v
             })
             .collect();
+        // Background sheets become Visio background pages behind the pages that use them.
+        let mut backs: Vec<cadcraft_shapes::visio_out::OutBack> = Vec::new();
+        let mut back_of: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
+        for (p, shapes) in d.pages.iter().zip(&converted) {
+            if p.settings.bg_sheet != 0 {
+                back_of.insert(p.settings.bg_sheet, backs.len());
+                backs.push(cadcraft_shapes::visio_out::OutBack { name: p.name.clone(), settings: p.settings.clone(), shapes: shapes.clone() });
+            }
+        }
+        let page_back: Vec<Option<usize>> = d.pages.iter().map(|p| p.settings.background.as_ref().filter(|b| b.picture.is_none()).and_then(|b| back_of.get(&b.sheet).copied())).collect();
         let pages: Vec<cadcraft_shapes::visio_out::OutPage<'_>> = d
             .pages
             .iter()
             .zip(&page_back)
             .zip(&converted)
+            .filter(|((p, _), _)| p.settings.bg_sheet == 0)
             .map(|((p, b), shapes)| cadcraft_shapes::visio_out::OutPage { name: &p.name, settings: &p.settings, shapes, background: *b })
             .collect();
         let to_png = |b: &[u8]| {

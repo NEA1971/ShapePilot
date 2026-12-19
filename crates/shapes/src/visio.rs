@@ -1972,8 +1972,8 @@ fn link_connectors(shapes: &mut [Shape], ids: &[Vec<String>], connects: Option<&
     }
 }
 
-/// Read a Visio drawing (.vsdx): its foreground pages with the shapes of their background pages
-/// at the bottom, the masters as the document stencil. `page` gives the settings Visio does not
+/// Read a Visio drawing (.vsdx): its foreground pages, then its background pages as background
+/// sheets behind the pages that use them, the masters as the document stencil. `page` gives the settings Visio does not
 /// have (grid, rulers …); `picture` labels picture placeholders.
 pub fn import_vsdx(bytes: &[u8], page: &crate::page::PageSettings, picture: &str) -> Result<(crate::doc::Drawing, DrawingReport), String> {
     let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("keine Visio-Zeichnung ({e})"))?;
@@ -2049,40 +2049,51 @@ pub fn import_vsdx(bytes: &[u8], page: &crate::page::PageSettings, picture: &str
             shapes,
         });
     }
-    // Foreground pages get the shapes of their background pages (and theirs) at the bottom.
+    // Background pages become background sheets behind the pages that use them; a background
+    // of a background sheet (ShapePilot has no chains) has its shapes copied in at the bottom.
+    let sheet_id = |id: &str| list.iter().filter(|p| p.background).position(|p| p.id == id).map(|i| i as u64 + 1);
     let mut out = Vec::new();
-    for p in list.iter().filter(|p| !p.background) {
-        let mut chain: Vec<&Pg> = Vec::new();
-        let mut back = p.back.clone();
-        while let Some(b) = back.take() {
-            let Some(bp) = list.iter().find(|x| x.id == b) else { break };
-            if chain.iter().any(|c| c.id == bp.id) || chain.len() > 20 {
-                break;
-            }
-            chain.push(bp);
-            back = bp.back.clone();
-        }
+    let mut sheets = Vec::new();
+    for p in &list {
         let mut shapes: Vec<Shape> = Vec::new();
-        for bp in chain.iter().rev() {
-            for s in &bp.shapes {
-                // Each copy gets its own ids (the background may be under several pages).
-                let mut c = s.clone();
-                let mut next = cx.next + 1;
-                c.renumber(&mut next);
-                cx.next = next - 1;
-                c.link = None;
-                shapes.push(c);
+        let mut settings = p.settings.clone();
+        if p.background {
+            let mut chain: Vec<&Pg> = Vec::new();
+            let mut back = p.back.clone();
+            while let Some(b) = back.take() {
+                let Some(bp) = list.iter().find(|x| x.id == b) else { break };
+                if bp.id == p.id || chain.iter().any(|c| c.id == bp.id) || chain.len() > 20 {
+                    break;
+                }
+                chain.push(bp);
+                back = bp.back.clone();
             }
+            for bp in chain.iter().rev() {
+                for s in &bp.shapes {
+                    // Each copy gets its own ids (the background may be under several pages).
+                    let mut c = s.clone();
+                    let mut next = cx.next + 1;
+                    c.renumber(&mut next);
+                    cx.next = next - 1;
+                    c.link = None;
+                    shapes.push(c);
+                }
+            }
+            settings.bg_sheet = sheet_id(&p.id).unwrap_or(0);
+        } else if let Some(id) = p.back.as_deref().and_then(sheet_id) {
+            settings.background = Some(crate::page::Background { sheet: id, ..crate::page::Background::default() });
         }
         shapes.extend(p.shapes.iter().cloned());
         rep.shapes += shapes.len();
-        out.push(crate::doc::PageFile { name: p.name.clone(), settings: p.settings.clone(), frame: None, view: None, shapes });
+        let page = crate::doc::PageFile { name: p.name.clone(), settings, frame: None, view: None, shapes };
+        if p.background { sheets.push(page) } else { out.push(page) }
     }
     rep.backgrounds = list.iter().filter(|p| p.background).count();
     rep.pages = out.len();
     if out.is_empty() {
         return Err("die Visio-Zeichnung enthält keine Seiten".into());
     }
+    out.extend(sheets);
     // ShapePilot 1.7 to 1.9.2 wrote every shape without handles and groups without their own
     // text by mistake: a drawing written by ShapePilot gets them back.
     if zip_part(&mut z, "docProps/app.xml").is_some_and(|t| t.contains("<Application>ShapePilot</Application>")) {
@@ -2261,20 +2272,22 @@ mod tests {
         let bytes = z.finish().map(|c| c.into_inner()).unwrap_or_default();
         let (d, rep) = import_vsdx(&bytes, &crate::page::PageSettings::default(), "Bild").unwrap_or_default();
         assert_eq!((rep.pages, rep.backgrounds, rep.connectors, rep.glued), (1, 1, 1, 2));
-        assert_eq!(d.pages.len(), 1);
+        assert_eq!(d.pages.len(), 2, "the page and its background sheet");
         let p = &d.pages[0];
+        let bg = &d.pages[1];
+        assert!(bg.settings.bg_sheet > 0 && p.settings.background.as_ref().map(|b| b.sheet) == Some(bg.settings.bg_sheet));
+        assert_eq!(bg.shapes.first().map(|s| s.text.as_str()), Some("Rahmen"), "the background on its sheet");
         assert_eq!(p.name, "Übersicht");
         assert_eq!((p.settings.format, p.settings.landscape), (crate::page::PaperFormat::A4, true));
-        assert_eq!(p.shapes.len(), 4, "background frame, two boxes, connector");
-        assert_eq!(p.shapes[0].text, "Rahmen", "the background at the bottom");
-        let b1 = &p.shapes[1];
+        assert_eq!(p.shapes.len(), 3, "two boxes, connector");
+        let b1 = &p.shapes[0];
         assert_eq!((b1.kind, b1.text.as_str(), b1.master.as_deref()), (Kind::Rect, "Box", Some("vsdx:2")), "geometry and text from the master");
         assert_eq!(b1.conn_points().len(), 2);
-        assert_eq!(p.shapes[2].data.first().map(|f| (f.label.as_str(), f.value.as_str())), Some(("Hostname", "srv01")));
-        let c = &p.shapes[3];
+        assert_eq!(p.shapes[1].data.first().map(|f| (f.label.as_str(), f.value.as_str())), Some(("Hostname", "srv01")));
+        let c = &p.shapes[2];
         let l = c.link.clone().unwrap_or_default();
         assert_eq!(l.begin, Some(crate::glue::Glue::point(b1.id, 1)));
-        assert_eq!(l.end, Some(crate::glue::Glue::point(p.shapes[2].id, 0)));
+        assert_eq!(l.end, Some(crate::glue::Glue::point(p.shapes[1].id, 0)));
         let (a, b) = crate::glue::link_ends(c).unwrap_or_default();
         assert!(near(a, (63.5, 50.8)) && near(b, (114.3, 50.8)), "{a:?} {b:?}");
         assert_eq!(d.masters.len(), 1);

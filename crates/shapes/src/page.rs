@@ -343,6 +343,107 @@ pub struct PageSettings {
     /// Named views of this page (shown elsewhere by viewports).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub views: Vec<NamedView>,
+    /// What lies behind the page: a picture (also a PDF page) or a background sheet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<Background>,
+    /// Not 0: this page is a background sheet (Hintergrundblatt) with this id, unique in the
+    /// drawing; it is not printed on its own and lies behind pages that choose it.
+    #[serde(skip_serializing_if = "is_zero_u64")]
+    pub bg_sheet: u64,
+}
+
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
+}
+
+/// The background of a page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Background {
+    /// A picture (a PDF page is read in as one).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<crate::media::Picture>,
+    /// A background sheet ([`PageSettings::bg_sheet`]), 0 for none.
+    #[serde(skip_serializing_if = "is_zero_u64")]
+    pub sheet: u64,
+    /// Lower left corner of the picture on the page (mm), before turning.
+    pub at: (f64, f64),
+    /// Size of the picture on the page (mm), before turning.
+    pub size: (f64, f64),
+    /// Quarter turns to the left (0 … 3).
+    pub turn: u8,
+    /// 0 … 1.
+    pub opacity: f32,
+    /// Printed and in PDF.
+    pub print: bool,
+    /// The file it came from (for display), and the PDF page (1 = first).
+    pub file: String,
+    pub pdf_page: u32,
+    /// Size of the source in mm (a PDF page, or a picture at its resolution): Originalgröße.
+    pub natural: (f64, f64),
+}
+
+impl Default for Background {
+    fn default() -> Self {
+        Background { picture: None, sheet: 0, at: (0.0, 0.0), size: (100.0, 100.0), turn: 0, opacity: 1.0, print: true, file: String::new(), pdf_page: 0, natural: (100.0, 100.0) }
+    }
+}
+
+impl Background {
+    /// The picture's box on the page as (centre, width, height, angle in degrees): turned a
+    /// quarter, its width and height swap on the page.
+    pub fn placement(&self) -> ((f64, f64), f64, f64, f64) {
+        let (w, h) = self.size;
+        let turned = self.turn % 2 == 1;
+        let (pw, ph) = if turned { (h, w) } else { (w, h) };
+        ((self.at.0 + pw / 2.0, self.at.1 + ph / 2.0), w, h, f64::from(self.turn % 4) * 90.0)
+    }
+
+    /// The box it takes on the page (x0, y0, x1, y1).
+    pub fn page_box(&self) -> (f64, f64, f64, f64) {
+        let ((cx, cy), w, h, _) = self.placement();
+        let (pw, ph) = if self.turn % 2 == 1 { (h, w) } else { (w, h) };
+        (cx - pw / 2.0, cy - ph / 2.0, cx + pw / 2.0, cy + ph / 2.0)
+    }
+
+    /// Fitted into a page of `size` mm, centred, without distorting.
+    pub fn fit(&mut self, size: (f32, f32)) {
+        let (nw, nh) = if self.turn % 2 == 1 { (self.natural.1, self.natural.0) } else { self.natural };
+        let (pw, ph) = (f64::from(size.0), f64::from(size.1));
+        let k = (pw / nw.max(1e-6)).min(ph / nh.max(1e-6));
+        self.size = (self.natural.0 * k, self.natural.1 * k);
+        self.at = ((pw - nw * k) / 2.0, (ph - nh * k) / 2.0);
+    }
+
+    /// Originalgröße, centred on a page of `size` mm.
+    pub fn original(&mut self, size: (f32, f32)) {
+        self.size = self.natural;
+        let (bw, bh) = if self.turn % 2 == 1 { (self.natural.1, self.natural.0) } else { self.natural };
+        self.at = ((f64::from(size.0) - bw) / 2.0, (f64::from(size.1) - bh) / 2.0);
+    }
+
+    /// Scale by `k` around page point `p`.
+    pub fn scale_about(&mut self, p: (f64, f64), k: f64) {
+        if !(k.is_finite() && k > 0.0) {
+            return;
+        }
+        self.at = (p.0 + (self.at.0 - p.0) * k, p.1 + (self.at.1 - p.1) * k);
+        self.size = (self.size.0 * k, self.size.1 * k);
+    }
+
+    /// Bring values into safe ranges (they may come from a file).
+    pub fn sanitize(&mut self) {
+        let ok = |v: f64, lo: f64, hi: f64, d: f64| if v.is_finite() { v.clamp(lo, hi) } else { d };
+        self.at = (ok(self.at.0, -1e5, 1e5, 0.0), ok(self.at.1, -1e5, 1e5, 0.0));
+        self.size = (ok(self.size.0, 0.1, 1e5, 100.0), ok(self.size.1, 0.1, 1e5, 100.0));
+        self.natural = (ok(self.natural.0, 0.1, 1e5, 100.0), ok(self.natural.1, 0.1, 1e5, 100.0));
+        self.turn %= 4;
+        self.opacity = if self.opacity.is_finite() { self.opacity.clamp(0.0, 1.0) } else { 1.0 };
+        self.file = self.file.chars().take(300).collect();
+        if let Some(p) = &mut self.picture {
+            p.sanitize();
+        }
+    }
 }
 
 /// A named view of a page: the whole page or a part of it, shown by viewports on other pages.
@@ -385,6 +486,8 @@ impl Default for PageSettings {
             routing: crate::route::Routing::default(),
             layers: crate::sheet::Layers::default(),
             views: Vec::new(),
+            background: None,
+            bg_sheet: 0,
         }
     }
 }
@@ -448,6 +551,9 @@ impl PageSettings {
 
     /// Bring stored values into safe ranges (they may come from an edited or old file).
     pub fn sanitize(&mut self) {
+        if let Some(b) = &mut self.background {
+            b.sanitize();
+        }
         let g = &mut self.grid;
         g.fixed_mm = (finite_pos(g.fixed_mm.0, 5.0).clamp(0.01, 1e7), finite_pos(g.fixed_mm.1, 5.0).clamp(0.01, 1e7));
         g.width = finite_pos(g.width, 1.0).clamp(0.5, 4.0);

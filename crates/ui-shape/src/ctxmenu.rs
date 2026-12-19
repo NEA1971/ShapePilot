@@ -184,12 +184,8 @@ impl ShapeApp {
                 self.menu_cmd(ui, id, &mut chosen);
             }
         });
-        // Comes with a later version (picture, PDF or another drawing behind the page).
-        ui.menu_button(tr(lang, "ctx.background"), |ui| {
-            for t in ["ctx.bg_picture", "ctx.bg_pdf", "ctx.bg_drawing"] {
-                ui.add_enabled(false, egui::Button::new(tr(lang, t))).on_disabled_hover_text(tr(lang, "status.soon"));
-            }
-        });
+        // Picture, PDF page or background sheet behind the page.
+        ui.menu_button(tr(lang, "ctx.background"), |ui| self.background_menu(ui));
         if let Some(id) = chosen {
             self.run(id);
         }
