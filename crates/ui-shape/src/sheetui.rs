@@ -326,7 +326,7 @@ impl ShapeApp {
     }
 
     /// Change the selected shapes from the object properties (one undo step per second).
-    fn edit_selected(&mut self, ui: &Ui, f: impl Fn(&mut Shape)) {
+    pub(crate) fn edit_selected(&mut self, ui: &Ui, f: impl Fn(&mut Shape)) {
         let now = ui.input(|i| i.time);
         if now - self.fmt.last_change > 1.0 {
             self.remember();

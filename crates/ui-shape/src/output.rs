@@ -1164,7 +1164,7 @@ fn win_print(ctx: &egui::Context, mut p: shapepilot_winprint::Printer, title: &s
         let (w, h) = (((sheet.0 * wp.z).ceil() as usize).max(1), ((sheet.1 * wp.z).ceil() as usize).max(1));
         let (clips, mut plain): (Vec<egui::Rect>, Vec<EShape>) = shapes.into_iter().map(|c| (c.clip_rect, c.shape)).unzip();
         crate::raster::map_shapes(&mut plain, mode);
-        let clipped = clips.into_iter().zip(plain).map(|(r, shape)| ClippedShape { clip_rect: if r.is_finite() && r.is_positive() { r } else { egui::Rect::EVERYTHING }, shape }).collect();
+        let clipped = clips.into_iter().zip(plain).map(|(r, shape)| ClippedShape::new(if r.is_finite() && r.is_positive() { r } else { egui::Rect::EVERYTHING }, shape)).collect();
         let prims = ctx.tessellate(clipped, ppp);
         // The font atlas after the tessellation (it holds every glyph of the page by now).
         let mut atlas = Some(crate::raster::Tex::new(&ctx.fonts(|f| f.image())));
