@@ -807,8 +807,7 @@ fn outline(name: &str, st: &Sty, w: f64, h: f64) -> Vec<(f64, f64)> {
 fn stencil_outline(style: &str, w: f64, h: f64) -> Option<Vec<(f64, f64)>> {
     let inner = style.strip_prefix("stencil(")?.strip_suffix(')')?;
     let xml = decompress(inner)?;
-    let root = parse_xml(&xml).ok()?;
-    let shape = root.first("shape")?;
+    let shape = parse_xml(&xml).ok().filter(|n| n.name == "shape")?;
     let (sw, sh) = (num_attr(shape, "w").max(1e-9), num_attr(shape, "h").max(1e-9));
     let mut paths = Vec::new();
     for part in ["background", "foreground"] {
@@ -1054,14 +1053,15 @@ pub fn read(bytes: &[u8], base: &crate::page::PageSettings, opts: &ReadOpts<'_>)
     let mut rep = ReadReport::default();
     let mut pages = Vec::new();
     let mut models: Vec<(String, Node)> = Vec::new();
-    if let Some(file) = doc.first("mxfile") {
+    if doc.name == "mxfile" {
+        let file = &doc;
         for (n, d) in file.all("diagram").take(MAX_PAGES).enumerate() {
             let name = d.attr("name").filter(|s| !s.trim().is_empty()).map_or_else(|| format!("{}-{}", opts.page, n + 1), str::to_string);
             let model = match d.first("mxGraphModel") {
                 Some(m) => Some(m.clone()),
                 None => {
                     let t = d.text();
-                    decompress(&t).and_then(|x| parse_xml(&x).ok()).and_then(|r| r.first("mxGraphModel").cloned())
+                    decompress(&t).and_then(|x| parse_xml(&x).ok()).filter(|r| r.name == "mxGraphModel")
                 }
             };
             match model {
@@ -1069,8 +1069,8 @@ pub fn read(bytes: &[u8], base: &crate::page::PageSettings, opts: &ReadOpts<'_>)
                 None => return Err(format!("Seite „{name}“ ist nicht lesbar")),
             }
         }
-    } else if let Some(m) = doc.first("mxGraphModel") {
-        models.push((format!("{}-1", opts.page), m.clone()));
+    } else if doc.name == "mxGraphModel" {
+        models.push((format!("{}-1", opts.page), doc.clone()));
     } else {
         return Err("keine draw.io-Zeichnung".into());
     }
