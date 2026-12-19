@@ -12,6 +12,46 @@ use crate::{ShapeApp, tr};
 /// How deep viewports may show viewports.
 const MAX_DEPTH: u8 = 4;
 
+thread_local! {
+    /// While a page is captured for print, PDF or a picture: the layers viewports painted into
+    /// and the rectangles they are clipped to (the capture layer itself is clipped to nothing so
+    /// that it never shows on the screen).
+    static CLIPS: std::cell::RefCell<Vec<(egui::LayerId, egui::Rect)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A painter that collects shapes without showing them on the screen (for print, PDF, pictures).
+pub(crate) fn capture_painter(ctx: &egui::Context, layer: egui::LayerId) -> egui::Painter {
+    CLIPS.with(|c| c.borrow_mut().clear());
+    egui::Painter::new(ctx.clone(), layer, egui::Rect::NOTHING)
+}
+
+/// What was painted with [`capture_painter`] on `layer`, each shape with its real clip (the
+/// viewports' content clipped to them).
+pub(crate) fn captured(ctx: &egui::Context, layer: egui::LayerId) -> Vec<egui::epaint::ClippedShape> {
+    let clips = CLIPS.with(|c| std::mem::take(&mut *c.borrow_mut()));
+    ctx.graphics(|g| {
+        let mut out: Vec<egui::epaint::ClippedShape> = g.get(layer).map(|l| l.all_entries().map(|c| egui::epaint::ClippedShape::new(egui::Rect::EVERYTHING, c.shape.clone())).collect()).unwrap_or_default();
+        for (id, r) in clips {
+            if let Some(l) = g.get(id) {
+                out.extend(l.all_entries().map(|c| egui::epaint::ClippedShape::new(r, c.shape.clone())));
+            }
+        }
+        out
+    })
+}
+
+/// A painter for what a viewport shows within `rect`: on the screen clipped to it; while
+/// capturing, an invisible layer of its own whose clip is remembered.
+fn clipped_painter(painter: &egui::Painter, rect: egui::Rect, key: (u64, usize, u8)) -> egui::Painter {
+    if !painter.clip_rect().is_negative() {
+        return painter.with_clip_rect(rect);
+    }
+    let base = painter.layer_id();
+    let id = egui::LayerId::new(base.order, base.id.with(("sp_viewport_clip", key)));
+    CLIPS.with(|c| c.borrow_mut().push((id, rect)));
+    egui::Painter::new(painter.ctx().clone(), id, egui::Rect::NOTHING)
+}
+
 /// State of the views window (Ansicht › Ansichten…).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewsWin {
@@ -143,10 +183,11 @@ impl ShapeApp {
         let b = s.bounds();
         let (a, c) = (to((b.0, b.1)), to((b.2, b.3)));
         let rect = egui::Rect::from_two_pos(a, c);
+        let p2 = clipped_painter(painter, rect, (s.id, host, depth));
         let missing = |key: &str| {
             let t = self.t(key);
             let size = (rect.height() * 0.12).clamp(6.0, 18.0);
-            painter.with_clip_rect(rect).text(rect.center(), egui::Align2::CENTER_CENTER, t, egui::FontId::proportional(size), Color32::from_rgb(160, 60, 60));
+            p2.text(rect.center(), egui::Align2::CENTER_CENTER, t, egui::FontId::proportional(size), Color32::from_rgb(160, 60, 60));
         };
         let Some((src, view)) = self.find_view(vp.view) else {
             missing("vp.missing");
@@ -163,7 +204,6 @@ impl ShapeApp {
         let (cx, cy) = ((area.0 + area.2) / 2.0, (area.1 + area.3) / 2.0);
         let pin = ((b.0 + b.2) / 2.0, (b.1 + b.3) / 2.0);
         let map = |q: P| to((pin.0 + (q.0 - cx) * k, pin.1 + (q.1 - cy) * k));
-        let p2 = painter.with_clip_rect(rect);
         self.paint_background(&p2, src, &map, zoom * k as f32, print, exact, depth + 1);
         self.paint_page_shapes(&p2, src, &map, zoom * k as f32, print, exact, vp.show_frame, src, depth);
     }
@@ -221,13 +261,13 @@ impl ShapeApp {
             return None;
         }
         let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new(("sp_viewport_png", s.id)));
-        let painter = egui::Painter::new(ctx.clone(), layer, egui::Rect::EVERYTHING);
+        let painter = capture_painter(ctx, layer);
         let to = |p: P| Pos2::new(((p.0 - b.0) as f32) * z, ((b.3 - p.1) as f32) * z);
         let mut frame_only = s.clone();
         frame_only.viewport = None;
         self.paint_viewport(&painter, s, &to, z, Some(ColorMode::Color), false, host, 0);
         crate::format::paint_shape_jumping(&painter, &frame_only, &to, z, &self.fonts, false, false, None);
-        let shapes: Vec<egui::epaint::ClippedShape> = ctx.graphics(|g| g.get(layer).map(|l| l.all_entries().cloned().collect()).unwrap_or_default());
+        let shapes = captured(ctx, layer);
         let prims = ctx.tessellate(shapes, 1.0);
         let mut atlas = Some(crate::raster::Tex::new(&ctx.fonts(|f| f.image())));
         let mut texture = |t: egui::TextureId| -> Option<crate::raster::Tex> {
@@ -513,6 +553,20 @@ pub(crate) fn has_viewport(s: &Shape) -> bool {
 mod tests {
     use super::*;
     use crate::Lang;
+
+    #[test]
+    fn captures_never_show_on_the_screen() {
+        let mut a = ShapeApp::new("x", Lang::De);
+        a.add_shape(Shape::from_drag(0, Kind::Rect, (10.0, 10.0), (50.0, 40.0)), false);
+        let ctx = egui::Context::default();
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let (_, shapes) = a.capture_page(ui.ctx(), 0, ColorMode::Color, 7);
+            assert!(!shapes.is_empty());
+            let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new(("sp_capture", 0usize, 7u64)));
+            let shown = ui.ctx().graphics(|g| g.get(layer).is_some_and(|l| l.all_entries().any(|c| !c.clip_rect.is_negative())));
+            assert!(!shown, "the capture layer is clipped to nothing");
+        });
+    }
 
     #[test]
     fn views_viewports_and_loops() {

@@ -810,7 +810,8 @@ impl ShapeApp {
         let Some((settings, shapes)) = self.page_data(i) else { return ((0.0, 0.0), Vec::new()) };
         let (w, h) = settings.size_mm();
         let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new(("sp_capture", i, salt)));
-        let painter = egui::Painter::new(ctx.clone(), layer, egui::Rect::EVERYTHING);
+        // Never on the screen: clipped to nothing (viewports keep their clips aside).
+        let painter = crate::viewport::capture_painter(ctx, layer);
         let to = |p: (f32, f32)| pos2(p.0 * z, (h - p.1) * z);
         let info = self.page_info_for(i, &settings);
         let to64 = |p: crate::shapes::P| to((p.0 as f32, p.1 as f32));
@@ -842,7 +843,7 @@ impl ShapeApp {
                 crate::format::paint_shape_jumping(&painter, &edge, &to64, z, &self.fonts, false, exact, None);
             }
         }
-        let out = ctx.graphics(|g| g.get(layer).map(|l| l.all_entries().cloned().collect()).unwrap_or_default());
+        let out = crate::viewport::captured(ctx, layer);
         ((w, h), out)
     }
 
