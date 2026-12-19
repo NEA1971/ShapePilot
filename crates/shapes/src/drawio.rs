@@ -807,7 +807,7 @@ fn outline(name: &str, st: &Sty, w: f64, h: f64) -> Vec<(f64, f64)> {
 fn stencil_outline(style: &str, w: f64, h: f64) -> Option<Vec<(f64, f64)>> {
     let inner = style.strip_prefix("stencil(")?.strip_suffix(')')?;
     let xml = decompress(inner)?;
-    let shape = parse_xml(&xml).ok().filter(|n| n.name == "shape")?;
+    let shape = &parse_xml(&xml).ok().filter(|n| n.name == "shape")?;
     let (sw, sh) = (num_attr(shape, "w").max(1e-9), num_attr(shape, "h").max(1e-9));
     let mut paths = Vec::new();
     for part in ["background", "foreground"] {
