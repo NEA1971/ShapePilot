@@ -118,6 +118,11 @@ pub(crate) struct Item {
     /// Its kind as the key of its name (rect, ellipse, line, text, connector, polygon, polyline,
     /// arc, group).
     pub kind: &'static str,
+    /// Size and turn, for SHAPE("width"; "name") and the like.
+    pub w: f64,
+    pub h: f64,
+    pub angle: f64,
+    pub special: crate::sheet::Special,
 }
 
 /// The key of the kind of `s` (as in `kind.*` of the texts).
@@ -263,6 +268,23 @@ impl Env for ShapeEnv<'_> {
             }
             "SHAPE" => {
                 let k = args.first().map(|a| a.text(false)).unwrap_or_default().trim().to_ascii_lowercase();
+                // Of another shape, by its name given second.
+                if let Some(other) = args.get(1).map(|a| a.text(false)) {
+                    let it = self.census.items.iter().find(|i| i.name.trim().eq_ignore_ascii_case(other.trim()))?;
+                    return Some(match k.as_str() {
+                        "name" => Value::Str(it.name.clone()),
+                        "id" => Value::Num(it.id as f64),
+                        "master" => Value::Str(it.master.clone()),
+                        "layers" => Value::Str(it.layers.join(", ")),
+                        "width" => Value::Num(it.w),
+                        "height" => Value::Num(it.h),
+                        "angle" => Value::Num(it.angle),
+                        "data1" => Value::Str(it.special.data1.clone()),
+                        "data2" => Value::Str(it.special.data2.clone()),
+                        "data3" => Value::Str(it.special.data3.clone()),
+                        _ => return None,
+                    });
+                }
                 match k.as_str() {
                     "name" => Value::Str(self.name.clone()),
                     "id" => Value::Num(self.s.id as f64),
@@ -343,6 +365,189 @@ fn copy_text(from: &Shape, to: &mut Shape) {
 }
 
 /// Whether `s` or one of its members has a text field.
+/// Put value `v` of formula row `key` into `s`; the text id of what is wrong otherwise.
+fn apply_value(s: &mut Shape, key: &str, v: &Value, comma: bool, skip_text: Option<u64>, hidden: &mut bool) -> Result<(), &'static str> {
+    let num = || v.num().filter(|x| x.is_finite()).ok_or("fx.not_number");
+    match key {
+        "width" | "height" => {
+            let x = num()?.clamp(0.01, 100_000.0);
+            let cur = if key == "width" { &mut s.w } else { &mut s.h };
+            if (*cur - x).abs() > 1e-9 {
+                *cur = x;
+            }
+        }
+        "angle" => {
+            let x = num()?.rem_euclid(360.0);
+            if (s.angle - x).abs() > 1e-9 {
+                s.angle = x;
+            }
+        }
+        "line_w" => {
+            let x = num()?.clamp(0.0, 100.0);
+            if (s.style.line_w - x).abs() > 1e-9 {
+                s.style.line_w = x;
+            }
+        }
+        "fill" | "line" => {
+            let c = parse_color(v).ok_or("fx.not_color")?;
+            let cur = if key == "fill" { &mut s.style.fill } else { &mut s.style.line };
+            if *cur != c {
+                *cur = c;
+            }
+        }
+        "text" => {
+            let t = v.text(comma);
+            if Some(s.id) != skip_text && (s.text != t || !s.rich.runs.is_empty()) {
+                s.text = t;
+                s.rich = Default::default();
+            }
+        }
+        "visible" => *hidden = !v.truth(),
+        _ => {
+            let field = key.strip_prefix("data:").ok_or("fx.unknown")?;
+            let d = s.data.iter_mut().find(|d| d.name.eq_ignore_ascii_case(field)).ok_or("fx.no_field")?;
+            let t = v.text(comma);
+            if d.value != t {
+                d.value = t;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A colour from a formula: #rrggbb or #rgb; "none" (or an empty text) for no colour.
+fn parse_color(v: &Value) -> Option<Option<[u8; 3]>> {
+    let t = v.text(false);
+    let t = t.trim();
+    if t.is_empty() || ["none", "keine", "kein", "no"].iter().any(|n| t.eq_ignore_ascii_case(n)) {
+        return Some(None);
+    }
+    let hex = t.strip_prefix('#')?;
+    let byte = |s: &str| u8::from_str_radix(s, 16).ok();
+    match hex.len() {
+        6 => Some(Some([byte(&hex[0..2])?, byte(&hex[2..4])?, byte(&hex[4..6])?])),
+        3 => {
+            let d = |i: usize| byte(&hex[i..=i]).map(|x| x * 17);
+            Some(Some([d(0)?, d(1)?, d(2)?]))
+        }
+        _ => None,
+    }
+}
+
+/// Whether formula `src` of row `key` asks for the very value it sets.
+fn self_reference(key: &str, src: &str) -> bool {
+    let up = src.to_ascii_uppercase();
+    let word = |w: &str| {
+        up.match_indices(w).any(|(i, _)| {
+            let before = up[..i].chars().next_back();
+            let after = up[i + w.len()..].chars().next();
+            let ident = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+            !ident(before) && !ident(after) && after != Some('(')
+        })
+    };
+    let own = |prop: &str| {
+        // SHAPE("width") without a second argument.
+        let pat = format!("SHAPE(\"{prop}\")");
+        up.replace(' ', "").contains(&pat.to_ascii_uppercase())
+    };
+    match key {
+        "width" => word("WIDTH") || own("width"),
+        "height" => word("HEIGHT") || own("height"),
+        "angle" => word("ANGLE") || own("angle"),
+        _ => key.strip_prefix("data:").is_some_and(|f| {
+            let compact = up.replace(' ', "");
+            compact.contains(&format!("PROP(\"{}\")", f.to_ascii_uppercase()))
+        }),
+    }
+}
+
+/// The names of other shapes formula `src` refers to: SHAPE("…"; "name"), PROP("…"; "name").
+fn formula_refs(src: &str) -> Vec<String> {
+    let up = src.to_ascii_uppercase();
+    let mut out = Vec::new();
+    for f in ["SHAPE(", "PROP("] {
+        for (i, _) in up.match_indices(f) {
+            if up[..i].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+                continue;
+            }
+            let args = string_args(&src[i + f.len()..]);
+            if let Some(name) = args.get(1) {
+                out.push(name.clone());
+            }
+        }
+    }
+    out
+}
+
+/// The leading text arguments of a call ("a"; "b") up to its closing parenthesis.
+fn string_args(rest: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut chars = rest.chars().peekable();
+    loop {
+        while chars.peek().is_some_and(|c| c.is_whitespace()) {
+            chars.next();
+        }
+        if chars.peek() != Some(&'"') {
+            break;
+        }
+        chars.next();
+        let mut s = String::new();
+        while let Some(c) = chars.next() {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    s.push('"');
+                    continue;
+                }
+                break;
+            }
+            s.push(c);
+        }
+        out.push(s);
+        while chars.peek().is_some_and(|c| c.is_whitespace()) {
+            chars.next();
+        }
+        match chars.next() {
+            Some(';' | ',') => continue,
+            _ => break,
+        }
+    }
+    out
+}
+
+/// Names of the shapes whose formulas refer to each other in a loop.
+fn loop_names(census: &Census, formulas_of: &dyn Fn(u64) -> Option<std::collections::BTreeMap<String, String>>) -> Vec<String> {
+    use std::collections::HashMap;
+    let mut edges: HashMap<String, Vec<String>> = HashMap::new();
+    for it in &census.items {
+        let Some(f) = formulas_of(it.id) else { continue };
+        let refs: Vec<String> = f.values().flat_map(|v| formula_refs(v)).map(|n| n.trim().to_lowercase()).collect();
+        if !refs.is_empty() {
+            edges.entry(it.name.trim().to_lowercase()).or_default().extend(refs);
+        }
+    }
+    let mut looped = Vec::new();
+    for start in edges.keys() {
+        // Can `start` reach itself?
+        let mut seen: Vec<&String> = Vec::new();
+        let mut todo: Vec<&String> = edges.get(start).map(|v| v.iter().collect()).unwrap_or_default();
+        while let Some(n) = todo.pop() {
+            if n == start {
+                looped.push(start.clone());
+                break;
+            }
+            if seen.contains(&n) {
+                continue;
+            }
+            seen.push(n);
+            if let Some(next) = edges.get(n) {
+                todo.extend(next.iter());
+            }
+        }
+    }
+    looped
+}
+
 fn has_fields(s: &Shape) -> bool {
     s.rich.has_fields() || s.children.iter().any(has_fields)
 }
@@ -447,6 +652,10 @@ fn census_add(
         layers: s.layers.iter().filter_map(|i| layers.get(*i).map(|l| l.name.clone())).collect(),
         data: s.data.clone(),
         kind: kind_key(s),
+        w: s.w,
+        h: s.h,
+        angle: s.angle,
+        special: s.special.clone(),
     });
     for c in &s.children {
         census_add(out, c, page, page_name, layers, masters, name);
@@ -468,6 +677,112 @@ impl ShapeApp {
     }
 
     /// The value of text field `f` in shape `s` on page `page`.
+    /// The value of `formula` for shape `s`.
+    fn formula_value(&self, s: &Shape, formula: &str, cx: &Cx) -> Value {
+        let env = ShapeEnv {
+            s,
+            name: self.shape_name(s),
+            master: self.master_name(s).unwrap_or_default(),
+            layers: s.layers.iter().filter_map(|i| cx.layers.get(*i).map(|l| l.name.clone())).collect::<Vec<_>>().join(", "),
+            kind: self.t(&format!("kind.{}", kind_key(s))),
+            page: cx.page,
+            props: &self.doc,
+            now: cx.now,
+            census: cx.census,
+            page_no: cx.page_no,
+        };
+        formula::eval(formula, &env)
+    }
+
+    /// Work out the formulas of `s` (and its members) and put the results into its properties.
+    /// `errs` gets each row's shown value or error (active page only); `looped`: names of shapes
+    /// in a loop of references.
+    fn apply_formulas(&self, s: &mut Shape, cx: &Cx, errs: &mut Option<&mut std::collections::HashMap<(u64, String), Result<String, String>>>, looped: &[String], skip_text: Option<u64>) {
+        for c in &mut s.children {
+            self.apply_formulas(c, cx, errs, looped, skip_text);
+        }
+        if s.formulas.is_empty() {
+            s.hidden = false;
+            return;
+        }
+        let comma = !self.doc.english;
+        let name = self.shape_name(s);
+        let in_loop = looped.iter().any(|n| n.eq_ignore_ascii_case(&name));
+        let rows: Vec<(String, String)> = s.formulas.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut hidden = false;
+        for (key, src) in rows {
+            if src.trim().is_empty() {
+                continue;
+            }
+            let result: Result<String, String> = if self_reference(&key, &src) {
+                Err(self.t("fx.self"))
+            } else if in_loop && !formula_refs(&src).is_empty() {
+                Err(self.t("fx.loop"))
+            } else {
+                let me = s.clone();
+                match self.formula_value(&me, &src, cx) {
+                    Value::Err(e) => Err(e),
+                    v => apply_value(s, &key, &v, comma, skip_text, &mut hidden).map(|()| v.text(comma)).map_err(|k| self.t(k)),
+                }
+            };
+            if let Some(map) = errs.as_deref_mut() {
+                map.insert((s.id, key), result);
+            }
+        }
+        s.hidden = hidden;
+    }
+
+    /// Bring the formulas of all shapes up to date (each frame, like the text fields).
+    pub(crate) fn refresh_formulas(&mut self) {
+        fn any(s: &[Shape]) -> bool {
+            s.iter().any(|x| !x.formulas.is_empty() || x.hidden || any(&x.children))
+        }
+        if !any(&self.shapes) && !self.pages.iter().enumerate().any(|(i, p)| i != self.current && any(&p.shapes)) {
+            if !self.formula_results.is_empty() {
+                self.formula_results.clear();
+            }
+            return;
+        }
+        let now = now_secs();
+        let census = self.census();
+        let looped = loop_names(&census, &|id| self.find_shape_anywhere(id));
+        let skip = self.text_edit.as_ref().map(|t| t.0);
+        let info = self.page_info();
+        let layers = self.page.layers.clone();
+        let cx = Cx { page: &info, layers: &layers, now, census: &census, page_no: self.current };
+        let mut results = std::collections::HashMap::new();
+        let mut shapes = std::mem::take(&mut self.shapes);
+        for s in shapes.iter_mut() {
+            self.apply_formulas(s, &cx, &mut Some(&mut results), &looped, skip);
+        }
+        self.shapes = shapes;
+        self.formula_results = results;
+        for i in 0..self.pages.len() {
+            if i == self.current || !self.pages.get(i).is_some_and(|p| any(&p.shapes)) {
+                continue;
+            }
+            let Some(p) = self.pages.get_mut(i) else { continue };
+            let mut shapes = std::mem::take(&mut p.shapes);
+            let settings = p.settings.clone();
+            let info = self.page_info_for(i, &settings);
+            let cx = Cx { page: &info, layers: &settings.layers, now, census: &census, page_no: i };
+            for s in shapes.iter_mut() {
+                self.apply_formulas(s, &cx, &mut None, &looped, None);
+            }
+            if let Some(p) = self.pages.get_mut(i) {
+                p.shapes = shapes;
+            }
+        }
+    }
+
+    /// The formulas of shape `id` (on any page, members of groups too), by id.
+    fn find_shape_anywhere(&self, id: u64) -> Option<std::collections::BTreeMap<String, String>> {
+        fn find(s: &[Shape], id: u64) -> Option<&Shape> {
+            s.iter().find_map(|x| if x.id == id { Some(x) } else { find(&x.children, id) })
+        }
+        find(&self.shapes, id).or_else(|| self.pages.iter().find_map(|p| find(&p.shapes, id))).map(|s| s.formulas.clone())
+    }
+
     fn field_text(&self, s: &Shape, f: &TextField, cx: &Cx) -> String {
         let env = ShapeEnv {
             s,
@@ -1365,6 +1680,49 @@ impl ShapeApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formulas_drive_shapes() {
+        use crate::shapes::Kind;
+        let mut a = ShapeApp::new("x", Lang::De);
+        let mut p = Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (20.0, 10.0));
+        p.name = Some("Pumpe1".into());
+        p.data = vec![
+            DataField { name: "Status".into(), value: "Störung".into(), ..DataField::default() },
+            DataField { name: "U".into(), value: "230".into(), kind: 2, ..DataField::default() },
+            DataField { name: "I".into(), value: "2".into(), kind: 2, ..DataField::default() },
+            DataField { name: "P".into(), ..DataField::default() },
+        ];
+        p.formulas.insert("fill".into(), "IF(PROP(\"Status\")=\"Störung\"; RGB(255;0;0); RGB(0;160;0))".into());
+        p.formulas.insert("data:P".into(), "PROP(\"U\")*PROP(\"I\")".into());
+        p.formulas.insert("visible".into(), "PROP(\"Status\")<>\"aus\"".into());
+        p.formulas.insert("width".into(), "WIDTH*2".into());
+        a.add_shape(p, false);
+        let mut q = Shape::from_drag(0, Kind::Rect, (40.0, 0.0), (50.0, 10.0));
+        q.formulas.insert("height".into(), "SHAPE(\"width\"; \"Pumpe1\")".into());
+        a.add_shape(q, false);
+        a.refresh_formulas();
+        a.refresh_formulas();
+        let p = &a.shapes[0];
+        assert_eq!(p.style.fill, Some([255, 0, 0]));
+        assert_eq!(p.data[3].value, "460");
+        assert!(!p.hidden);
+        assert!((p.w - 20.0).abs() < 1e-9, "a formula on its own width is refused");
+        assert!(matches!(a.formula_results.get(&(p.id, "width".into())), Some(Err(_))));
+        assert!((a.shapes[1].h - 20.0).abs() < 1e-9, "the width of another shape");
+        a.shapes[0].data[0].value = "aus".into();
+        a.refresh_formulas();
+        assert!(a.shapes[0].hidden);
+        assert_eq!(a.shapes[0].style.fill, Some([0, 160, 0]));
+        // A loop between two shapes is shown, not worked out.
+        let (ia, ib) = (a.shapes[0].id, a.shapes[1].id);
+        a.shapes[1].name = Some("B".into());
+        a.shapes[0].formulas.insert("height".into(), "SHAPE(\"height\"; \"B\")".into());
+        a.shapes[1].formulas.insert("height".into(), "SHAPE(\"height\"; \"Pumpe1\")".into());
+        a.refresh_formulas();
+        assert!(matches!(a.formula_results.get(&(ia, "height".into())), Some(Err(_))));
+        assert!(matches!(a.formula_results.get(&(ib, "height".into())), Some(Err(_))));
+    }
 
     #[test]
     fn defining_keeps_values_and_renames() {

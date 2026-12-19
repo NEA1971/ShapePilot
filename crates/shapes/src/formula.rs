@@ -404,6 +404,14 @@ fn call(f: &str, args: &[Expr], env: &dyn Env, depth: usize) -> Value {
         "TRIM" => Value::Str(s(0).split_whitespace().collect::<Vec<_>>().join(" ")),
         "FORMAT" => Value::Str(format_value(v.first().unwrap_or(&Value::Str(String::new())), &s(1), false)),
         "NOW" => Value::Date(env.now()),
+        // A colour from red, green and blue (0–255) as #rrggbb.
+        "RGB" => {
+            let c = |i: usize| n(i).map(|x| x.round().clamp(0.0, 255.0) as u8);
+            match (c(0), c(1), c(2)) {
+                (Some(r), Some(g), Some(b)) => Value::Str(format!("#{r:02x}{g:02x}{b:02x}")),
+                _ => Value::Err("RGB needs three numbers".into()),
+            }
+        }
         _ => env.call(f, &v).unwrap_or_else(|| Value::Err(format!("unknown function {f}"))),
     }
 }

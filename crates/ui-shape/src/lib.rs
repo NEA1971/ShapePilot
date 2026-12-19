@@ -199,6 +199,8 @@ pub struct ShapeApp {
     views_win: Option<viewport::ViewsWin>,
     /// Bereich aufziehen: the next rectangle drawn on the canvas becomes a view.
     view_pick: bool,
+    /// Formulas of the active page as last worked out: (shape, row) → shown value or error.
+    formula_results: std::collections::HashMap<(u64, String), Result<String, String>>,
     /// The background window, a PDF whose page is asked for, the align mode, its drag and
     /// the points of Maßstab über zwei Punkte.
     bg_win: Option<background::BgWin>,
@@ -367,6 +369,7 @@ impl ShapeApp {
             frame_mgr: None,
             views_win: None,
             view_pick: false,
+            formula_results: Default::default(),
             bg_win: None,
             pdf_pick: None,
             bg_align: false,
@@ -688,6 +691,7 @@ impl ShapeApp {
             frames::fit_layout(&mut self.shapes, self.page.size_mm());
         }
         // Text fields show their current values; protection: what was changed against it goes back.
+        self.refresh_formulas();
         self.refresh_fields();
         self.hold_locks();
     }

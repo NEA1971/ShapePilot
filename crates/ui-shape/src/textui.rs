@@ -475,6 +475,11 @@ impl ShapeApp {
             r.path = s.rich.path;
             r.clamp(s.text.chars().count());
             s.rich = r;
+            // Formulas typed in braces become fields ({{ and }} plain braces).
+            let mut text = s.text.clone();
+            if s.rich.braces_to_fields(&mut text, &|f| f.contains('(') && crate::formula::check(f).is_ok()) {
+                s.text = text;
+            }
             // A text box made by a click grows with its text (its top left corner stays).
             if s.kind == Kind::Text
                 && !s.style.text.wrap

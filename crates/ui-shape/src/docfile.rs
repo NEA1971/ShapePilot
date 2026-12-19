@@ -1434,6 +1434,14 @@ impl ShapeApp {
                     g.layers = s.layers.clone();
                     *s = g;
                 }
+                // Hidden by a formula: not exported.
+                fn drop_hidden(v: &mut Vec<crate::shapes::Shape>) {
+                    v.retain(|s| !s.hidden);
+                    for s in v.iter_mut() {
+                        drop_hidden(&mut s.children);
+                    }
+                }
+                drop_hidden(&mut v);
                 for s in &mut v {
                     if crate::frames::has_logo(s) {
                         crate::frames::put_logo(s, &d.meta.props.logo, d.meta.props.logo_px);

@@ -617,6 +617,10 @@ pub(crate) struct Jumps<'a> {
 /// [`paint_shape_as`] for a connector with jumps.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_shape_jumping(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore, editing: bool, exact: bool, jumps: Option<Jumps<'_>>) {
+    // Hidden by its formula.
+    if s.hidden {
+        return;
+    }
     // A frame outside a page (stencil picture, preview): its two frame lines.
     if let Some(t) = &s.frame {
         let o = (s.pin.0 - s.w / 2.0, s.pin.1 - s.h / 2.0);

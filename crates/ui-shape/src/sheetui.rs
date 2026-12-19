@@ -344,6 +344,7 @@ impl ShapeApp {
         if let [one] = sel {
             self.frame_section(ui, one);
             self.viewport_section(ui, one);
+            self.formulas_section(ui, one);
             self.hyperlinks_section(ui, one);
         }
         self.behavior_section(ui, sel);
@@ -351,6 +352,61 @@ impl ShapeApp {
         self.protect_section(ui, sel);
         if let [one] = sel {
             self.special_section(ui, one);
+        }
+    }
+
+    /// Formeln: formulas that drive the shape's properties and calculated shape data.
+    fn formulas_section(&mut self, ui: &mut Ui, s: &Shape) {
+        let lang = self.lang;
+        let mut rows: Vec<(String, String)> =
+            ["width", "height", "angle", "fill", "line", "line_w", "text", "visible"].iter().map(|k| ((*k).to_string(), tr(lang, &format!("fx.row.{k}")).to_string())).collect();
+        for d in &s.data {
+            let label = if d.label.trim().is_empty() { d.name.clone() } else { d.label.clone() };
+            rows.push((format!("data:{}", d.name), format!("{} {label}", tr(lang, "fx.data"))));
+        }
+        let mut commit: Option<(String, String)> = None;
+        egui::CollapsingHeader::new(tr(lang, "fx.section")).id_salt("fmt_formulas").default_open(!s.formulas.is_empty()).open(self.fmt.all_now).show(ui, |ui| {
+            egui::Grid::new("fmt_formulas_g").num_columns(3).spacing([6.0, 3.0]).show(ui, |ui| {
+                for (key, label) in &rows {
+                    ui.label(label.as_str());
+                    let id = egui::Id::new(("sp_fx", s.id, key.as_str()));
+                    let cur = s.formulas.get(key).cloned().unwrap_or_default();
+                    let mut buf: String = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| cur.clone());
+                    let r = ui.add(egui::TextEdit::singleline(&mut buf).id(id.with("te")).desired_width(210.0).font(egui::TextStyle::Monospace));
+                    if r.has_focus() {
+                        ui.data_mut(|d| d.insert_temp(id, buf.clone()));
+                    }
+                    if r.lost_focus() {
+                        let v = buf.trim().trim_start_matches('=').trim().to_string();
+                        if v != cur.trim() {
+                            commit = Some((key.clone(), v));
+                        }
+                        ui.data_mut(|d| d.remove::<String>(id));
+                    }
+                    match self.formula_results.get(&(s.id, key.clone())) {
+                        Some(Ok(v)) => {
+                            ui.label(RichText::new(v.chars().take(40).collect::<String>()).weak());
+                        }
+                        Some(Err(e)) => {
+                            ui.label(RichText::new(format!("⚠ {e}")).color(egui::Color32::from_rgb(200, 60, 60)));
+                        }
+                        None => {
+                            ui.label("");
+                        }
+                    }
+                    ui.end_row();
+                }
+            });
+            ui.label(RichText::new(tr(lang, "fx.hint")).small().weak());
+        });
+        if let Some((key, v)) = commit {
+            self.edit_selected(ui, move |s| {
+                if v.is_empty() {
+                    s.formulas.remove(&key);
+                } else {
+                    s.formulas.insert(key.clone(), v.clone());
+                }
+            });
         }
     }
 

@@ -520,6 +520,64 @@ impl Rich {
         self.tidy_paras();
     }
 
+    /// Formulas typed in braces become fields: `{PAGEPROPERTY("pageno")}` turns into a field
+    /// when `ok` accepts the formula; `{{` and `}}` become plain braces. Text inside fields stays.
+    /// Whether anything changed.
+    pub fn braces_to_fields(&mut self, text: &mut String, ok: &dyn Fn(&str) -> bool) -> bool {
+        let chars: Vec<char> = text.chars().collect();
+        let in_field = {
+            let fields = self.fields(chars.len());
+            move |i: usize| fields.iter().any(|(a, b, _)| i >= *a && i < *b)
+        };
+        // (from, to, what): plain text or a formula.
+        let mut edits: Vec<(usize, usize, Option<String>, String)> = Vec::new();
+        let mut i = 0;
+        while i < chars.len() {
+            if in_field(i) {
+                i += 1;
+                continue;
+            }
+            let two = |c: char| chars.get(i) == Some(&c) && chars.get(i + 1) == Some(&c) && !in_field(i + 1);
+            if two('{') {
+                edits.push((i, i + 2, None, "{".into()));
+                i += 2;
+                continue;
+            }
+            if two('}') {
+                edits.push((i, i + 2, None, "}".into()));
+                i += 2;
+                continue;
+            }
+            if chars[i] == '{'
+                && let Some(len) = chars[i + 1..].iter().position(|c| *c == '}' || *c == '{')
+                && chars[i + 1 + len] == '}'
+                && !(i..=i + 1 + len).any(&in_field)
+            {
+                let inner: String = chars[i + 1..i + 1 + len].iter().collect();
+                if !inner.trim().is_empty() && ok(inner.trim()) {
+                    edits.push((i, i + 2 + len, Some(inner.trim().to_string()), String::new()));
+                    i += 2 + len;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        if edits.is_empty() {
+            return false;
+        }
+        for (a, b, formula, plain) in edits.into_iter().rev() {
+            match formula {
+                Some(f) => {
+                    self.replace(text, a, b, "");
+                    let id = self.next_field_id();
+                    self.insert_field(text, a, " ", TextField { id, formula: f, format: String::new() });
+                }
+                None => self.replace(text, a, b, &plain),
+            }
+        }
+        true
+    }
+
     /// Replace characters `a..b` of `text` with `with` (its characters take the format of the first
     /// replaced one).
     pub fn replace(&mut self, text: &mut String, a: usize, b: usize, with: &str) {
@@ -782,6 +840,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn formulas_in_braces_become_fields() {
+        let mut r = Rich::default();
+        let mut t = String::from("Seite {PAGEPROPERTY(\"pageno\")} von {x} {{y}}");
+        assert!(r.braces_to_fields(&mut t, &|f| f.contains('(')));
+        assert_eq!(t, "Seite   von {x} {y}");
+        let f = r.fields(t.chars().count());
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].0, 6);
+        assert_eq!(f[0].2.formula, "PAGEPROPERTY(\"pageno\")");
+        assert!(!r.braces_to_fields(&mut String::from("nichts"), &|_| true));
+    }
 
     fn bold() -> impl Fn(&mut CharFmt) {
         |c: &mut CharFmt| c.bold = Some(true)

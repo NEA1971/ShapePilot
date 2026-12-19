@@ -123,6 +123,13 @@ pub struct Shape {
     /// A viewport (Ansichtsfenster): shows a named view of another page in its box.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewport: Option<Viewport>,
+    /// Formulas that drive properties (Objekteigenschaften › Formeln): width, height, angle,
+    /// fill, line, line_w, text, visible and `data:<field>` for calculated shape data.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub formulas: std::collections::BTreeMap<String, String>,
+    /// Hidden by its `visible` formula (worked out anew, not stored).
+    #[serde(skip)]
+    pub hidden: bool,
 }
 
 /// What a viewport shows and how.
@@ -389,6 +396,8 @@ impl Shape {
                 dock: None,
                 logo: false,
                 viewport: None,
+                formulas: Default::default(),
+                hidden: false,
             },
         }
     }
@@ -430,6 +439,8 @@ impl Shape {
                 dock: None,
                 logo: false,
                 viewport: None,
+                formulas: Default::default(),
+                hidden: false,
         }
     }
 
@@ -973,6 +984,10 @@ impl Shape {
 
     /// Whether `p` hits the shape: inside a filled box or ellipse, near a line, within `tol` mm.
     pub fn hit(&self, p: P, tol: f64) -> bool {
+        // Hidden by its formula: not there.
+        if self.hidden {
+            return false;
+        }
         // A frame only on its band and lines, not in the drawing area.
         if let Some(t) = &self.frame {
             let size = (self.w as f32, self.h as f32);
