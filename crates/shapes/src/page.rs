@@ -340,6 +340,32 @@ pub struct PageSettings {
     /// The page's layers.
     #[serde(skip_serializing_if = "crate::sheet::Layers::is_empty")]
     pub layers: crate::sheet::Layers,
+    /// Named views of this page (shown elsewhere by viewports).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<NamedView>,
+}
+
+/// A named view of a page: the whole page or a part of it, shown by viewports on other pages.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NamedView {
+    /// Unique in the drawing; viewports refer to it.
+    pub id: u64,
+    pub name: String,
+    /// The part shown (x0, y0, x1, y1 in page mm); `None`: the whole page, whatever its size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area: Option<[f64; 4]>,
+}
+
+impl NamedView {
+    /// The part shown on a page of `size` mm (x0, y0, x1, y1), never empty.
+    pub fn rect(&self, size: (f32, f32)) -> (f64, f64, f64, f64) {
+        let r = match self.area {
+            Some([x0, y0, x1, y1]) if [x0, y0, x1, y1].iter().all(|v| v.is_finite()) => (x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)),
+            _ => (0.0, 0.0, f64::from(size.0), f64::from(size.1)),
+        };
+        (r.0, r.1, r.2.max(r.0 + 0.1), r.3.max(r.1 + 0.1))
+    }
 }
 
 impl Default for PageSettings {
@@ -358,6 +384,7 @@ impl Default for PageSettings {
             cline_color: [180, 40, 160, 210],
             routing: crate::route::Routing::default(),
             layers: crate::sheet::Layers::default(),
+            views: Vec::new(),
         }
     }
 }

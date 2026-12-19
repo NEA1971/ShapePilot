@@ -882,6 +882,11 @@ impl ShapeApp {
             // Handle, shape or empty space where the button went down.
             let start = press.unwrap_or(p);
             let start_raw = press_raw.map_or(r, p64);
+            // Bereich aufziehen for a view: a rectangle, wherever it starts.
+            if self.view_pick {
+                self.obj_drag = Some(ObjDrag::Rubber { a: start_raw, b: r });
+                return true;
+            }
             let handle = self.handle_at(center, start);
             let hit = if handle.is_some() { None } else { self.shape_at(start_raw) };
             if let Some((id, h)) = handle {
@@ -906,6 +911,11 @@ impl ShapeApp {
         if resp.double_clicked()
             && let Some(id) = hit
         {
+            // A viewport: to the page and part it shows.
+            if let Some(v) = self.shapes.iter().find(|s| s.id == id).and_then(|s| s.viewport.as_ref()).map(|v| v.view) {
+                self.jump_to_view(v);
+                return true;
+            }
             // A frame: its settings.
             if self.shapes.iter().any(|s| s.id == id && s.frame.is_some()) {
                 self.sel = vec![id];
@@ -1022,6 +1032,7 @@ impl ShapeApp {
                     self.history.push(orig);
                 }
             }
+            ObjDrag::Rubber { a, b } if self.view_pick => self.view_picked(a, b),
             ObjDrag::Rubber { a, b } => {
                 let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
                 let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
@@ -1141,7 +1152,17 @@ impl ShapeApp {
             let editing = self.text_edit.as_ref().is_some_and(|t| t.0 == s.id);
             let j = jumps.get(&s.id).map(|list| crate::format::Jumps { list, routing: &routing });
             let coloured = self.layer_colored(s);
-            crate::format::paint_shape_jumping(painter, coloured.as_ref().unwrap_or(s), &to, zoom, &self.fonts, editing, false, j);
+            let shown = coloured.as_ref().unwrap_or(s);
+            crate::format::paint_shape_jumping(painter, shown, &to, zoom, &self.fonts, editing, false, j);
+            // A viewport: what it shows, then its line again on top.
+            if shown.viewport.is_some() {
+                self.paint_viewport(painter, shown, &to, zoom, None, false, self.current, 0);
+                let mut edge = shown.clone();
+                edge.style.fill = None;
+                edge.style.gradient = None;
+                edge.text.clear();
+                crate::format::paint_shape_jumping(painter, &edge, &to, zoom, &self.fonts, false, false, None);
+            }
         }
     }
 

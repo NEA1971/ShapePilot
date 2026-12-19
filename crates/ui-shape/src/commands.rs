@@ -142,6 +142,8 @@ pub const COMMANDS: &[Cmd] = &[
     c("page.next", "chevron-down"),
     c("insert.picture", "image"),
     c("insert.logo", "stamp"),
+    c("insert.viewport", "app-window"),
+    c("view.views", "scan-search"),
     c("insert.cad", "drafting-compass"),
     c("insert.crop", "crop"),
     c("insert.textbox", "text-cursor-input"),
@@ -403,6 +405,8 @@ pub fn is_active(id: &str) -> bool {
                 | "insert.page"
                 | "insert.picture"
                 | "insert.logo"
+                | "insert.viewport"
+                | "view.views"
                 | "insert.crop"
                 | "page.frame"
                 | "page.size"
@@ -600,7 +604,7 @@ pub const TABS: &[Tab] = &[
         title: "tab.insert",
         groups: &[
             Group { title: "grp.pages", items: &[Large("insert.page"), Small(&["page.duplicate"])] },
-            Group { title: "grp.graphics", items: &[Large("insert.picture"), Large("insert.cad"), Small(&["insert.crop", "insert.logo"])] },
+            Group { title: "grp.graphics", items: &[Large("insert.picture"), Large("insert.cad"), Small(&["insert.crop", "insert.logo", "insert.viewport"])] },
             Group { title: "grp.text", items: &[Large("insert.textbox"), Small(&["insert.field"])] },
             Group { title: "grp.links", items: &[Large("insert.hyperlink")] },
         ],
@@ -663,7 +667,7 @@ pub const TABS: &[Tab] = &[
             },
             Group {
                 title: "grp.zoom",
-                items: &[Large("view.zoom_100"), IconRows(&[&["view.zoom_in", "view.zoom_out"], &["view.whole_page", "view.page_width"]]), Large("view.preview")],
+                items: &[Large("view.zoom_100"), IconRows(&[&["view.zoom_in", "view.zoom_out"], &["view.whole_page", "view.page_width"]]), Large("view.preview"), Large("view.views")],
             },
             Group {
                 title: "grp.window",
@@ -795,6 +799,8 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("view.connection_points"),
             M("view.page_breaks"),
             S,
+            M("view.views"),
+            S,
             M("view.zoom_100"),
             M("view.zoom_in"),
             M("view.zoom_out"),
@@ -820,6 +826,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             S,
             M("insert.picture"),
             M("insert.logo"),
+            M("insert.viewport"),
             M("insert.cad"),
             M("insert.crop"),
             S,

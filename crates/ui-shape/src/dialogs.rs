@@ -1102,6 +1102,7 @@ impl ShapeApp {
             // Guides and construction lines belong to a drawing, not to the default.
             d.guides.clear();
             d.clines.clear();
+            d.views.clear();
             self.default_page = d;
             self.set_status(tr(lang, "dlg.default_saved"));
         }

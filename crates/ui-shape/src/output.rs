@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use egui::epaint::ClippedShape;
 use egui::{Color32, Pos2, RichText, Shape as EShape, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
 
@@ -193,7 +194,7 @@ pub(crate) fn map_color(c: Color32, mode: ColorMode, fill: bool) -> (Rgb, f32) {
 }
 
 /// A shape's format for the colour mode (black and white: fills white, lines and text black).
-fn styled(s: &Shape, mode: ColorMode) -> Shape {
+pub(crate) fn styled(s: &Shape, mode: ColorMode) -> Shape {
     let mut s = s.clone();
     match mode {
         ColorMode::Color | ColorMode::Gray => {}
@@ -364,7 +365,8 @@ impl FontCache {
 pub struct OutPage {
     pub size_pt: (f32, f32),
     pub xf: Transform,
-    pub shapes: Vec<EShape>,
+    /// The shapes, each with the rectangle it is clipped to (viewports clip what they show).
+    pub shapes: Vec<ClippedShape>,
 }
 
 /// Write pages as PDF.
@@ -389,8 +391,26 @@ pub fn write_pdf(defs: egui::FontDefinitions, pages: Vec<OutPage>, meta: Metadat
             let mut page = writer.document_mut().start_page_with(ps);
             let mut s = page.surface();
             s.push_transform(&p.xf);
-            for sh in &p.shapes {
-                emit(&mut s, sh, &mut cache, mode);
+            for c in &p.shapes {
+                // A real clip (a viewport): only what lies inside it.
+                let r = c.clip_rect;
+                let clip = (r.is_finite() && r.is_positive()).then(|| {
+                    let mut pb = PathBuilder::new();
+                    pb.move_to(r.min.x, r.min.y);
+                    pb.line_to(r.max.x, r.min.y);
+                    pb.line_to(r.max.x, r.max.y);
+                    pb.line_to(r.min.x, r.max.y);
+                    pb.close();
+                    pb.finish()
+                });
+                match clip.flatten() {
+                    Some(path) => {
+                        s.push_clip_path(&path, &FillRule::NonZero);
+                        emit(&mut s, &c.shape, &mut cache, mode);
+                        s.pop();
+                    }
+                    None => emit(&mut s, &c.shape, &mut cache, mode),
+                }
             }
             s.pop();
             s.finish();
@@ -780,17 +800,17 @@ impl ShapeApp {
 
     /// Paint page `i` into shapes that are not shown, at [`Z`] units per mm, y down from the top
     /// left corner of the sheet.
-    pub(crate) fn capture_page(&self, ctx: &egui::Context, i: usize, mode: ColorMode, salt: u64) -> ((f32, f32), Vec<EShape>) {
+    pub(crate) fn capture_page(&self, ctx: &egui::Context, i: usize, mode: ColorMode, salt: u64) -> ((f32, f32), Vec<ClippedShape>) {
         self.capture_page_at(ctx, i, mode, salt, Z, true)
     }
 
     /// Paint page `i` at `z` units per mm; `exact` as for PDF (concave fills as one path, pictures
     /// as keys), otherwise as on the screen.
-    pub(crate) fn capture_page_at(&self, ctx: &egui::Context, i: usize, mode: ColorMode, salt: u64, z: f32, exact: bool) -> ((f32, f32), Vec<EShape>) {
+    pub(crate) fn capture_page_at(&self, ctx: &egui::Context, i: usize, mode: ColorMode, salt: u64, z: f32, exact: bool) -> ((f32, f32), Vec<ClippedShape>) {
         let Some((settings, shapes)) = self.page_data(i) else { return ((0.0, 0.0), Vec::new()) };
         let (w, h) = settings.size_mm();
         let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new(("sp_capture", i, salt)));
-        let painter = egui::Painter::new(ctx.clone(), layer, egui::Rect::NOTHING);
+        let painter = egui::Painter::new(ctx.clone(), layer, egui::Rect::EVERYTHING);
         let to = |p: (f32, f32)| pos2(p.0 * z, (h - p.1) * z);
         let info = self.page_info_for(i, &settings);
         let to64 = |p: crate::shapes::P| to((p.0 as f32, p.1 as f32));
@@ -808,9 +828,19 @@ impl ShapeApp {
             }
             let j = jumps.get(&s.id).map(|list| crate::format::Jumps { list, routing: &routing });
             let coloured = crate::sheetui::layer_colored(&settings.layers, s);
-            crate::format::paint_shape_jumping(&painter, &styled(coloured.as_ref().unwrap_or(s), mode), &to64, z, &self.fonts, false, exact, j);
+            let one = styled(coloured.as_ref().unwrap_or(s), mode);
+            crate::format::paint_shape_jumping(&painter, &one, &to64, z, &self.fonts, false, exact, j);
+            // A viewport: what it shows (clipped to it), then its line on top.
+            if one.viewport.is_some() {
+                self.paint_viewport(&painter, &one, &to64, z, Some(mode), exact, i, 0);
+                let mut edge = one.clone();
+                edge.style.fill = None;
+                edge.style.gradient = None;
+                edge.text.clear();
+                crate::format::paint_shape_jumping(&painter, &edge, &to64, z, &self.fonts, false, exact, None);
+            }
         }
-        let out = ctx.graphics(|g| g.get(layer).map(|l| l.all_entries().map(|c| c.shape.clone()).collect()).unwrap_or_default());
+        let out = ctx.graphics(|g| g.get(layer).map(|l| l.all_entries().cloned().collect()).unwrap_or_default());
         ((w, h), out)
     }
 
@@ -1126,14 +1156,15 @@ impl ShapeApp {
 }
 
 /// Print captured pages (painted at their [`win_page`] size) as pictures, band by band.
-fn win_print(ctx: &egui::Context, mut p: shapepilot_winprint::Printer, title: &str, pages: Vec<((f32, f32), Vec<EShape>)>, d: &shapepilot_winprint::Device, fit: bool, mode: ColorMode) -> Result<(), String> {
+fn win_print(ctx: &egui::Context, mut p: shapepilot_winprint::Printer, title: &str, pages: Vec<((f32, f32), Vec<ClippedShape>)>, d: &shapepilot_winprint::Device, fit: bool, mode: ColorMode) -> Result<(), String> {
     p.start(title)?;
     let ppp = ctx.pixels_per_point();
-    for (sheet, mut shapes) in pages {
+    for (sheet, shapes) in pages {
         let wp = win_page(sheet, d, fit);
         let (w, h) = (((sheet.0 * wp.z).ceil() as usize).max(1), ((sheet.1 * wp.z).ceil() as usize).max(1));
-        crate::raster::map_shapes(&mut shapes, mode);
-        let clipped = shapes.into_iter().map(|shape| egui::epaint::ClippedShape::new(egui::Rect::EVERYTHING, shape)).collect();
+        let (clips, mut plain): (Vec<egui::Rect>, Vec<EShape>) = shapes.into_iter().map(|c| (c.clip_rect, c.shape)).unzip();
+        crate::raster::map_shapes(&mut plain, mode);
+        let clipped = clips.into_iter().zip(plain).map(|(r, shape)| ClippedShape { clip_rect: if r.is_finite() && r.is_positive() { r } else { egui::Rect::EVERYTHING }, shape }).collect();
         let prims = ctx.tessellate(clipped, ppp);
         // The font atlas after the tessellation (it holds every glyph of the page by now).
         let mut atlas = Some(crate::raster::Tex::new(&ctx.fonts(|f| f.image())));

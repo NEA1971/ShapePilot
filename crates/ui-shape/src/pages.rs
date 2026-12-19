@@ -113,6 +113,7 @@ impl ShapeApp {
         settings.guides.clear();
         settings.crosses.clear();
         settings.clines.clear();
+        settings.views.clear();
         let mut carry: Vec<crate::shapes::Shape> = self.shapes.iter().filter(|s| s.frame.is_some() || s.dock.is_some()).cloned().collect();
         let entry = PageEntry { name: self.new_page_name(), settings, ..PageEntry::default() };
         let at = (self.current + 1).min(self.pages.len());
@@ -142,6 +143,8 @@ impl ShapeApp {
         self.sync_page();
         let mut entry = self.pages[i].clone();
         entry.history = Default::default();
+        // Named views stay with the original (viewports keep showing it).
+        entry.settings.views.clear();
         // Its shapes get names of their own (no name twice in the drawing).
         let mut copies = std::mem::take(&mut entry.shapes);
         self.fresh_copy_names(&mut copies);

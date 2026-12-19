@@ -120,6 +120,33 @@ pub struct Shape {
     /// the drawing has none.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub logo: bool,
+    /// A viewport (Ansichtsfenster): shows a named view of another page in its box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewport: Option<Viewport>,
+}
+
+/// What a viewport shows and how.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Viewport {
+    /// The named view ([`crate::page::NamedView::id`]).
+    pub view: u64,
+    /// A fixed scale (viewport mm per source mm); `None`: the view fits the box.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
+    /// Show the frame and title blocks of the source page too.
+    pub show_frame: bool,
+}
+
+impl Viewport {
+    /// Viewport mm per source mm for a box of `w` × `h` mm showing `area` (x0, y0, x1, y1).
+    pub fn factor(&self, w: f64, h: f64, area: (f64, f64, f64, f64)) -> f64 {
+        let k = match self.scale {
+            Some(k) if k.is_finite() && k > 0.0 => k,
+            _ => (w / (area.2 - area.0)).min(h / (area.3 - area.1)),
+        };
+        if k.is_finite() && k > 0.0 { k.clamp(1e-4, 1e4) } else { 1.0 }
+    }
 }
 
 fn is_unlocked(l: &crate::sheet::Lock) -> bool {
@@ -361,6 +388,7 @@ impl Shape {
                 frame: None,
                 dock: None,
                 logo: false,
+                viewport: None,
             },
         }
     }
@@ -401,6 +429,7 @@ impl Shape {
                 frame: None,
                 dock: None,
                 logo: false,
+                viewport: None,
         }
     }
 

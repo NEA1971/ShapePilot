@@ -33,6 +33,7 @@ mod datax;
 mod textui;
 mod format;
 mod framedlg;
+mod viewport;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::formula;
 pub use cadcraft_shapes::frames;
@@ -193,6 +194,10 @@ pub struct ShapeApp {
     /// Drawing properties (title block fields).
     doc: frames::DocProps,
     frame_mgr: Option<framedlg::FrameMgr>,
+    /// The views window (Ansicht › Ansichten…).
+    views_win: Option<viewport::ViewsWin>,
+    /// Bereich aufziehen: the next rectangle drawn on the canvas becomes a view.
+    view_pick: bool,
     props_dlg: Option<frames::DocProps>,
     /// Shapes of the active page, its undo history, the selected shape ids.
     shapes: Vec<shapes::Shape>,
@@ -352,6 +357,8 @@ impl ShapeApp {
             library: frames::FrameTemplate::presets(),
             doc: frames::DocProps { english: true, ..frames::DocProps::default() },
             frame_mgr: None,
+            views_win: None,
+            view_pick: false,
             props_dlg: None,
             shapes: Vec::new(),
             history: shapes::History::default(),
@@ -453,7 +460,8 @@ impl ShapeApp {
     /// Use stored default page settings (JSON from [`PAGE_KEY`]) as the default and for the
     /// open drawing; unreadable text is ignored.
     pub fn apply_default_page(&mut self, json: &str) {
-        if let Some(p) = page::PageSettings::from_json(json) {
+        if let Some(mut p) = page::PageSettings::from_json(json) {
+            p.views.clear();
             self.default_page = p.clone();
             self.page = p;
             self.canvas.fit = Some(canvas::Fit::WholePage);
@@ -644,6 +652,7 @@ impl ShapeApp {
         self.datax_windows(ui.ctx());
         self.system_frame(ui.ctx());
         self.frame_manager(ui.ctx());
+        self.views_window(ui.ctx());
         self.props_dialog(ui.ctx());
         self.color_dialog(ui.ctx());
         self.file_windows(ui.ctx());
@@ -918,6 +927,9 @@ impl ShapeApp {
             }
             "insert.picture" => self.insert_picture_dialog(),
             "insert.logo" => self.insert_logo_placeholder(),
+            "view.views" | "insert.viewport" => {
+                self.views_win.get_or_insert_with(viewport::ViewsWin::default);
+            }
             "insert.crop" => self.start_crop(),
             "shape.connect" => self.connect_selected(),
             "tool.text_block" => self.set_tb_tool(true),

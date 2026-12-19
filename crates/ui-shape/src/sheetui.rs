@@ -343,6 +343,7 @@ impl ShapeApp {
     pub(crate) fn props_sections(&mut self, ui: &mut Ui, sel: &[Shape]) {
         if let [one] = sel {
             self.frame_section(ui, one);
+            self.viewport_section(ui, one);
             self.hyperlinks_section(ui, one);
         }
         self.behavior_section(ui, sel);

@@ -1431,6 +1431,18 @@ impl ShapeApp {
                     if crate::frames::has_logo(s) {
                         crate::frames::put_logo(s, &d.meta.props.logo, d.meta.props.logo_px);
                     }
+                    // A viewport goes out as a picture of what it shows (300 dpi).
+                    if s.viewport.is_some() {
+                        let png = self.last_ctx.as_ref().and_then(|c| self.viewport_png(c, s, i));
+                        s.viewport = None;
+                        s.style.fill = None;
+                        s.style.gradient = None;
+                        if let Some((bytes, px)) = png
+                            && let Some(id) = crate::media::put(bytes)
+                        {
+                            s.image = Some(crate::media::Picture::new(&id, px));
+                        }
+                    }
                 }
                 v
             })

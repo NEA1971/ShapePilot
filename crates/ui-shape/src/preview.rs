@@ -206,7 +206,8 @@ impl ShapeApp {
                 }
             }
             // The sheet, painted as it is printed, at this zoom (sharp text at every size).
-            let (_, mut shapes) = self.capture_page_at(&ctx, page, lay.color, u64::MAX - 1, z * lay.scale, false);
+            let (_, captured) = self.capture_page_at(&ctx, page, lay.color, u64::MAX - 1, z * lay.scale, false);
+            let (clips, mut shapes): (Vec<Rect>, Vec<egui::Shape>) = captured.into_iter().map(|c| (c.clip_rect, c.shape)).unzip();
             crate::raster::map_shapes(&mut shapes, lay.color);
             let off = at(lay.sheet_at.0, lay.sheet_at.1).to_vec2();
             let sheet_clip = if lay.margins.is_some() {
@@ -216,9 +217,14 @@ impl ShapeApp {
                 paper.intersect(rect)
             };
             let sheet_painter = painter.with_clip_rect(sheet_clip);
-            for mut s in shapes {
+            for (r, mut s) in clips.into_iter().zip(shapes) {
                 s.translate(off);
-                sheet_painter.add(s);
+                // Viewports clip what they show.
+                if r.is_finite() && r.is_positive() {
+                    sheet_painter.with_clip_rect(r.translate(off)).add(s);
+                } else {
+                    sheet_painter.add(s);
+                }
             }
         });
         if self.output.preview.is_some() {
