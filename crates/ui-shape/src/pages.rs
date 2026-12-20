@@ -59,10 +59,11 @@ impl ShapeApp {
     pub(crate) fn sync_page(&mut self) {
         let view = self.canvas.view;
         self.finish_text_edit();
+        let shapes = self.closed_shapes();
         if let Some(e) = self.pages.get_mut(self.current) {
             e.settings = self.page.clone();
             e.view = Some(view);
-            e.shapes = self.closed_shapes();
+            e.shapes = shapes;
             e.history = self.history.clone();
         }
     }
