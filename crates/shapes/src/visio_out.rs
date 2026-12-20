@@ -1394,29 +1394,6 @@ fn tag_name(el: &str) -> &str {
     el.trim_start_matches('<').split([' ', '>', '/']).next().unwrap_or("")
 }
 
-/// An element for comparing: values that come from a formula are left out (Visio works them out).
-fn norm(el: &str) -> String {
-    let mut out = String::with_capacity(el.len());
-    let mut rest = el;
-    while let Some(i) = rest.find('<') {
-        out.push_str(&rest[..i]);
-        let Some(e) = rest[i..].find('>') else { break };
-        let tag = &rest[i..i + e + 1];
-        if tag.contains(" F='")
-            && let Some(v) = tag.find(" V='")
-            && let Some(ve) = tag[v + 4..].find('\'')
-        {
-            out.push_str(&tag[..v]);
-            out.push_str(&tag[v + 4 + ve + 1..]);
-        } else {
-            out.push_str(tag);
-        }
-        rest = &rest[i + e + 1..];
-    }
-    out.push_str(rest);
-    out
-}
-
 /// What identifies a body element: cells by name, sections by name and index.
 fn key(el: &str) -> String {
     let h = head(el);
@@ -1493,7 +1470,7 @@ fn as_instance(x: &str, r: &RefShape, attr_text: &str) -> Option<String> {
         let k = key(el);
         let same = r.body.iter().find(|m| key(m) == k);
         match same {
-            Some(m) if norm(m) == norm(el) && tag_name(el) != "ForeignData" => {}
+            Some(m) if *m == *el && tag_name(el) != "ForeignData" => {}
             Some(m) if tag_name(el) == "Section" => {
                 // Rows of the master's section that this one does not have go.
                 let mine = row_keys(el);
@@ -2002,7 +1979,8 @@ mod tests {
         let (sa, sb, sc) = (shape_of(&page, 1), shape_of(&page, 2), shape_of(&page, 3));
         assert!(sa.contains("Master='1'") && !sa.contains("N='Width'") && !sa.contains("<Text>") && sa.contains("N='PinX'"), "{sa}");
         assert!(!sa.contains("N='Geometry'"), "the geometry comes from the master: {sa}");
-        assert!(sb.contains("Master='1'") && sb.contains("N='Width'") && !sb.contains("N='Geometry'"), "{sb}");
+        // Values differ with the size (other programs read the values, not the formulas).
+        assert!(sb.contains("Master='1'") && sb.contains("N='Width'") && sb.contains("N='Geometry'"), "{sb}");
         assert!(!sc.contains("Master="), "{sc}");
         assert!(part(&bytes, "visio/pages/_rels/page1.xml.rels").contains("masters/master1.xml"));
         // Read back: what came from the master is there again.
@@ -2016,7 +1994,7 @@ mod tests {
     #[test]
     fn instances_keep_only_what_differs() {
         let m = RefShape { id: 1, body: vec!["<Cell N='PinX' V='1'/>".into(), "<Cell N='LocPinX' V='0.5' F='Width*0.5'/>".into(), "<Text>A</Text>".into(), "<Section N='Geometry' IX='0'><Row T='MoveTo' IX='1'/><Row T='LineTo' IX='2'/><Row T='LineTo' IX='3'/></Section>".into()], children: Vec::new() };
-        let x = "<Shape ID='7' Type='Shape'><Cell N='PinX' V='3'/><Cell N='LocPinX' V='2' F='Width*0.5'/><Section N='Geometry' IX='0'><Row T='MoveTo' IX='1'/><Row T='LineTo' IX='2'/></Section></Shape>";
+        let x = "<Shape ID='7' Type='Shape'><Cell N='PinX' V='3'/><Cell N='LocPinX' V='0.5' F='Width*0.5'/><Section N='Geometry' IX='0'><Row T='MoveTo' IX='1'/><Row T='LineTo' IX='2'/></Section></Shape>";
         let out = as_instance(x, &m, "Master='4'").unwrap_or_default();
         assert!(out.starts_with("<Shape ID='7' Type='Shape' Master='4'>"), "{out}");
         assert!(out.contains("<Cell N='PinX' V='3'/>") && !out.contains("LocPinX"), "{out}");
