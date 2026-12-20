@@ -470,7 +470,7 @@ pub fn to_visio(src: &str) -> Option<String> {
                     VISIO_FUNCS.contains(&up.as_str())
                 } else {
                     up.starts_with("PROP.")
-                        || matches!(up.as_str(), "WIDTH" | "HEIGHT" | "ANGLE" | "PINX" | "PINY" | "DATA1" | "DATA2" | "DATA3" | "TRUE" | "FALSE")
+                        || matches!(up.as_str(), "WIDTH" | "HEIGHT" | "TXTWIDTH" | "TXTHEIGHT" | "ANGLE" | "PINX" | "PINY" | "DATA1" | "DATA2" | "DATA3" | "TRUE" | "FALSE")
                 };
                 if !ok {
                     return None;

@@ -360,7 +360,7 @@ impl ShapeApp {
     fn formulas_section(&mut self, ui: &mut Ui, s: &Shape) {
         let lang = self.lang;
         let mut rows: Vec<(String, String)> =
-            ["width", "height", "angle", "fill", "line", "line_w", "text", "text_x", "text_y", "visible"].iter().map(|k| ((*k).to_string(), tr(lang, &format!("fx.row.{k}")).to_string())).collect();
+            ["width", "height", "angle", "fill", "line", "line_w", "text", "text_x", "text_y", "text_w", "text_h", "visible"].iter().map(|k| ((*k).to_string(), tr(lang, &format!("fx.row.{k}")).to_string())).collect();
         for d in &s.data {
             let label = if d.label.trim().is_empty() { d.name.clone() } else { d.label.clone() };
             rows.push((format!("data:{}", d.name), format!("{} {label}", tr(lang, "fx.data"))));

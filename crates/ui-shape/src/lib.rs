@@ -36,6 +36,7 @@ mod framedlg;
 mod viewport;
 mod background;
 mod opengroup;
+mod sizepos;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::formula;
@@ -250,6 +251,11 @@ pub struct ShapeApp {
     pub link_style: Option<style::Style>,
     /// Size & Position: the scale to apply, in percent.
     sp_scale: f64,
+    /// Größe & Position: lines by their two ends, scaling to the base size (options), keep
+    /// the proportions of width and height.
+    pub sp_ends: bool,
+    pub sp_to_base: bool,
+    sp_keep_ratio: bool,
     /// Format window, colour choice, eyedropper, Format Painter.
     fmt: format::FormatState,
     /// Fonts installed on the computer.
@@ -404,6 +410,9 @@ impl ShapeApp {
             default_style: style::Style::default(),
             link_style: None,
             sp_scale: 100.0,
+            sp_ends: false,
+            sp_to_base: false,
+            sp_keep_ratio: false,
             fmt: format::FormatState { last_change: f64::NEG_INFINITY, ..format::FormatState::default() },
             fonts: fonts::FontStore::default(),
             files: docfile::Files::default(),
@@ -523,6 +532,10 @@ impl ShapeApp {
             self.tdatax.kind.ext()
         ) + ";drevold="
             + if self.default_oldest_top { "1" } else { "0" }
+            + ";spends="
+            + if self.sp_ends { "1" } else { "0" }
+            + ";spbase="
+            + if self.sp_to_base { "1" } else { "0" }
             + ";dlogo="
             + &self.default_logo.replace('%', "%25").replace(';', "%3B")
             + ";"
@@ -562,6 +575,8 @@ impl ShapeApp {
                 "wheel" => self.wheel = if v.trim() == "visio" { Wheel::Visio } else { Wheel::Cad },
                 "dlang" => self.default_english = v.trim() != "de",
                 "drevold" => self.default_oldest_top = v.trim() == "1",
+                "spends" => self.sp_ends = v.trim() == "1",
+                "spbase" => self.sp_to_base = v.trim() == "1",
                 "dlogo" => self.default_logo = v.trim().replace("%3B", ";").replace("%25", "%"),
                 "dfmt" => self.default_date = frames::DateFmt::from_code(v.trim()),
                 "keeptool" => self.keep_tool = v.trim() == "1",

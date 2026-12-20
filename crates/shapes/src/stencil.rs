@@ -37,6 +37,8 @@ impl Master {
         let mut s = self.shape.clone();
         s.pin = at;
         s.master = Some(self.id.clone());
+        // The master's size is what its copies scale to.
+        s.base_size = Some((s.w, s.h));
         s
     }
 }
@@ -216,6 +218,10 @@ pub fn update_instance(own: &Shape, old: &Shape, new: &Shape, next: &mut u64) ->
     let v = merge(&plain(own), &plain(old), &plain(new), "");
     let Ok(mut out) = serde_json::from_value::<Shape>(v) else { return own.clone() };
     units(&mut out, own, old, new);
+    // The base size follows the master's when it was the master's.
+    if own.base_size == Some((old.w, old.h)) {
+        out.base_size = Some((new.w, new.h));
+    }
     out.id = own.id;
     out.pin = own.pin;
     out.master = own.master.clone();

@@ -1132,6 +1132,9 @@ impl ShapeApp {
         s.style = if s.kind == Kind::Text { self.default_style.for_text() } else { self.default_style.clone() };
         self.on_active_layer(&mut s);
         s.sanitize();
+        if s.base_size.is_none() {
+            s.base_size = Some((s.w, s.h));
+        }
         let id = s.id;
         self.shapes.push(s);
         self.sel = vec![id];
@@ -1430,155 +1433,6 @@ impl ShapeApp {
             painter.galley(p, galley, Color32::WHITE);
         }
     }
-}
-
-impl ShapeApp {
-    /// Size & Position: X, Y of a reference point, width, height (length), angle of the one
-    /// selected shape, in the page's unit and scale; typed values take effect at once.
-    pub(crate) fn size_position_ui(&mut self, ui: &mut Ui) {
-        let lang = self.lang;
-        let Some(s) = self.selected_shape().cloned() else {
-            let t = if self.sel.len() > 1 { format!("{} {}", self.sel.len(), tr(lang, "sp.many")) } else { tr(lang, "sp.none").to_string() };
-            ui.label(egui::RichText::new(t).small().weak());
-            return;
-        };
-        let page = self.page.clone();
-        let unit = page.unit;
-        let suffix = format!(" {}", unit.symbol());
-        let r = s.refp;
-        let rp = s.reference(r);
-        let mut x = f64::from(page.show_coord(rp.0 as f32, false));
-        let mut y = f64::from(page.show_coord(rp.1 as f32, true));
-        let to_len = |v: f64| f64::from(page.to_drawing(v as f32) / unit.mm());
-        let from_len = |v: f64| f64::from(page.to_page((v * f64::from(unit.mm())) as f32));
-        let mut w = to_len(s.w);
-        let mut h = to_len(s.h);
-        let mut a = s.angle;
-        let mut changed: Option<Shape> = None;
-        let line = s.kind == Kind::Line;
-        egui::Grid::new("sp_sizepos").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
-            ui.label("X");
-            if ui.add(dv(&mut x, &suffix)).changed() && x.is_finite() {
-                let mut n = s.clone();
-                n.set_reference(r, (f64::from(page.from_shown(x as f32, false)), rp.1));
-                changed = Some(n);
-            }
-            ui.end_row();
-            ui.label("Y");
-            if ui.add(dv(&mut y, &suffix)).changed() && y.is_finite() {
-                let mut n = s.clone();
-                n.set_reference(r, (rp.0, f64::from(page.from_shown(y as f32, true))));
-                changed = Some(n);
-            }
-            ui.end_row();
-            ui.label(tr(lang, if line { "sp.length" } else { "sp.width" }));
-            if ui.add(dv(&mut w, &suffix).range(0.0..=1e9)).changed() && w.is_finite() {
-                let mut n = s.clone();
-                n.w = from_len(w);
-                n.set_reference(r, rp);
-                changed = Some(n);
-            }
-            ui.end_row();
-            if !line {
-                ui.label(tr(lang, "sp.height"));
-                if ui.add(dv(&mut h, &suffix).range(0.0..=1e9)).changed() && h.is_finite() {
-                    let mut n = s.clone();
-                    n.h = from_len(h);
-                    n.set_reference(r, rp);
-                    changed = Some(n);
-                }
-                ui.end_row();
-            }
-            ui.label(tr(lang, "sp.angle"));
-            if ui.add(dv(&mut a, " °")).changed() && a.is_finite() {
-                let mut n = s.clone();
-                n.angle = shapes::norm_angle(a);
-                n.set_reference(r, rp);
-                changed = Some(n);
-            }
-            ui.end_row();
-            // Scale around the reference point: width and height only (lines and text stay).
-            ui.label(tr(lang, "sp.scale"));
-            ui.horizontal(|ui| {
-                let resp = ui.add(egui::DragValue::new(&mut self.sp_scale).range(1.0..=10000.0).speed(1.0).suffix(" %").max_decimals(2));
-                let go = ui.small_button(tr(lang, "sp.scale_go")).on_hover_text(tr(lang, "sp.scale_tip")).clicked() || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-                if go && self.sp_scale.is_finite() && (self.sp_scale - 100.0).abs() > 1e-9 {
-                    let f = self.sp_scale / 100.0;
-                    let mut n = s.clone();
-                    n.w *= f;
-                    n.h *= f;
-                    n.set_reference(r, rp);
-                    changed = Some(n);
-                    self.sp_scale = 100.0;
-                }
-            });
-            ui.end_row();
-        });
-        // Reference point: a small picture of the shape in its current turn with the points to
-        // choose from (nine for a box, start/middle/end for a line), where they lie on the page.
-        ui.label(egui::RichText::new(tr(lang, "sp.ref")).small());
-        let mut new_ref = None;
-        let (rect, resp) = ui.allocate_exact_size(vec2(84.0, 84.0), egui::Sense::click());
-        let painter = ui.painter_at(rect);
-        let c = rect.center();
-        let ang = s.angle.to_radians() as f32;
-        let (sn, cs) = ang.sin_cos();
-        // Page directions turned like the shape, y up on the page is y down on screen.
-        let at = |x: f32, y: f32| c + vec2(x * cs - y * sn, -(x * sn + y * cs));
-        let grey = Color32::from_gray(150);
-        let points: Vec<((i8, i8), Pos2)> = if line {
-            painter.line_segment([at(-34.0, 0.0), at(34.0, 0.0)], Stroke::new(2.0, Color32::from_gray(60)));
-            [-1i8, 0, 1].iter().map(|x| ((*x, 0i8), at(f32::from(*x) * 30.0, 0.0))).collect()
-        } else {
-            let k = 24.0;
-            let corners = [at(-k, -k), at(k, -k), at(k, k), at(-k, k)];
-            painter.add(EShape::closed_line(corners.to_vec(), Stroke::new(1.0, grey)));
-            let mut v = Vec::new();
-            for y in [-1i8, 0, 1] {
-                for x in [-1i8, 0, 1] {
-                    v.push(((x, y), at(f32::from(x) * k, f32::from(y) * k)));
-                }
-            }
-            v
-        };
-        for (p, q) in &points {
-            let on = *p == r;
-            painter.circle(*q, if on { 5.5 } else { 4.0 }, if on { accent() } else { Color32::WHITE }, Stroke::new(1.2, if on { accent() } else { grey }));
-        }
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-        }
-        if resp.clicked()
-            && let Some(m) = resp.interact_pointer_pos()
-        {
-            new_ref = points.iter().map(|(p, q)| (*p, q.distance(m))).filter(|(_, d)| *d <= 10.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(p, _)| p);
-        }
-        if let Some(nr) = new_ref
-            && nr != r
-        {
-            self.remember();
-            if let Some(x) = self.shapes.iter_mut().find(|x| x.id == s.id) {
-                x.refp = nr;
-            }
-            return;
-        }
-        if let Some(mut n) = changed {
-            n.sanitize();
-            // Typing goes into one undo step per second of editing.
-            let now = ui.input(|i| i.time);
-            if now - self.sp_last_change > 1.0 {
-                self.remember();
-            }
-            self.sp_last_change = now;
-            if let Some(x) = self.shapes.iter_mut().find(|x| x.id == n.id) {
-                *x = n;
-            }
-        }
-    }
-}
-
-fn dv<'a>(v: &'a mut f64, suffix: &str) -> egui::DragValue<'a> {
-    egui::DragValue::new(v).speed(0.1).max_decimals(4).suffix(suffix.to_string())
 }
 
 /// Square/circle or 45° steps with Shift while drawing.

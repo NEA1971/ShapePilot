@@ -209,6 +209,8 @@ impl Env for ShapeEnv<'_> {
         Some(match name {
             "WIDTH" => Value::Num(s.w),
             "HEIGHT" => Value::Num(s.h),
+            "TXTWIDTH" => Value::Num(s.text_frame().w),
+            "TXTHEIGHT" => Value::Num(s.text_frame().h),
             "ANGLE" => Value::Num(s.angle),
             "PINX" => Value::Num(s.pin.0),
             "PINY" => Value::Num(s.pin.1),
@@ -422,6 +424,18 @@ fn apply_value(s: &mut Shape, key: &str, v: &Value, comma: bool, skip_text: Opti
                 s.tb = Some(tb);
             }
         }
+        // The text block's size in mm.
+        "text_w" | "text_h" => {
+            let x = num()?.max(0.0);
+            let of = if key == "text_w" { s.w } else { s.h };
+            let part = if of > 1e-9 { x / of } else { 1.0 };
+            let mut tb = s.tb.clone().unwrap_or_default();
+            let cur = if key == "text_w" { &mut tb.w } else { &mut tb.h };
+            if (*cur - part).abs() > 1e-9 {
+                *cur = part;
+                s.tb = Some(tb);
+            }
+        }
         _ => {
             let field = key.strip_prefix("data:").ok_or("fx.unknown")?;
             let d = s.data.iter_mut().find(|d| d.name.eq_ignore_ascii_case(field)).ok_or("fx.no_field")?;
@@ -472,6 +486,8 @@ fn self_reference(key: &str, src: &str) -> bool {
     match key {
         "width" => word("WIDTH") || own("width"),
         "height" => word("HEIGHT") || own("height"),
+        "text_w" => word("TXTWIDTH"),
+        "text_h" => word("TXTHEIGHT"),
         "angle" => word("ANGLE") || own("angle"),
         _ => key.strip_prefix("data:").is_some_and(|f| {
             let compact = up.replace(' ', "");

@@ -82,6 +82,9 @@ pub struct Settings {
     pub default_logo: String,
     /// Revision tables of new drawings show the oldest at the top.
     pub default_oldest_top: bool,
+    /// Größe & Position: lines by their ends; scaling to the base size.
+    pub sp_ends: bool,
+    pub sp_to_base: bool,
     /// "Auswählen…" for that logo was clicked (the file dialog opens after the window).
     pub pick_logo: bool,
 }
@@ -91,7 +94,7 @@ impl Tab {
     pub fn sections(self) -> &'static [&'static str] {
         match self {
             Tab::General => &["ui", "mouse", "files", "updates"],
-            Tab::Tools => &["turn", "snap", "glue", "ext"],
+            Tab::Tools => &["turn", "sizepos", "snap", "glue", "ext"],
             Tab::Drawing => &["page", "grid", "rulers", "guides", "clines", "routing", "protect", "lang"],
             Tab::Saving => &["save", "folders"],
             Tab::Keys => &["k_file", "k_edit", "k_tools", "k_shape", "k_text", "k_view", "k_other"],
@@ -107,6 +110,7 @@ fn section_title(lang: Lang, id: &str) -> String {
         "files" => "set.sec_files",
         "updates" => "set.sec_updates",
         "turn" => "set.sec_turn",
+        "sizepos" => "set.sec_sizepos",
         "snap" => "sg.snap",
         "glue" => "sg.glue",
         "ext" => "sg.ext",
@@ -568,6 +572,8 @@ impl ShapeApp {
             upd_old: self.sys.upd_old,
             default_logo: self.default_logo.clone(),
             default_oldest_top: self.default_oldest_top,
+            sp_ends: self.sp_ends,
+            sp_to_base: self.sp_to_base,
             pick_logo: false,
         })));
     }
@@ -734,6 +740,11 @@ impl ShapeApp {
                             }
                         });
                         ui.label(RichText::new(tr(lang, "set.rot_step_hint")).weak().small());
+                        head(ui, "sizepos");
+                        ui.checkbox(&mut st.sp_ends, tr(lang, "set.sp_ends"));
+                        ui.label(RichText::new(tr(lang, "set.sp_scale")).small());
+                        ui.radio_value(&mut st.sp_to_base, false, tr(lang, "set.sp_relative"));
+                        ui.radio_value(&mut st.sp_to_base, true, tr(lang, "set.sp_to_base"));
                         self.snap_glue_ui(ui, &mut head);
                     }
                     Tab::Drawing => {
@@ -866,6 +877,8 @@ impl ShapeApp {
         self.sys.upd_old = st.upd_old;
         self.default_logo = st.default_logo.trim().to_string();
         self.default_oldest_top = st.default_oldest_top;
+        self.sp_ends = st.sp_ends;
+        self.sp_to_base = st.sp_to_base;
     }
 
     /// While a command waits for its new key: take the next key press.

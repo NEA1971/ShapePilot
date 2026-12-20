@@ -133,6 +133,10 @@ pub struct Shape {
     /// Control handles (Steuergriffe): named points to drag; formulas read them with HANDLE.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub controls: Vec<ControlHandle>,
+    /// Size when made (a master's size for its copies) or as taken over in Größe & Position:
+    /// what scaling to the base size refers to; `None`: the current size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_size: Option<P>,
 }
 
 /// How a control handle may be dragged.
@@ -463,6 +467,7 @@ impl Shape {
                 formulas: Default::default(),
                 hidden: false,
                 controls: Vec::new(),
+                base_size: None,
             },
         }
     }
@@ -507,6 +512,7 @@ impl Shape {
                 formulas: Default::default(),
                 hidden: false,
                 controls: Vec::new(),
+                base_size: None,
         }
     }
 
