@@ -797,7 +797,7 @@ pub(crate) fn formula_edit(ui: &mut Ui, lang: Lang, text: &mut String, id: Id, w
     if let Some((t, ins)) = ctx.data(|d| d.get_temp::<(Id, String)>(Id::new(PENDING)))
         && t == id
     {
-        ctx.data_mut(|d| d.remove_temp::<(Id, String)>(Id::new(PENDING)));
+        ctx.data_mut(|d| d.remove::<(Id, String)>(Id::new(PENDING)));
         let mut at = ctx.data(|d| d.get_temp::<usize>(at_id)).unwrap_or(n).min(n);
         if need_eq && !text.trim_start().starts_with('=') {
             text.insert(0, '=');
@@ -863,7 +863,7 @@ fn signature_popup(ui: &Ui, lang: Lang, resp: &egui::Response, id: Id, inside: O
     let last: Option<egui::Rect> = ctx.data(|d| d.get_temp(rect_id));
     let over = last.is_some_and(|r| ctx.pointer_latest_pos().is_some_and(|p| r.expand(4.0).contains(p)));
     if !resp.has_focus() && !over {
-        ctx.data_mut(|d| d.remove_temp::<egui::Rect>(rect_id));
+        ctx.data_mut(|d| d.remove::<egui::Rect>(rect_id));
         return;
     }
     let (mut close, mut more) = (false, false);
