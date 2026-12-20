@@ -1391,11 +1391,19 @@ impl ShapeApp {
                         };
                         ui.horizontal(|ui| {
                             let w = if d.kind == 4 { 124.0 } else { 150.0 };
-                            let r = ui.add(egui::TextEdit::singleline(&mut buf).desired_width(w).hint_text(if mixed {
-                                tr(lang, "data.mixed")
+                            let r = if buf.trim_start().starts_with('=') {
+                                let out = crate::fxhelp::formula_edit(ui, lang, &mut buf, egui::Id::new(("sp_tdata_val", d.name.as_str())), w - 22.0, true);
+                                if out.inserted {
+                                    self.tdata.edit = Some((d.name.clone(), buf.clone(), ids.clone()));
+                                }
+                                out.resp
                             } else {
-                                ""
-                            }));
+                                ui.add(egui::TextEdit::singleline(&mut buf).id(egui::Id::new(("sp_tdata_val", d.name.as_str()))).desired_width(w).hint_text(if mixed {
+                                    tr(lang, "data.mixed")
+                                } else {
+                                    ""
+                                }))
+                            };
                             if r.has_focus() {
                                 self.tdata.edit = Some((d.name.clone(), buf.clone(), ids.clone()));
                             }
@@ -1639,8 +1647,7 @@ impl ShapeApp {
                 ui.separator();
                 egui::Grid::new("sp_fld_grid").num_columns(2).spacing([8.0, 5.0]).show(ui, |ui| {
                     ui.label(tr(lang, "fld.formula"));
-                    ui.add(egui::TextEdit::singleline(&mut d.formula).desired_width(300.0).font(egui::TextStyle::Monospace))
-                        .on_hover_text(tr(lang, "fld.formula_tip"));
+                    crate::fxhelp::formula_edit(ui, lang, &mut d.formula, egui::Id::new("sp_fld_formula"), 280.0, false).resp.on_hover_text(tr(lang, "fld.formula_tip"));
                     ui.end_row();
                     ui.label(tr(lang, "data.format"));
                     ui.horizontal(|ui| {

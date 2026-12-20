@@ -71,6 +71,12 @@ pub struct Sys {
     pub launch: Option<PathBuf>,
     pub cmdref: bool,
     pub cmdref_q: String,
+    /// Tab of the help window: 0 = Befehle, 1 = Formeln.
+    pub help_tab: u8,
+    /// The command or formula entry to scroll to once.
+    pub help_focus: String,
+    /// The key of the help (F1) was pressed: help for what is under the pointer.
+    pub f1: bool,
 }
 
 impl Sys {
@@ -399,41 +405,104 @@ impl ShapeApp {
         }
     }
 
-    /// Hilfe › Befehlsreferenz.
+    /// Hilfe › Befehlsreferenz and Formelreferenz: one window with two tabs; F1 opens it.
     fn cmdref_window(&mut self, ctx: &egui::Context) {
+        if std::mem::take(&mut self.sys.f1) || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
+            let (tab, focus) = crate::fxhelp::f1_request(ctx);
+            crate::fxhelp::open_help(ctx, tab, &focus);
+        }
+        if let Some((tab, focus)) = crate::fxhelp::take_help_request(ctx) {
+            self.sys.cmdref = true;
+            self.sys.help_tab = tab;
+            if !focus.is_empty() {
+                self.sys.cmdref_q.clear();
+            }
+            self.sys.help_focus = focus;
+        }
         if !self.sys.cmdref {
             return;
         }
         let lang = self.lang;
         let mut open = true;
         let mut q = std::mem::take(&mut self.sys.cmdref_q);
-        egui::Window::new(tr(lang, "help.commands")).id(egui::Id::new("sp_cmdref")).open(&mut open).collapsible(false).default_size([760.0, 560.0]).resizable(true).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(tr(lang, "cmdref.search"));
-                ui.add(egui::TextEdit::singleline(&mut q).desired_width(260.0));
-            });
-            ui.separator();
+        let mut tab = self.sys.help_tab;
+        let mut focus = std::mem::take(&mut self.sys.help_focus);
+        egui::Window::new(tr(lang, "help.title")).id(egui::Id::new("sp_cmdref")).open(&mut open).collapsible(false).default_size([760.0, 560.0]).resizable(true).show(ctx, |ui| {
             let needle = q.trim().to_lowercase();
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                let mut shown = 0;
-                for (title, ids) in reference_groups() {
-                    let rows: Vec<&str> = ids.into_iter().filter(|id| needle.is_empty() || matches_query(lang, id, &needle)).collect();
-                    if rows.is_empty() {
-                        continue;
-                    }
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(tr(lang, title)).strong().size(15.0));
-                    for id in rows {
-                        shown += 1;
-                        reference_row(ui, lang, id);
+            let n_cmd: usize = reference_groups().iter().map(|(_, ids)| ids.iter().filter(|id| matches_query(lang, id, &needle)).count()).sum();
+            let n_fx = crate::fxhelp::FX.iter().filter(|f| crate::fxhelp::matches(f, lang, &needle)).count();
+            ui.horizontal(|ui| {
+                for (i, id, n) in [(0u8, "help.tab_commands", n_cmd), (1, "help.tab_formulas", n_fx)] {
+                    let label = if needle.is_empty() { tr(lang, id).to_string() } else { format!("{} ({n})", tr(lang, id)) };
+                    if ui.selectable_label(tab == i, RichText::new(label).strong()).clicked() {
+                        tab = i;
                     }
                 }
-                if shown == 0 {
-                    ui.label(tr(lang, "cmdref.none"));
+                ui.add_space(20.0);
+                ui.label(tr(lang, "cmdref.search"));
+                ui.add(egui::TextEdit::singleline(&mut q).desired_width(240.0).hint_text(tr(lang, "help.search_hint")));
+            });
+            ui.separator();
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                let mut shown = 0;
+                if tab == 0 {
+                    for (title, ids) in reference_groups() {
+                        let rows: Vec<&str> = ids.into_iter().filter(|id| needle.is_empty() || matches_query(lang, id, &needle)).collect();
+                        if rows.is_empty() {
+                            continue;
+                        }
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(tr(lang, title)).strong().size(15.0));
+                        for id in rows {
+                            shown += 1;
+                            let top = ui.cursor().min.y;
+                            if reference_row(ui, lang, id) {
+                                tab = 1;
+                                focus = String::new();
+                            }
+                            if focus == id {
+                                let r = egui::Rect::from_min_max(egui::pos2(ui.min_rect().left(), top), ui.cursor().min);
+                                ui.scroll_to_rect(r, Some(egui::Align::TOP));
+                                focus.clear();
+                            }
+                        }
+                    }
+                    if shown == 0 {
+                        ui.label(tr(lang, "cmdref.none"));
+                    }
+                } else {
+                    let can_insert = crate::fxhelp::target(ctx).is_some();
+                    for (g, title) in crate::fxhelp::GROUPS.iter().enumerate() {
+                        let rows: Vec<&crate::fxhelp::Fx> = crate::fxhelp::FX.iter().filter(|f| f.group == g && crate::fxhelp::matches(f, lang, &needle)).collect();
+                        if rows.is_empty() {
+                            continue;
+                        }
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(tr(lang, title)).strong().size(15.0));
+                        for f in rows {
+                            shown += 1;
+                            let top = ui.cursor().min.y;
+                            if crate::fxhelp::entry_ui(ui, lang, f, can_insert) {
+                                crate::fxhelp::insert(ctx, f.insert);
+                            }
+                            if focus == f.name {
+                                let r = egui::Rect::from_min_max(egui::pos2(ui.min_rect().left(), top), ui.cursor().min);
+                                ui.scroll_to_rect(r, Some(egui::Align::TOP));
+                                focus.clear();
+                            }
+                        }
+                    }
+                    if shown == 0 {
+                        ui.label(tr(lang, "fxref.none"));
+                    }
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(tr(lang, "fxref.foot")).small().weak());
                 }
             });
         });
         self.sys.cmdref_q = q;
+        self.sys.help_tab = tab;
+        self.sys.help_focus = focus;
         self.sys.cmdref = open;
     }
 }
@@ -476,6 +545,7 @@ pub fn reference_groups() -> Vec<(&'static str, Vec<&'static str>)> {
 fn matches_query(lang: Lang, id: &str, needle: &str) -> bool {
     tr(lang, id).to_lowercase().contains(needle)
         || crate::cmdhelp::describe(lang, id).to_lowercase().contains(needle)
+        || crate::cmdhelp::long(lang, id).is_some_and(|t| t.to_lowercase().contains(needle))
         || crate::keys::shown(lang, id).is_some_and(|k| k.to_lowercase().contains(needle))
         || id.contains(needle)
 }
@@ -507,7 +577,7 @@ pub fn places(lang: Lang, id: &str) -> Vec<String> {
     if commands::BACKSTAGE.iter().flatten().any(|b| *b == id) {
         v.push(tr(lang, "cmdref.filepage").to_string());
     }
-    if matches!(id, "help.commands" | "help.about" | "help.updates") {
+    if matches!(id, "help.commands" | "help.formulas" | "help.about" | "help.updates") {
         v.push(tr(lang, "cmdref.helpbtn").to_string());
     }
     for (title, entries) in commands::MENUS {
@@ -544,7 +614,8 @@ fn menu_path(lang: Lang, entries: &[commands::MenuEntry], id: &str) -> Option<St
 }
 
 /// One command in the reference: icon, name, key; below what it does and where it is.
-fn reference_row(ui: &mut egui::Ui, lang: Lang, id: &str) {
+fn reference_row(ui: &mut egui::Ui, lang: Lang, id: &str) -> bool {
+    let mut to_formulas = false;
     let active = commands::is_active(id);
     let fg = if active { ui.visuals().text_color() } else { Color32::from_gray(150) };
     ui.horizontal(|ui| {
@@ -563,6 +634,12 @@ fn reference_row(ui: &mut egui::Ui, lang: Lang, id: &str) {
         ui.add_space(24.0);
         ui.vertical(|ui| {
             ui.label(RichText::new(crate::cmdhelp::describe(lang, id)).color(fg));
+            if let Some(more) = crate::cmdhelp::long(lang, id) {
+                ui.label(RichText::new(more).color(fg).small());
+            }
+            if crate::cmdhelp::uses_formulas(id) {
+                to_formulas = ui.link(RichText::new(tr(lang, "help.to_formulas")).small()).clicked();
+            }
             let p = places(lang, id);
             if !p.is_empty() {
                 ui.label(RichText::new(p.join(" · ")).weak().small());
@@ -570,6 +647,7 @@ fn reference_row(ui: &mut egui::Ui, lang: Lang, id: &str) {
         });
     });
     ui.add_space(3.0);
+    to_formulas
 }
 
 #[cfg(test)]

@@ -373,8 +373,9 @@ impl ShapeApp {
                     let id = egui::Id::new(("sp_fx", s.id, key.as_str()));
                     let cur = s.formulas.get(key).cloned().unwrap_or_default();
                     let mut buf: String = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| cur.clone());
-                    let r = ui.add(egui::TextEdit::singleline(&mut buf).id(id.with("te")).desired_width(210.0).font(egui::TextStyle::Monospace));
-                    if r.has_focus() {
+                    let out = crate::fxhelp::formula_edit(ui, lang, &mut buf, id.with("te"), 190.0, false);
+                    let r = out.resp;
+                    if r.has_focus() || out.inserted {
                         ui.data_mut(|d| d.insert_temp(id, buf.clone()));
                     }
                     if r.lost_focus() {

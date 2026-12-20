@@ -367,6 +367,10 @@ struct Row<'a> {
     suffix: String,
 }
 
+/// egui memory: the open formula editor (row key, label, text) and its result (row key, formula).
+const FX_EDIT: &str = "sp_spfx";
+const FX_DONE: &str = "sp_spfx_done";
+
 /// What a field gave back.
 #[derive(Default)]
 struct Got {
@@ -557,6 +561,8 @@ impl ShapeApp {
         let ratio_row = matches!(class, Some(Class::Box | Class::Poly));
         let tb_rows = class == Some(Class::Box);
 
+        self.sizepos_formula_window(ui.ctx());
+        let mut fx_done = ui.ctx().data_mut(|d| d.remove_temp::<(String, String)>(egui::Id::new(FX_DONE)));
         let mut changes: Vec<Shape> = Vec::new();
         let mut formula_err: Option<String> = None;
         let mut ratio_click = false;
@@ -565,12 +571,34 @@ impl ShapeApp {
             ui.horizontal(|ui| {
                 let vals: Vec<f64> = sel.iter().map(|s| (row.get)(s)).collect();
                 let mixed = vals.iter().any(|v| (v - vals[0]).abs() > 1e-6);
-                let got = field(ui, vals[0], mixed, row.kind, &row.suffix);
-                // A formula drives this value: fx, the formula as tip.
-                if let Some(key) = row.formula
-                    && let Some(f) = sel.iter().find_map(|s| s.formulas.get(key))
-                {
-                    ui.label(egui::RichText::new("fx").small().italics().color(accent())).on_hover_text(format!("={f}"));
+                let mut got = field(ui, vals[0], mixed, row.kind, &row.suffix);
+                // fx: accent when a formula drives this value (the formula as tip); a click opens
+                // the formula editor.
+                if let Some(key) = row.formula {
+                    let f = sel.iter().find_map(|s| s.formulas.get(key)).cloned();
+                    let txt = egui::RichText::new("fx").small().italics();
+                    let b = ui
+                        .add(egui::Button::new(if f.is_some() { txt.color(accent()) } else { txt.weak() }).small().frame(false))
+                        .on_hover_text(f.as_ref().map_or_else(|| tr(lang, "sp.fx_tip").to_string(), |f| format!("={f}")));
+                    if b.clicked() {
+                        let ed = egui::Id::new(FX_EDIT);
+                        ui.ctx().data_mut(|d| d.insert_temp(ed, (key.to_string(), row.label.clone(), format!("={}", f.unwrap_or_default()))));
+                        ui.ctx().memory_mut(|m| m.request_focus(ed.with("te")));
+                    }
+                    if fx_done.as_ref().is_some_and(|(k, _)| k == key)
+                        && let Some((_, f)) = fx_done.take()
+                    {
+                        if f.is_empty() {
+                            for s in &sel {
+                                let mut n = changes.iter().find(|c| c.id == s.id).cloned().unwrap_or_else(|| s.clone());
+                                n.formulas.remove(key);
+                                changes.retain(|c| c.id != n.id);
+                                changes.push(n);
+                            }
+                        } else {
+                            got.entry = Some(Entry::Formula(f));
+                        }
+                    }
                 }
                 let Some(e) = got.entry else { return };
                 for s in &sel {
@@ -751,6 +779,36 @@ impl ShapeApp {
                     *x = n;
                 }
             }
+        }
+    }
+
+    /// The formula editor of Größe & Position (opened with fx beside a field).
+    fn sizepos_formula_window(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let ed = egui::Id::new(FX_EDIT);
+        let Some((key, label, mut text)) = ctx.data(|d| d.get_temp::<(String, String, String)>(ed)) else { return };
+        let (mut open, mut apply, mut cancel) = (true, false, false);
+        egui::Window::new(format!("{} – {}", tr(lang, "fxref.editor"), label.trim_end_matches(':'))).id(ed.with("w")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
+            let out = crate::fxhelp::formula_edit(ui, lang, &mut text, ed.with("te"), 320.0, false);
+            if out.resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                apply = true;
+            }
+            ui.label(egui::RichText::new(tr(lang, "fxref.editor_hint")).small().weak());
+            ui.horizontal(|ui| {
+                apply |= ui.button(tr(lang, "fxref.ok")).clicked();
+                cancel = ui.button(tr(lang, "fxref.cancel")).clicked();
+            });
+        });
+        if apply {
+            let f = text.trim().trim_start_matches('=').trim().to_string();
+            ctx.data_mut(|d| {
+                d.remove_temp::<(String, String, String)>(ed);
+                d.insert_temp(egui::Id::new(FX_DONE), (key, f));
+            });
+        } else if cancel || !open {
+            ctx.data_mut(|d| d.remove_temp::<(String, String, String)>(ed));
+        } else {
+            ctx.data_mut(|d| d.insert_temp(ed, (key, label, text)));
         }
     }
 

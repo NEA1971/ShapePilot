@@ -41,6 +41,7 @@ mod array;
 mod pagemove;
 mod pageturn;
 mod emfview;
+mod fxhelp;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::emf;
@@ -846,6 +847,8 @@ impl ShapeApp {
         match id {
             "file.new" => self.guard(docfile::After::New),
             "file.open" => self.guard(docfile::After::Open(None)),
+            // F1: help for what the pointer is over or the formula being typed.
+            "help.commands" => self.sys.f1 = true,
             _ => self.run(id),
         }
     }
@@ -966,9 +969,10 @@ impl ShapeApp {
                 self.backstage = false;
                 self.show_about = true;
             }
-            "help.commands" => {
+            "help.commands" | "help.formulas" => {
                 self.backstage = false;
                 self.sys.cmdref = true;
+                self.sys.help_tab = u8::from(id == "help.formulas");
             }
             "help.updates" => {
                 self.backstage = false;
@@ -1308,7 +1312,7 @@ impl ShapeApp {
                         let help = ui.add(egui::Button::new("?").frame(false)).on_hover_text(self.t("help.button"));
                         let lang = self.lang;
                         egui::Popup::menu(&help).show(|ui| {
-                            for id in ["help.commands", "help.updates", "help.about"] {
+                            for id in ["help.commands", "help.formulas", "help.updates", "help.about"] {
                                 let r = cmd_button(ui, lang, id, Look::Menu, commands::is_active(id), false);
                                 if r.clicked() {
                                     *clicked = Some(id.to_string());

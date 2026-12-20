@@ -238,6 +238,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("tools.options", "Öffnet die Einstellungen: Allgemein, Tasten, Dateitypen, Updates und mehr.", "Opens the settings: general, keys, file types, updates and more."),
     // Hilfe
     ("help.about", "Zeigt Version, Lizenzen und Herkunft von ShapePilot.", "Shows the version, licences and origin of ShapePilot."),
+    ("help.formulas", "Zeigt alle Funktionen, Bezüge und Rechenzeichen für Formeln mit Erklärung und Beispielen; ein Klick auf „Einfügen“ setzt eine Funktion in das Formelfeld, aus dem du gekommen bist.", "Shows all functions, references and operators for formulas with explanations and examples; a click on “Insert” puts a function into the formula field you came from."),
     ("help.commands", "Zeigt diese Liste aller Befehle mit Tasten und Fundort.", "Shows this list of all commands with their keys and where to find them."),
     ("help.updates", "Sucht bei GitHub nach einer neueren ShapePilot-Version.", "Checks GitHub for a newer ShapePilot version."),
 ];
@@ -247,12 +248,114 @@ pub fn describe(lang: crate::Lang, id: &str) -> &'static str {
     HELP.iter().find(|(i, _, _)| *i == id).map_or("", |(_, de, en)| if lang == crate::Lang::De { de } else { en })
 }
 
+/// Longer explanations for the commands that need more than one sentence (German, English).
+pub const LONG: &[(&str, &str, &str)] = &[
+    (
+        "edit.series",
+        "Für Raster gibst du Zeilen, Spalten und ihre Abstände an, für den Kreis Anzahl, Mittelpunkt und Winkel. Mehr Möglichkeiten (entlang einer Linie, Objekte mitdrehen, Vorschau) bietet „Reihe…“ unter Anordnen. Rückgängig nimmt alle Kopien in einem Schritt zurück.",
+        "For a grid you give rows, columns and their spacing, for a circle count, centre and angle. More options (along a line, turning the items, preview) are in “Array…” under Arrange. Undo takes all copies back in one step.",
+    ),
+    (
+        "page.move_copy",
+        "Ziele sind andere offene ShapePilot-Fenster, eine Zeichnungsdatei oder eine neue Zeichnung. Formatvorlagen, Master, Hintergrundblätter und Ansichten gehen mit; gleichnamige Seiten bekommen einen neuen Namen. Rückgängig holt verschobene Seiten zurück.",
+        "Targets are other open ShapePilot windows, a drawing file or a new drawing. Styles, masters, background sheets and views go along; pages with a name already taken get a new one. Undo brings moved pages back.",
+    ),
+    (
+        "page.rotate_left",
+        "Anders als „Ansicht drehen“ ändert das die Zeichnung selbst: Hoch- wird Querformat, alle Shapes drehen mit, Rahmen und Schriftfeld werden neu angelegt. Texte bleiben auf Wunsch waagerecht (Einstellung im Fenster).",
+        "Unlike “Rotate view” this changes the drawing itself: portrait becomes landscape, all shapes turn with it, frame and title block are laid out again. Texts can stay level if you like (setting in the window).",
+    ),
+    (
+        "view.turn_left",
+        "Hilfreich auf einem hochkant gestellten Bildschirm oder zum Lesen gedrehter Beschriftungen. Raster, Lineale und Hilfslinien drehen mit; „Ansicht zurückdrehen“ stellt sie wieder gerade. Gespeichert wird die Drehung mit der Ansicht.",
+        "Useful on a screen turned on its side or for reading turned labels. Grid, rulers and guides turn with it; “Reset view rotation” sets it straight again. The rotation is saved with the view.",
+    ),
+    (
+        "window.size_position",
+        "In die Felder lassen sich Werte mit Einheit (25 mm, 1 in), Rechnungen (+10, *1,1, /2) und mit „=“ Formeln eintippen, z. B. =Width*2. Eine Formel steuert den Wert, bis ein fester Wert eingegeben wird; „fx“ neben dem Feld zeigt sie und öffnet den Formel-Editor.",
+        "The fields take values with units (25 mm, 1 in), sums (+10, *1.1, /2) and, with “=”, formulas such as =Width*2. A formula drives the value until a fixed value is typed; “fx” next to the field shows it and opens the formula editor.",
+    ),
+    (
+        "shape.open_group",
+        "Die übrige Seite wird blass, die Mitglieder der Gruppe lassen sich markieren, verschieben, formatieren und neue Shapes kommen in die Gruppe. Esc, ein Doppelklick daneben oder „Gruppe schließen“ beendet das.",
+        "The rest of the page goes pale; the members of the group can be selected, moved and formatted, and new shapes go into the group. Esc, a double-click outside or “Close group” ends it.",
+    ),
+    (
+        "tool.connector",
+        "Die Enden kleben an Verbindungspunkten (grün beim Ziehen). Die Linienführung – rechtwinklig, gerade oder Bogen – wird im Format-Fenster unter „Verbinder“ umgeschaltet; „Verbinder neu führen“ legt den Weg wieder automatisch um die Shapes herum. Mit dem Sprung-Verbinder bekommen Kreuzungen kleine Bögen.",
+        "The ends glue to connection points (green while dragging). The routing – right-angled, straight or curved – is switched in the Format window under “Connector”; “Reroute connector” lays the way automatically around the shapes again. With the jump connector, crossings get small arcs.",
+    ),
+    (
+        "page.background",
+        "Ein Hintergrundblatt ist eine eigene Seite, deren Inhalt hinter allen Seiten erscheint, die es benutzen – ideal für Rahmen, Logo und Schriftfeld. Bilder und PDF-Seiten liegen dagegen nur hinter dieser einen Seite und lassen sich nicht anklicken.",
+        "A background sheet is a page of its own whose content appears behind all pages that use it – ideal for frame, logo and title block. Pictures and PDF pages lie behind this one page only and cannot be clicked.",
+    ),
+    (
+        "insert.viewport",
+        "Ein Ansichtsfenster zeigt einen benannten Ausschnitt einer anderen Seite in eigenem Maßstab, etwa ein Detail 2:1. Es bleibt mit der Quelle verbunden: Änderungen dort erscheinen sofort im Fenster.",
+        "A viewport shows a named part of another page at a scale of its own, say a detail at 2:1. It stays linked to its source: changes there appear in the viewport at once.",
+    ),
+    (
+        "format.style_define",
+        "Eine Formatvorlage fasst Linie, Füllung, Text und Schatten zusammen und kann auf einer anderen aufbauen. Wer eine Vorlage ändert, ändert alle Shapes, die sie benutzen, sofern dort nichts von Hand überschrieben wurde.",
+        "A style gathers line, fill, text and shadow and can build on another one. Changing a style changes every shape that uses it, unless something was set by hand there.",
+    ),
+    (
+        "edit.layers",
+        "Ebenen sind Kategorien, die ein Shape auch mehrfach haben kann. Je Ebene lässt sich einstellen, ob sie sichtbar ist, gedruckt wird, gesperrt ist, ob ihre Shapes kleben oder fangen und welche Farbe sie zeigen.",
+        "Layers are categories; a shape can be on several. For each layer you set whether it is visible, printed or locked, whether its shapes glue or snap, and which colour they show.",
+    ),
+    (
+        "data.define",
+        "Ein Datenfeld hat Name, Beschriftung, Typ (Text, Zahl, Liste, Datum, Ja/Nein …) und Format. Felder mit Formel rechnen ihren Wert selbst aus, etwa aus anderen Feldern oder aus der Größe des Shapes.",
+        "A data field has a name, label, type (text, number, list, date, yes/no …) and format. Fields with a formula work out their value themselves, say from other fields or the size of the shape.",
+    ),
+    (
+        "data.report",
+        "Ein Bericht listet Shapes mit ausgewählten Spalten, auf Wunsch nur für einen Master, eine Ebene oder einen Feldwert, oder fasst sie zusammen (eine Zeile je Wert mit Anzahl und Summen – eine Stückliste). Er kommt als Tabelle aufs Blatt oder in eine Datei.",
+        "A report lists shapes with chosen columns, if you like only for one master, layer or field value, or sums them up (one row per value with count and totals – a parts list). It goes on the page as a table or into a file.",
+    ),
+    (
+        "file.export_visio",
+        "Shapes aus Mastern werden als Visio-Master gespeichert, sodass andere die Zeichnung in Visio mit Schablone weiterbearbeiten können. Was Visio nicht kennt (z. B. ShapePilot-Formeln), wird als Wert gespeichert.",
+        "Shapes made from masters are saved as Visio masters, so others can go on working on the drawing in Visio with its stencil. What Visio does not know (e.g. ShapePilot formulas) is saved as a value.",
+    ),
+    (
+        "file.export_drawio",
+        "draw.io (diagrams.net) öffnet die Datei kostenlos im Browser oder als Desktop-Programm. Hintergrundblätter werden als eigene Ebene mitgegeben.",
+        "draw.io (diagrams.net) opens the file free of charge in the browser or as a desktop program. Background sheets go along as a layer of their own.",
+    ),
+    (
+        "window.doc_stencil",
+        "Ein Doppelklick auf einen Master öffnet ihn zum Bearbeiten; gespeicherte Änderungen gehen an alle Shapes aus diesem Master, außer an Eigenschaften, die dort von Hand geändert wurden.",
+        "Double-clicking a master opens it for editing; saved changes go to every shape made from it, except properties changed by hand there.",
+    ),
+    (
+        "insert.field",
+        "Felder zeigen Werte, die sich selbst aktualisieren: Seitennummer, Datum, Eigenschaften der Zeichnung, Shape-Daten oder eine eigene Formel mit Format.",
+        "Fields show values that keep themselves up to date: page number, date, drawing properties, shape data or a formula of your own with a format.",
+    ),
+];
+
+/// The longer explanation of command `id`, if it has one.
+pub fn long(lang: crate::Lang, id: &str) -> Option<&'static str> {
+    LONG.iter().find(|(i, _, _)| *i == id).map(|(_, de, en)| if lang == crate::Lang::De { *de } else { *en })
+}
+
+/// Whether command `id` works with formulas (it links to the formula reference).
+pub fn uses_formulas(id: &str) -> bool {
+    matches!(id, "window.size_position" | "insert.field" | "data.define" | "window.format" | "window.shape_data")
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn every_command_is_described() {
         for c in crate::commands::COMMANDS {
             assert!(super::HELP.iter().any(|(id, de, en)| *id == c.id && !de.is_empty() && !en.is_empty()), "{} has no description", c.id);
+        }
+        for (id, _, _) in super::LONG {
+            assert!(crate::commands::find(id).is_some(), "{id} is no command");
         }
     }
 }

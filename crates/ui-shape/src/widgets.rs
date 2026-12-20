@@ -78,6 +78,9 @@ pub(crate) fn cmd_button(ui: &mut Ui, lang: Lang, id: &str, look: Look, active: 
         }
     };
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    if resp.hovered() {
+        crate::fxhelp::hover_command(ui.ctx(), id);
+    }
     if ui.is_rect_visible(rect) {
         if checked {
             painter.rect_filled(rect, 3.0, CHECKED);

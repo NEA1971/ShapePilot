@@ -152,6 +152,7 @@ pub fn default_key(id: &str) -> Option<&'static str> {
         "font.grow" => "Ctrl+Shift+Period",
         "font.shrink" => "Ctrl+Shift+Comma",
         "view.ribbon_collapse" => "Ctrl+F1",
+        "help.commands" => "F1",
         "view.whole_page" => "Ctrl+Shift+W",
         "view.preview" => "Ctrl+F2",
         "page.prev" => "Ctrl+PageUp",
