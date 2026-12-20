@@ -52,6 +52,8 @@ enum TabAct {
     Setup(bool),
     /// Make the page a background sheet, or a page again.
     BgSheet(usize),
+    /// Verschieben/Kopieren nach … for these pages.
+    MoveCopy(Vec<usize>),
 }
 
 impl ShapeApp {
@@ -101,13 +103,14 @@ impl ShapeApp {
     }
 
     /// A page name not used yet: Seite-n.
-    fn new_page_name(&self) -> String {
+    pub(crate) fn new_page_name(&self) -> String {
         let base = tr(self.lang, "page.prefix");
         (1..).map(|n| format!("{base}-{n}")).find(|n| !self.pages.iter().any(|p| &p.name == n)).unwrap_or_else(|| base.to_string())
     }
 
     /// Add a page after the active one: default page settings, the same frame and title blocks.
     pub(crate) fn add_page(&mut self) {
+        self.forget_page_transfer();
         self.tab_sel.clear();
         if self.pages.len() >= 999 {
             return;
@@ -140,6 +143,7 @@ impl ShapeApp {
 
     /// A copy of page `i` with everything on it, right after it, made the active page.
     pub(crate) fn duplicate_page(&mut self, i: usize) {
+        self.forget_page_transfer();
         self.tab_sel.clear();
         if self.pages.len() >= 999 || i >= self.pages.len() {
             return;
@@ -170,6 +174,7 @@ impl ShapeApp {
 
     /// Delete page `i` (the last page stays).
     pub(crate) fn delete_page(&mut self, i: usize) {
+        self.forget_page_transfer();
         self.tab_sel.clear();
         if self.pages.len() <= 1 || i >= self.pages.len() {
             return;
@@ -211,6 +216,7 @@ impl ShapeApp {
 
     /// Move page `i` by `by` places.
     pub(crate) fn move_page(&mut self, i: usize, by: isize) {
+        self.forget_page_transfer();
         self.tab_sel.clear();
         let j = i as isize + by;
         if i >= self.pages.len() || j < 0 || j as usize >= self.pages.len() {
@@ -366,6 +372,15 @@ impl ShapeApp {
                                     acts.push(TabAct::StartRename(i));
                                     ui.close();
                                 }
+                                let move_text = if picked.len() > 1 && picked.contains(&i) {
+                                    format!("{} ({})", tr(lang, "page.move_copy"), picked.len())
+                                } else {
+                                    tr(lang, "page.move_copy").to_string()
+                                };
+                                if ui.button(move_text).clicked() {
+                                    acts.push(TabAct::MoveCopy(if picked.contains(&i) { picked.clone() } else { vec![i] }));
+                                    ui.close();
+                                }
                                 let key = if is_sheet { "bg.sheet_off" } else { "bg.sheet_on" };
                                 if ui.button(tr(lang, key)).clicked() {
                                     acts.push(TabAct::BgSheet(i));
@@ -471,13 +486,18 @@ impl ShapeApp {
 
     fn tab_act(&mut self, a: TabAct) {
         let lang = self.lang;
-        if !matches!(a, TabAct::Toggle(_) | TabAct::Range(_) | TabAct::AskDelete(_) | TabAct::StartRename(_) | TabAct::Rename(..) | TabAct::Setup(_)) {
+        if !matches!(a, TabAct::Toggle(_) | TabAct::Range(_) | TabAct::AskDelete(_) | TabAct::StartRename(_) | TabAct::Rename(..) | TabAct::Setup(_) | TabAct::MoveCopy(_)) {
             self.tab_sel.clear();
+        }
+        // A change of the pages: the page transfer before it can no longer be undone on its own.
+        if matches!(a, TabAct::Add | TabAct::Duplicate(_) | TabAct::Delete(_) | TabAct::Rename(..) | TabAct::Move(..) | TabAct::BgSheet(_)) {
+            self.forget_page_transfer();
         }
         match a {
             TabAct::Switch(i) => self.switch_page(i),
             TabAct::Add => self.add_page(),
             TabAct::Duplicate(i) => self.duplicate_page(i),
+            TabAct::MoveCopy(list) => self.open_pagemove(list),
             TabAct::Delete(i) => self.delete_page(i),
             TabAct::Toggle(i) => {
                 if i != self.current {

@@ -555,6 +555,7 @@ impl ShapeApp {
         self.canvas.drag = crate::canvas::Drag::None;
         self.end_cline_tool();
         self.files.path = path;
+        self.forget_page_transfer();
         // Text fields show today's values before the drawing counts as saved.
         self.refresh_fields();
         self.mark_saved();
@@ -624,6 +625,9 @@ impl ShapeApp {
 
     /// Open a file; a template (or `as_template`) becomes a new drawing without a name.
     pub(crate) fn open_path(&mut self, p: &Path, as_template: bool) {
+        if self.open_transfer(p) {
+            return;
+        }
         if doc::is_visio(p) {
             self.open_visio(p);
             return;
@@ -817,6 +821,16 @@ impl ShapeApp {
         self.store_recent();
     }
 
+    /// The backup copy as the options say.
+    pub(crate) fn backup_mode(&self) -> doc::Backup {
+        match (&self.files.opts, &self.files.data_dir) {
+            (o, _) if !o.backup => doc::Backup::None,
+            (o, _) if o.beside => doc::Backup::Beside,
+            (_, Some(dir)) => doc::Backup::Dir(dir.join("backups")),
+            (_, None) => doc::Backup::Beside,
+        }
+    }
+
     /// Save to `path`; a template does not change the drawing's name. True on success.
     pub(crate) fn save_to(&mut self, path: &Path, template: bool) -> bool {
         if lock_state(path) == LockState::Other {
@@ -826,12 +840,7 @@ impl ShapeApp {
         self.sync_page();
         let mut d = self.drawing();
         d.meta.template = template;
-        let backup = match (&self.files.opts, &self.files.data_dir) {
-            (o, _) if !o.backup => doc::Backup::None,
-            (o, _) if o.beside => doc::Backup::Beside,
-            (_, Some(dir)) => doc::Backup::Dir(dir.join("backups")),
-            (_, None) => doc::Backup::Beside,
-        };
+        let backup = self.backup_mode();
         if template && let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -1034,6 +1043,7 @@ impl ShapeApp {
             } else {
                 self.remove_recovery();
                 self.release_lock();
+                self.drop_window_entry();
             }
         }
     }

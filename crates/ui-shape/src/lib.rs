@@ -38,6 +38,7 @@ mod background;
 mod opengroup;
 mod sizepos;
 mod array;
+mod pagemove;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::formula;
@@ -222,6 +223,8 @@ pub struct ShapeApp {
     /// Anordnen › Reihe…: the open dialog, and its settings from last time.
     array: Option<array::ArrayDlg>,
     array_last: Option<array::ArrayDlg>,
+    /// Seiten verschieben/kopieren nach …: the dialog, a transfer waiting, its undo step.
+    pm: pagemove::PageMove,
     next_id: u64,
     /// The drawing tool in use (None = pointer).
     draw_tool: Option<shapes::Kind>,
@@ -396,6 +399,7 @@ impl ShapeApp {
             open_groups: Vec::new(),
             array: None,
             array_last: None,
+            pm: pagemove::PageMove::default(),
             next_id: 0,
             draw_tool: None,
             conn_tool: false,
@@ -696,6 +700,7 @@ impl ShapeApp {
         self.frame_manager(ui.ctx());
         self.views_window(ui.ctx());
         self.array_window(ui.ctx());
+        self.pagemove_frame(ui.ctx());
         self.background_windows(ui.ctx());
         self.props_dialog(ui.ctx());
         self.color_dialog(ui.ctx());
@@ -1040,6 +1045,7 @@ impl ShapeApp {
             "shape.remove_from_group" => self.remove_from_group(),
             "shape.array" => self.open_array(),
             "page.duplicate" => self.duplicate_page(self.current),
+            "page.move_copy" => self.open_pagemove(self.selected_pages()),
             // Stops at the first and the last page.
             "page.prev" => self.switch_page(self.current.saturating_sub(1)),
             "page.next" => self.switch_page((self.current + 1).min(self.pages.len().saturating_sub(1))),

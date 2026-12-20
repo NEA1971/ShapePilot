@@ -120,17 +120,23 @@ impl ShapeApp {
 
     /// Remember the shapes as they are before a change (for undo).
     pub(crate) fn remember(&mut self) {
+        self.forget_page_transfer();
         let now = self.closed_shapes();
         self.history.push(now);
     }
 
     /// Remember shapes taken earlier (while the groups were open as now) for undo.
     pub(crate) fn remember_these(&mut self, shapes: Vec<Shape>) {
+        self.forget_page_transfer();
         let closed = self.closed_form(shapes);
         self.history.push(closed);
     }
 
     pub(crate) fn undo(&mut self) {
+        // Right after Verschieben/Kopieren nach …, undo takes the page transfer back.
+        if self.undo_page_transfer() {
+            return;
+        }
         self.close_all_groups();
         if let Some(s) = self.history.undo(self.shapes.clone()) {
             self.shapes = s;
@@ -140,6 +146,9 @@ impl ShapeApp {
     }
 
     pub(crate) fn redo(&mut self) {
+        if self.redo_page_transfer() {
+            return;
+        }
         self.close_all_groups();
         if let Some(s) = self.history.redo(self.shapes.clone()) {
             self.shapes = s;

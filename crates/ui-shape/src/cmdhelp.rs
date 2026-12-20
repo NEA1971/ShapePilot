@@ -132,6 +132,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("insert.drawio", "Fügt die Seiten einer draw.io-Zeichnung (.drawio, .xml) nach der aktuellen Seite ein.", "Inserts the pages of a draw.io drawing (.drawio, .xml) after the current page."),
     ("insert.page", "Fügt nach der aktuellen Seite eine neue Seite ein.", "Inserts a new page after the current one."),
     ("page.duplicate", "Legt eine Kopie der aktuellen Seite mit allen Shapes an.", "Makes a copy of the current page with all its shapes."),
+    ("page.move_copy", "Verschiebt oder kopiert die markierten Seiten in ein anderes ShapePilot-Fenster, eine Zeichnungsdatei oder eine neue Zeichnung – mit Mastern, Formatvorlagen und Hintergrundblatt.", "Moves or copies the selected pages to another ShapePilot window, a drawing file or a new drawing – with masters, styles and background sheet."),
     ("page.prev", "Wechselt zur vorigen Seite.", "Goes to the previous page."),
     ("page.next", "Wechselt zur nächsten Seite.", "Goes to the next page."),
     ("insert.viewport", "Öffnet die Ansichten; dort setzt „Einfügen“ ein Ansichtsfenster auf dieses Blatt. Es zeigt eine benannte Ansicht einer anderen Seite live, am Bildschirm, im Druck und im PDF. Doppelklick auf das Fenster springt zur Quelle.", "Opens the views; there “Insert” puts a viewport on this page. It shows a named view of another page live, on the screen, in print and in PDF. Double-clicking the viewport jumps to the source."),

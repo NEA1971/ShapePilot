@@ -143,6 +143,7 @@ pub const COMMANDS: &[Cmd] = &[
     // Insert
     c("insert.page", "copy-plus"),
     c("page.duplicate", "copy"),
+    c("page.move_copy", "file-output"),
     c("page.prev", "chevron-up"),
     c("page.next", "chevron-down"),
     c("insert.picture", "image"),
@@ -365,6 +366,7 @@ pub fn is_active(id: &str) -> bool {
                 | "shape.close_group"
                 | "shape.remove_from_group"
                 | "page.duplicate"
+                | "page.move_copy"
                 | "page.prev"
                 | "page.next"
                 | "font.wrap"
@@ -615,7 +617,7 @@ pub const TABS: &[Tab] = &[
     Tab {
         title: "tab.insert",
         groups: &[
-            Group { title: "grp.pages", items: &[Large("insert.page"), Small(&["page.duplicate", "insert.drawio"])] },
+            Group { title: "grp.pages", items: &[Large("insert.page"), Small(&["page.duplicate", "page.move_copy", "insert.drawio"])] },
             Group { title: "grp.graphics", items: &[Large("insert.picture"), Large("insert.cad"), Small(&["insert.crop", "insert.logo", "insert.viewport"])] },
             Group { title: "grp.text", items: &[Large("insert.textbox"), Small(&["insert.field"])] },
             Group { title: "grp.links", items: &[Large("insert.hyperlink")] },
@@ -836,6 +838,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
         &[
             M("insert.page"),
             M("page.duplicate"),
+            M("page.move_copy"),
             M("insert.drawio"),
             S,
             M("insert.picture"),
