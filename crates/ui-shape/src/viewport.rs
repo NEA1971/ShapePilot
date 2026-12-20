@@ -166,7 +166,8 @@ impl ShapeApp {
         match area {
             Some(_) => {
                 let r = self.find_view(id).map(|(_, v)| v.rect(self.page.size_mm())).unwrap_or((0.0, 0.0, 1.0, 1.0));
-                let mut view = crate::page::View::fit(self.canvas.size, ((r.2 - r.0) as f32, (r.3 - r.1) as f32), 30.0, false);
+                let turn = self.canvas.view.turn;
+                let mut view = crate::page::View::fit_turned(self.canvas.size, ((r.2 - r.0) as f32, (r.3 - r.1) as f32), 30.0, false, turn);
                 view.center = (((r.0 + r.2) / 2.0) as f32, ((r.1 + r.3) / 2.0) as f32);
                 self.canvas.view = view;
             }

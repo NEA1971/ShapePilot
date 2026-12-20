@@ -152,6 +152,27 @@ pub fn rgba(bytes: &[u8]) -> Option<(Vec<u8>, (u32, u32))> {
     (w > 0 && h > 0 && px.len() == (w as usize) * (h as usize) * 4).then_some((px, (w, h)))
 }
 
+/// The file type icon for `path` (the same as in the file manager; Visio and other files a grey
+/// sheet), as a texture.
+pub(crate) fn file_icon(ctx: &egui::Context, path: &std::path::Path) -> Option<TextureId> {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let (kind, bytes): (&str, &[u8]) = match ext.as_str() {
+        "spdx" => ("drawing", include_bytes!("../../../assets/file-icons/shapepilot-drawing-64.png")),
+        "sptx" => ("template", include_bytes!("../../../assets/file-icons/shapepilot-template-64.png")),
+        "spss" => ("stencil", include_bytes!("../../../assets/file-icons/shapepilot-stencil-64.png")),
+        _ => ("other", include_bytes!("../../../assets/file-icons/shapepilot-other-64.png")),
+    };
+    let key = egui::Id::new(("sp_file_icon", kind));
+    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
+        return Some(t.id());
+    }
+    let (img, _) = decode(bytes, 64)?;
+    let t = ctx.load_texture(format!("sp-file-icon-{kind}"), img, egui::TextureOptions::LINEAR);
+    let id = t.id();
+    ctx.data_mut(|d| d.insert_temp(key, t));
+    Some(id)
+}
+
 /// A picture as an image of at most `max` pixels on its longer side, and its full size.
 pub fn decode(bytes: &[u8], max: u32) -> Option<(ColorImage, (u32, u32))> {
     let (px, (w, h)) = rgba(bytes)?;

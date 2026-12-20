@@ -684,6 +684,69 @@ pub fn snap_to_step(v: f32, origin: f32, step: f32) -> f32 {
     origin + ((v - origin) / step).round() * step
 }
 
+/// Seite drehen (1.15.4): where page point `p` of a page `size` (width, height) lies after the
+/// page is turned a quarter to the left (`left`) or to the right.
+pub fn turned_point(size: (f32, f32), left: bool, p: (f32, f32)) -> (f32, f32) {
+    if left { (size.1 - p.1, p.0) } else { (p.1, size.0 - p.0) }
+}
+
+impl PageSettings {
+    /// Turn the page a quarter to the left or right: width and height swap (orientation, or the
+    /// custom size), guides, guide crosses, construction lines, named views and a background
+    /// picture turn along. Shapes are turned by the caller ([`turned_point`]).
+    pub fn turn_quarter(&mut self, left: bool) {
+        let size = self.size_mm();
+        let pt = |p: (f32, f32)| turned_point(size, left, p);
+        let want = (size.1, size.0);
+        if self.format == PaperFormat::Custom {
+            self.custom_mm = want;
+            self.landscape = false;
+        } else {
+            self.landscape = !self.landscape;
+        }
+        if (self.size_mm().0 - want.0).abs() > 0.01 || (self.size_mm().1 - want.1).abs() > 0.01 {
+            self.format = PaperFormat::Custom;
+            self.custom_mm = want;
+            self.landscape = false;
+        }
+        for g in &mut self.guides {
+            // A vertical guide x = pos becomes horizontal, and the other way round.
+            g.pos = match (g.vertical, left) {
+                (true, true) => g.pos,
+                (false, true) => size.1 - g.pos,
+                (true, false) => size.0 - g.pos,
+                (false, false) => g.pos,
+            };
+            g.vertical = !g.vertical;
+        }
+        for c in &mut self.crosses {
+            let q = pt((c.x, c.y));
+            c.x = q.0;
+            c.y = q.1;
+        }
+        for l in &mut self.clines {
+            *l = CLine::new(pt(l.point), l.angle + if left { 90.0 } else { -90.0 });
+        }
+        for v in &mut self.views {
+            if let Some([x0, y0, x1, y1]) = v.area {
+                let a = pt((x0 as f32, y0 as f32));
+                let b = pt((x1 as f32, y1 as f32));
+                v.area = Some([f64::from(a.0.min(b.0)), f64::from(a.1.min(b.1)), f64::from(a.0.max(b.0)), f64::from(a.1.max(b.1))]);
+            }
+        }
+        if let Some(b) = &mut self.background
+            && b.picture.is_some()
+        {
+            let (c, _, _, _) = b.placement();
+            let c = pt((c.0 as f32, c.1 as f32));
+            b.turn = (b.turn + if left { 1 } else { 3 }) % 4;
+            let (w, h) = b.size;
+            let (pw, ph) = if b.turn % 2 == 1 { (h, w) } else { (w, h) };
+            b.at = (f64::from(c.0) - pw / 2.0, f64::from(c.1) - ph / 2.0);
+        }
+    }
+}
+
 /// Screen points per page mm at 100 % (96 dpi: 1 mm = 3.78 points).
 pub const ZOOM_100: f32 = 96.0 / 25.4;
 
@@ -698,24 +761,80 @@ pub struct View {
     pub center: (f32, f32),
     /// Screen points per page mm.
     pub zoom: f32,
+    /// Ansicht drehen: quarter turns clockwise on screen (0–3); print and export ignore it.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub turn: u8,
+}
+
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { center: (148.5, 105.0), zoom: ZOOM_100 }
+        Self { center: (148.5, 105.0), zoom: ZOOM_100, turn: 0 }
     }
 }
 
 impl View {
+    /// A screen offset turned by the view's quarter turns (clockwise).
+    fn turned(&self, d: (f32, f32)) -> (f32, f32) {
+        match self.turn % 4 {
+            1 => (-d.1, d.0),
+            2 => (-d.0, -d.1),
+            3 => (d.1, -d.0),
+            _ => d,
+        }
+    }
+
+    /// A screen offset turned back.
+    fn unturned(&self, d: (f32, f32)) -> (f32, f32) {
+        match self.turn % 4 {
+            1 => (d.1, -d.0),
+            2 => (-d.0, -d.1),
+            3 => (-d.1, d.0),
+            _ => d,
+        }
+    }
+
     /// Screen position of page point `p` in a canvas centred at `canvas_center`.
     pub fn to_screen(&self, canvas_center: (f32, f32), p: (f32, f32)) -> (f32, f32) {
-        (canvas_center.0 + (p.0 - self.center.0) * self.zoom, canvas_center.1 - (p.1 - self.center.1) * self.zoom)
+        let d = self.turned(((p.0 - self.center.0) * self.zoom, -(p.1 - self.center.1) * self.zoom));
+        (canvas_center.0 + d.0, canvas_center.1 + d.1)
     }
 
     /// Page point under screen position `s`.
     pub fn to_page(&self, canvas_center: (f32, f32), s: (f32, f32)) -> (f32, f32) {
         let z = self.zoom.max(ZOOM_MIN);
-        (self.center.0 + (s.0 - canvas_center.0) / z, self.center.1 - (s.1 - canvas_center.1) / z)
+        let d = self.unturned((s.0 - canvas_center.0, s.1 - canvas_center.1));
+        (self.center.0 + d.0 / z, self.center.1 - d.1 / z)
+    }
+
+    /// Whether the view is turned by a quarter (page x runs up or down on screen).
+    pub fn sideways(&self) -> bool {
+        self.turn % 2 == 1
+    }
+
+    /// The angle of the page's x axis on screen in radians (0, or a quarter turn clockwise …).
+    pub fn screen_angle(&self) -> f32 {
+        f32::from(self.turn % 4) * std::f32::consts::FRAC_PI_2
+    }
+
+    /// A page line (vertical: x = `pos`, else y = `pos`) on screen: whether it runs vertically
+    /// there, and its screen x (vertical) or y.
+    pub fn line_on_screen(&self, canvas_center: (f32, f32), vertical: bool, pos: f32) -> (bool, f32) {
+        let s = if vertical { self.to_screen(canvas_center, (pos, self.center.1)) } else { self.to_screen(canvas_center, (self.center.0, pos)) };
+        let up = vertical != self.sideways();
+        (up, if up { s.0 } else { s.1 })
+    }
+
+    /// The page area seen in a screen rectangle (left, top, right, bottom): lowest and highest
+    /// page x and y.
+    pub fn page_bounds(&self, canvas_center: (f32, f32), r: (f32, f32, f32, f32)) -> ((f32, f32), (f32, f32)) {
+        let c = [self.to_page(canvas_center, (r.0, r.1)), self.to_page(canvas_center, (r.2, r.1)), self.to_page(canvas_center, (r.0, r.3)), self.to_page(canvas_center, (r.2, r.3))];
+        let lo = (c.iter().map(|p| p.0).fold(f32::INFINITY, f32::min), c.iter().map(|p| p.1).fold(f32::INFINITY, f32::min));
+        let hi = (c.iter().map(|p| p.0).fold(f32::NEG_INFINITY, f32::max), c.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max));
+        (lo, hi)
     }
 
     /// Zoom by `factor`, keeping the page point under screen position `anchor` in place.
@@ -732,6 +851,7 @@ impl View {
     /// Move the view by a screen distance (dragging the page along).
     pub fn pan(&mut self, dx: f32, dy: f32) {
         let z = self.zoom.max(ZOOM_MIN);
+        let (dx, dy) = self.unturned((dx, dy));
         if dx.is_finite() && dy.is_finite() {
             self.center = (self.center.0 - dx / z, self.center.1 + dy / z);
         }
@@ -742,7 +862,16 @@ impl View {
         let (w, h) = ((canvas.0 - 2.0 * margin).max(10.0), (canvas.1 - 2.0 * margin).max(10.0));
         let zx = w / size.0.max(1.0);
         let zoom = if width_only { zx } else { zx.min(h / size.1.max(1.0)) };
-        View { center: (size.0 / 2.0, size.1 / 2.0), zoom: zoom.clamp(ZOOM_MIN, ZOOM_MAX) }
+        View { center: (size.0 / 2.0, size.1 / 2.0), zoom: zoom.clamp(ZOOM_MIN, ZOOM_MAX), turn: 0 }
+    }
+
+    /// [`View::fit`] keeping the quarter turns `turn` (a sideways view fits the page across).
+    pub fn fit_turned(canvas: (f32, f32), size: (f32, f32), margin: f32, width_only: bool, turn: u8) -> View {
+        let seen = if turn % 2 == 1 { (size.1, size.0) } else { size };
+        let mut v = View::fit(canvas, seen, margin, width_only);
+        v.center = (size.0 / 2.0, size.1 / 2.0);
+        v.turn = turn % 4;
+        v
     }
 
     /// Zoom in percent (100 % = real size).
@@ -754,6 +883,55 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turning_the_page() {
+        let mut p = PageSettings::default();
+        let (w, h) = p.size_mm();
+        p.guides.push(Guide { vertical: true, pos: 20.0 });
+        p.guides.push(Guide { vertical: false, pos: 30.0 });
+        p.crosses.push(GuideCross { x: 10.0, y: 5.0 });
+        p.clines.push(CLine::new((0.0, 0.0), 0.0));
+        p.views.push(NamedView { id: 1, name: "A".into(), area: Some([0.0, 0.0, 40.0, 10.0]) });
+        p.turn_quarter(true);
+        assert_eq!(p.size_mm(), (h, w));
+        assert_eq!((p.guides[0].vertical, p.guides[0].pos), (false, 20.0));
+        assert_eq!((p.guides[1].vertical, p.guides[1].pos), (true, h - 30.0));
+        assert_eq!((p.crosses[0].x, p.crosses[0].y), (h - 5.0, 10.0));
+        assert!((p.clines[0].angle - 90.0).abs() < 1e-4);
+        assert_eq!(p.views[0].area, Some([f64::from(h - 10.0), 0.0, f64::from(h), 40.0]));
+        // Right again: back where it was.
+        p.turn_quarter(false);
+        assert_eq!(p.size_mm(), (w, h));
+        assert_eq!((p.guides[0].vertical, p.guides[0].pos), (true, 20.0));
+        assert_eq!((p.guides[1].vertical, p.guides[1].pos), (false, 30.0));
+        assert!((p.crosses[0].x - 10.0).abs() < 1e-4 && (p.crosses[0].y - 5.0).abs() < 1e-4);
+        // A custom size swaps.
+        let mut c = PageSettings { format: PaperFormat::Custom, custom_mm: (300.0, 100.0), ..PageSettings::default() };
+        c.turn_quarter(false);
+        assert_eq!(c.size_mm(), (100.0, 300.0));
+        assert_eq!(turned_point((300.0, 100.0), false, (300.0, 0.0)), (0.0, 0.0));
+    }
+
+    #[test]
+    fn turned_views_go_both_ways() {
+        for turn in 0..4 {
+            let v = View { center: (50.0, 40.0), zoom: 2.0, turn };
+            let s = v.to_screen((300.0, 200.0), (70.0, 45.0));
+            let p = v.to_page((300.0, 200.0), s);
+            assert!((p.0 - 70.0).abs() < 1e-3 && (p.1 - 45.0).abs() < 1e-3, "turn {turn}: {p:?}");
+        }
+        // A quarter turn clockwise: page right goes down on screen, page up goes right.
+        let v = View { center: (0.0, 0.0), zoom: 1.0, turn: 1 };
+        assert_eq!(v.to_screen((0.0, 0.0), (10.0, 0.0)), (0.0, 10.0));
+        assert_eq!(v.to_screen((0.0, 0.0), (0.0, 10.0)), (10.0, 0.0));
+        assert_eq!(v.line_on_screen((0.0, 0.0), true, 5.0), (false, 5.0));
+        let mut m = v;
+        m.pan(0.0, 10.0);
+        assert!((m.center.0 + 10.0).abs() < 1e-4, "{m:?}");
+        let f = View::fit_turned((400.0, 200.0), (100.0, 400.0), 0.0, false, 1);
+        assert!((f.zoom - 1.0).abs() < 1e-4 && f.turn == 1);
+    }
 
     #[test]
     fn sizes_and_orientation() {
@@ -829,7 +1007,7 @@ mod tests {
 
     #[test]
     fn view_round_trip_and_zoom_anchor() {
-        let mut v = View { center: (100.0, 50.0), zoom: 2.0 };
+        let mut v = View { center: (100.0, 50.0), zoom: 2.0, turn: 0 };
         let c = (400.0, 300.0);
         let p = (130.0, 70.0);
         let s = v.to_screen(c, p);

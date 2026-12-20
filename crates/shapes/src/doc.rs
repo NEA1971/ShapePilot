@@ -284,7 +284,7 @@ mod tests {
     use crate::shapes::Kind;
 
     fn sample() -> Drawing {
-        let mut p1 = PageFile { name: "Grundriss".into(), frame: Some("A4 quer".into()), view: Some(View { center: (10.0, 20.0), zoom: 2.0 }), ..PageFile::default() };
+        let mut p1 = PageFile { name: "Grundriss".into(), frame: Some("A4 quer".into()), view: Some(View { center: (10.0, 20.0), zoom: 2.0, turn: 0 }), ..PageFile::default() };
         p1.settings.guides.push(Guide { vertical: true, pos: 42.0 });
         p1.settings.clines.push(CLine::new((1.0, 2.0), 30.0));
         let mut s = Shape::from_drag(1, Kind::Rect, (0.0, 0.0), (20.0, 10.0));

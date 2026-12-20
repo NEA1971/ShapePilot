@@ -331,6 +331,27 @@ pub(crate) fn inside_quad(q: &[Pos2; 4], p: Pos2) -> bool {
     s.iter().all(|v| *v >= 0.0) || s.iter().all(|v| *v <= 0.0)
 }
 
+/// Text at screen point `at` aligned as `align`, turned by `ang` radians (clockwise) about it.
+pub(crate) fn text_turned(painter: &egui::Painter, at: Pos2, align: egui::Align2, text: &str, font: egui::FontId, color: Color32, ang: f32) {
+    if ang.abs() < 1e-4 {
+        painter.text(at, align, text, font, color);
+        return;
+    }
+    let g = painter.layout_no_wrap(text.to_string(), font, color);
+    let sz = g.size();
+    let off = vec2(-sz.x * align.x().to_factor(), -sz.y * align.y().to_factor());
+    let (sn, cs) = ang.sin_cos();
+    let r = vec2(off.x * cs - off.y * sn, off.x * sn + off.y * cs);
+    painter.add(egui::epaint::TextShape::new(at + r, g, color).with_angle(ang));
+}
+
+/// How far the page's x axis is turned on screen at page point `at` (radians, clockwise): 0
+/// unless the view is turned (Ansicht drehen).
+pub(crate) fn screen_turn(to: &impl Fn(shapes::P) -> Pos2, at: shapes::P) -> f32 {
+    let d = to((at.0 + 1.0, at.1)) - to(at);
+    if d.x.is_finite() && d.y.is_finite() && d.length_sq() > 0.0 { d.y.atan2(d.x) } else { 0.0 }
+}
+
 fn place(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore) -> Option<Placed> {
     let t = &s.style.text;
     let f = s.text_frame();
@@ -358,7 +379,7 @@ fn place(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zo
         (false, VAlign::Bottom) => (-f.h / 2.0 + m, -gh),
     };
     let anchor = to(f.to_page((ax, ay)));
-    let ang = -(f.angle as f32).to_radians();
+    let ang = -(f.angle as f32).to_radians() + screen_turn(to, f.c);
     let rot = Rot(ang.sin(), ang.cos());
     let pos = anchor + rot.call(vec2(dx, off));
     Some(Placed { laid, pos, ang, rot, m, flat, gw, gh })
@@ -398,7 +419,7 @@ fn paint_along(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Po
     let at = crate::rich::along(&s.outline(), !s.is_open(), &widths, ascent, &pt);
     for (i, ((g, fake, w), place)) in gl.into_iter().zip(at).enumerate() {
         let Some((p, deg)) = place else { continue };
-        let ang = -(deg as f32).to_radians();
+        let ang = -(deg as f32).to_radians() + screen_turn(to, p);
         let (sn, cs) = ang.sin_cos();
         let rot = |v: egui::Vec2| vec2(v.x * cs - v.y * sn, v.x * sn + v.y * cs);
         let base = g.rows.first().and_then(|r| r.row.glyphs.first().map(|q| r.pos.y + q.pos.y)).unwrap_or(g.size().y * 0.8);

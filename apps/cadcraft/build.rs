@@ -3,6 +3,7 @@
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../../assets/app-icon/shapepilot.ico");
+    println!("cargo:rerun-if-changed=../../assets/file-icons");
     println!("cargo:rerun-if-env-changed=CADCRAFT_REQUIRE_WINRES");
     println!("cargo:rerun-if-env-changed=CADCRAFT_BUILD_SHA");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
@@ -11,6 +12,14 @@ fn main() {
     let mut res = winresource::WindowsResource::new();
     if std::path::Path::new("../../assets/app-icon/shapepilot.ico").exists() {
         res.set_icon("../../assets/app-icon/shapepilot.ico");
+    }
+    // File type icons (1.15.4): the registry points to them as "shapepilot.exe",-2 / -3 / -4
+    // (crates/ui-shape/src/filetypes.rs, packaging/windows/shapepilot.iss).
+    for (file, id) in [("drawing", "2"), ("template", "3"), ("stencil", "4")] {
+        let p = format!("../../assets/file-icons/shapepilot-{file}.ico");
+        if std::path::Path::new(&p).exists() {
+            res.set_icon_with_id(&p, id);
+        }
     }
     res.set("ProductName", "ShapePilot")
         .set("FileDescription", "ShapePilot - shapes with CAD precision")

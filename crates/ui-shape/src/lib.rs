@@ -39,6 +39,7 @@ mod opengroup;
 mod sizepos;
 mod array;
 mod pagemove;
+mod pageturn;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::formula;
@@ -225,6 +226,9 @@ pub struct ShapeApp {
     array_last: Option<array::ArrayDlg>,
     /// Seiten verschieben/kopieren nach …: the dialog, a transfer waiting, its undo step.
     pm: pagemove::PageMove,
+    /// Seite drehen: the open window, and whether texts turn along (the last choice).
+    turn_dlg: Option<pageturn::TurnDlg>,
+    pub turn_texts: bool,
     next_id: u64,
     /// The drawing tool in use (None = pointer).
     draw_tool: Option<shapes::Kind>,
@@ -400,6 +404,8 @@ impl ShapeApp {
             array: None,
             array_last: None,
             pm: pagemove::PageMove::default(),
+            turn_dlg: None,
+            turn_texts: true,
             next_id: 0,
             draw_tool: None,
             conn_tool: false,
@@ -546,6 +552,8 @@ impl ShapeApp {
             + if self.sp_ends { "1" } else { "0" }
             + ";spbase="
             + if self.sp_to_base { "1" } else { "0" }
+            + ";turntext="
+            + if self.turn_texts { "1" } else { "0" }
             + ";dlogo="
             + &self.default_logo.replace('%', "%25").replace(';', "%3B")
             + ";"
@@ -587,6 +595,7 @@ impl ShapeApp {
                 "drevold" => self.default_oldest_top = v.trim() == "1",
                 "spends" => self.sp_ends = v.trim() == "1",
                 "spbase" => self.sp_to_base = v.trim() == "1",
+                "turntext" => self.turn_texts = v.trim() != "0",
                 "dlogo" => self.default_logo = v.trim().replace("%3B", ";").replace("%25", "%"),
                 "dfmt" => self.default_date = frames::DateFmt::from_code(v.trim()),
                 "keeptool" => self.keep_tool = v.trim() == "1",
@@ -701,6 +710,7 @@ impl ShapeApp {
         self.views_window(ui.ctx());
         self.array_window(ui.ctx());
         self.pagemove_frame(ui.ctx());
+        self.turn_window(ui.ctx());
         self.background_windows(ui.ctx());
         self.props_dialog(ui.ctx());
         self.color_dialog(ui.ctx());
@@ -1046,6 +1056,11 @@ impl ShapeApp {
             "shape.array" => self.open_array(),
             "page.duplicate" => self.duplicate_page(self.current),
             "page.move_copy" => self.open_pagemove(self.selected_pages()),
+            "page.rotate_left" => self.turn_dlg = Some(pageturn::TurnDlg { left: true }),
+            "page.rotate_right" => self.turn_dlg = Some(pageturn::TurnDlg { left: false }),
+            "view.turn_left" => self.turn_view(-1),
+            "view.turn_right" => self.turn_view(1),
+            "view.turn_reset" => self.turn_view(0),
             // Stops at the first and the last page.
             "page.prev" => self.switch_page(self.current.saturating_sub(1)),
             "page.next" => self.switch_page((self.current + 1).min(self.pages.len().saturating_sub(1))),

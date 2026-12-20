@@ -562,10 +562,15 @@ pub(crate) fn paint_frame_on(
     let line = |a: (f32, f32), b: (f32, f32), s: Stroke| {
         painter.line_segment([to(a), to(b)], s);
     };
+    // A turned view (Ansicht drehen) turns the frame's texts with it.
+    let turn = {
+        let d = to((1.0, 0.0)) - to((0.0, 0.0));
+        if d.x.is_finite() && d.y.is_finite() && d.length_sq() > 0.0 { d.y.atan2(d.x) } else { 0.0 }
+    };
     let text = |p: (f32, f32), s: &str, mm: f32, align: Align2| {
         let px = mm * zoom;
         if px >= 4.0 && !s.is_empty() {
-            painter.text(to(p), align, s, FontId::proportional(px), ink);
+            crate::richtext::text_turned(painter, to(p), align, s, FontId::proportional(px), ink, turn);
         }
     };
     // Outer line (thin) and inner line (frame line width); the frame thickness between them.
@@ -669,22 +674,21 @@ pub(crate) fn paint_frame_on(
         match t.notice {
             frames::NoticePos::LeftUp | frames::NoticePos::LeftDown => {
                 let galley = painter.layout(notice.to_string(), font, ink, along);
-                let thick_px = galley.size().y;
-                let centre_x = if left_room * zoom >= thick_px + 2.0 { to((left_room / 2.0, 0.0)).x } else { to((x0 + 1.0, 0.0)).x + thick_px / 2.0 };
+                let thick_mm = galley.size().y / zoom.max(1e-6);
+                let centre_x = if left_room * zoom >= thick_mm * zoom + 2.0 { left_room / 2.0 } else { x0 + 1.0 + thick_mm / 2.0 };
                 if t.notice == frames::NoticePos::LeftUp {
-                    let p = pos2(centre_x - thick_px / 2.0, to((0.0, y0 + 2.0)).y);
-                    painter.add(egui::epaint::TextShape::new(p, galley, ink).with_angle(-std::f32::consts::FRAC_PI_2));
+                    let p = to((centre_x - thick_mm / 2.0, y0 + 2.0));
+                    painter.add(egui::epaint::TextShape::new(p, galley, ink).with_angle(-std::f32::consts::FRAC_PI_2 + turn));
                 } else {
-                    let p = pos2(centre_x + thick_px / 2.0, to((0.0, y1 - 2.0)).y);
-                    painter.add(egui::epaint::TextShape::new(p, galley, ink).with_angle(std::f32::consts::FRAC_PI_2));
+                    let p = to((centre_x + thick_mm / 2.0, y1 - 2.0));
+                    painter.add(egui::epaint::TextShape::new(p, galley, ink).with_angle(std::f32::consts::FRAC_PI_2 + turn));
                 }
             }
             frames::NoticePos::BottomLeft => {
                 let wrap = ((title_left - x0 - 4.0).max(10.0)) * zoom;
                 let galley = painter.layout(notice.to_string(), font, ink, wrap);
-                let bottom = to((x0 + 2.0, y0 + 2.0));
-                let p = pos2(bottom.x, bottom.y - galley.size().y);
-                painter.galley(p, galley, ink);
+                let p = to((x0 + 2.0, y0 + 2.0 + galley.size().y / zoom.max(1e-6)));
+                painter.add(egui::epaint::TextShape::new(p, galley, ink).with_angle(turn));
             }
             frames::NoticePos::None => {}
         }

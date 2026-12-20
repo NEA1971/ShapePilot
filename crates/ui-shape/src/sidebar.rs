@@ -1219,6 +1219,7 @@ impl ShapeApp {
         let v = self.canvas.view;
         let z = v.zoom.max(page::ZOOM_MIN);
         let (hw, hh) = (self.canvas.size.0 / 2.0 / z, self.canvas.size.1 / 2.0 / z);
+        let (hw, hh) = if v.sideways() { (hh, hw) } else { (hw, hh) };
         let view_rect = Rect::from_two_pos(to_mini((v.center.0 - hw, v.center.1 + hh)), to_mini((v.center.0 + hw, v.center.1 - hh)));
         painter.rect_stroke(view_rect.intersect(rect), 0.0, Stroke::new(1.5, Color32::from_rgb(210, 40, 30)), StrokeKind::Inside);
         if (resp.clicked() || resp.dragged())

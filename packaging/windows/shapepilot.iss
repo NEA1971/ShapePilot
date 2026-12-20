@@ -67,15 +67,15 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 [Registry]
 Root: HKA; Subkey: "Software\Classes\.spdx"; ValueType: string; ValueName: ""; ValueData: "ShapePilot.Drawing"; Flags: uninsdeletevalue; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\ShapePilot.Drawing"; ValueType: string; ValueName: ""; ValueData: "{cm:TypeDrawing}"; Flags: uninsdeletekey; Tasks: fileassoc
-Root: HKA; Subkey: "Software\Classes\ShapePilot.Drawing\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\shapepilot.exe"",0"; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\ShapePilot.Drawing\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\shapepilot.exe"",-2"; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\ShapePilot.Drawing\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\shapepilot.exe"" ""%1"""; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\.sptx"; ValueType: string; ValueName: ""; ValueData: "ShapePilot.Template"; Flags: uninsdeletevalue; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\ShapePilot.Template"; ValueType: string; ValueName: ""; ValueData: "{cm:TypeTemplate}"; Flags: uninsdeletekey; Tasks: fileassoc
-Root: HKA; Subkey: "Software\Classes\ShapePilot.Template\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\shapepilot.exe"",0"; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\ShapePilot.Template\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\shapepilot.exe"",-3"; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\ShapePilot.Template\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\shapepilot.exe"" ""%1"""; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\.spss"; ValueType: string; ValueName: ""; ValueData: "ShapePilot.Stencil"; Flags: uninsdeletevalue; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\ShapePilot.Stencil"; ValueType: string; ValueName: ""; ValueData: "{cm:TypeStencil}"; Flags: uninsdeletekey; Tasks: fileassoc
-Root: HKA; Subkey: "Software\Classes\ShapePilot.Stencil\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\shapepilot.exe"",0"; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\ShapePilot.Stencil\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\shapepilot.exe"",-4"; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\ShapePilot.Stencil\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\shapepilot.exe"" ""%1"""; Tasks: fileassoc
 ; Visio-Dateien: nur „Öffnen mit“
 Root: HKA; Subkey: "Software\Classes\ShapePilot.Visio"; ValueType: string; ValueName: ""; ValueData: "Visio (ShapePilot)"; Flags: uninsdeletekey; Tasks: fileassoc

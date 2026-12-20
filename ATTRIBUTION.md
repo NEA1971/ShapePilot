@@ -54,6 +54,43 @@ Generated-in-code assets are original and have no file to list:
 | `assets/app-icon/hicolor/128x128/apps/io.github.nea1971.ShapePilot.png` | NEA1971 | generated from `assets/app-icon/shapepilot.svg` | MIT OR Apache-2.0 | |
 | `assets/app-icon/hicolor/256x256/apps/io.github.nea1971.ShapePilot.png` | NEA1971 | generated from `assets/app-icon/shapepilot.svg` | MIT OR Apache-2.0 | |
 | `assets/app-icon/hicolor/512x512/apps/io.github.nea1971.ShapePilot.png` | NEA1971 | generated from `assets/app-icon/shapepilot.svg` | MIT OR Apache-2.0 | |
+| `assets/file-icons/make_icons.py` | NEA1971 | original work for ShapePilot (2026-12-20), generator of the file type icons | MIT OR Apache-2.0 | |
+| `assets/file-icons/shapepilot-drawing.svg` | NEA1971 | original work for ShapePilot (2026-12-20), file type icon (sheet with folded corner and the ShapePilot logo) | MIT OR Apache-2.0 | made by `assets/file-icons/make_icons.py` |
+| `assets/file-icons/shapepilot-other.svg` | NEA1971 | original work for ShapePilot (2026-12-20), file type icon (sheet with folded corner and the ShapePilot logo) | MIT OR Apache-2.0 | made by `assets/file-icons/make_icons.py` |
+| `assets/file-icons/shapepilot-stencil.svg` | NEA1971 | original work for ShapePilot (2026-12-20), file type icon (sheet with folded corner and the ShapePilot logo) | MIT OR Apache-2.0 | made by `assets/file-icons/make_icons.py` |
+| `assets/file-icons/shapepilot-template.svg` | NEA1971 | original work for ShapePilot (2026-12-20), file type icon (sheet with folded corner and the ShapePilot logo) | MIT OR Apache-2.0 | made by `assets/file-icons/make_icons.py` |
+| `assets/app-icon/hicolor/128x128/mimetypes/application-x-shapepilot-drawing.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/128x128/mimetypes/application-x-shapepilot-stencil.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/128x128/mimetypes/application-x-shapepilot-template.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/16x16/mimetypes/application-x-shapepilot-drawing.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/16x16/mimetypes/application-x-shapepilot-stencil.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/16x16/mimetypes/application-x-shapepilot-template.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/24x24/mimetypes/application-x-shapepilot-drawing.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/24x24/mimetypes/application-x-shapepilot-stencil.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/24x24/mimetypes/application-x-shapepilot-template.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/256x256/mimetypes/application-x-shapepilot-drawing.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/256x256/mimetypes/application-x-shapepilot-stencil.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/256x256/mimetypes/application-x-shapepilot-template.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/32x32/mimetypes/application-x-shapepilot-drawing.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/32x32/mimetypes/application-x-shapepilot-stencil.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/32x32/mimetypes/application-x-shapepilot-template.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/48x48/mimetypes/application-x-shapepilot-drawing.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/48x48/mimetypes/application-x-shapepilot-stencil.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/48x48/mimetypes/application-x-shapepilot-template.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/64x64/mimetypes/application-x-shapepilot-drawing.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/64x64/mimetypes/application-x-shapepilot-stencil.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/app-icon/hicolor/64x64/mimetypes/application-x-shapepilot-template.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/file-icons/shapepilot-drawing-32.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/file-icons/shapepilot-drawing-64.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/file-icons/shapepilot-drawing.ico` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/file-icons/shapepilot-other-32.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/file-icons/shapepilot-other-64.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/file-icons/shapepilot-stencil-32.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/file-icons/shapepilot-stencil-64.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/file-icons/shapepilot-stencil.ico` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/file-icons/shapepilot-template-32.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/file-icons/shapepilot-template-64.png` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
+| `assets/file-icons/shapepilot-template.ico` | NEA1971 | generated from the SVG in `assets/file-icons/` | MIT OR Apache-2.0 | |
 | `packaging/macos/dmg/background.svg` | @XusBadia | original work for this repository (2026-10-08), "CADCraft macOS DMG window background"; derived from the CADCraft app icon (`assets/app-icon/`, referenced via `<image>`, not copied); text is outlined Inter / JetBrains Mono glyph paths (OFL fonts the project already uses); no third-party material modified | MIT OR Apache-2.0 (same as the code: `LICENSE-MIT`, `LICENSE-APACHE`) | Finder window background of the macOS DMG; `packaging/macos/dmg/generate.py` renders it to `background.tiff` (see `packaging/macos/dmg/README.md`) |
 | `packaging/macos/dmg/background.tiff` | @XusBadia | Rendered from `packaging/macos/dmg/background.svg` by `packaging/macos/dmg/generate.py` | MIT OR Apache-2.0 (same as the code: `LICENSE-MIT`, `LICENSE-APACHE`) | 1x + 2x HiDPI TIFF for the macOS DMG window; includes the app icon (see its row) and LittleCMS's built-in sRGB profile ("No copyright, use freely") |
 | `examples/apartment.dxf` | CADCraft contributors | sample drawing made with cadcraft-cli commands | MIT OR Apache-2.0 | Original |

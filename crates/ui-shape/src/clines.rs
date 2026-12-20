@@ -541,7 +541,7 @@ mod tests {
 
     fn app() -> ShapeApp {
         let mut a = ShapeApp::new("x", Lang::De);
-        a.canvas.view = View { center: (100.0, 100.0), zoom: 4.0 };
+        a.canvas.view = View { center: (100.0, 100.0), zoom: 4.0, turn: 0 };
         a.canvas.center = (400.0, 300.0);
         a
     }

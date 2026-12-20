@@ -163,7 +163,8 @@ pub const COMMANDS: &[Cmd] = &[
     // Page
     c("page.size", "file-text"),
     c("page.orientation", "rotate-ccw-square"),
-    c("page.rotate", "rotate-cw-square"),
+    c("page.rotate_left", "rotate-ccw-square"),
+    c("page.rotate_right", "rotate-cw-square"),
     c("page.scale", "scaling"),
     c("page.units", "ruler"),
     c("page.background", "wallpaper"),
@@ -187,6 +188,9 @@ pub const COMMANDS: &[Cmd] = &[
     c("view.zoom_out", "zoom-out"),
     c("view.whole_page", "maximize"),
     c("view.page_width", "move-horizontal"),
+    c("view.turn_left", "rotate-ccw"),
+    c("view.turn_right", "rotate-cw"),
+    c("view.turn_reset", "undo-2"),
     c("view.zoom_100", "scan"),
     c("view.preview", "eye"),
     c("window.stencils", "shapes"),
@@ -425,6 +429,11 @@ pub fn is_active(id: &str) -> bool {
                 | "page.frame"
                 | "page.size"
                 | "page.orientation"
+                | "page.rotate_left"
+                | "page.rotate_right"
+                | "view.turn_left"
+                | "view.turn_right"
+                | "view.turn_reset"
                 | "page.scale"
                 | "page.units"
                 | "tools.ruler_grid"
@@ -630,7 +639,7 @@ pub const TABS: &[Tab] = &[
             Group { title: "grp.styles", items: &[Stack(&[&[Combo("style.line", "", 120.0)], &[Combo("style.fill", "", 120.0)], &[Combo("style.text", "", 120.0)]]), Small(&["format.style", "format.style_define"])] },
             Group {
                 title: "grp.page_setup",
-                items: &[Large("page.size"), Small(&["page.orientation", "page.rotate", "page.scale"]), Small(&["page.units"])],
+                items: &[Large("page.size"), Small(&["page.orientation", "page.rotate_left", "page.rotate_right"]), Small(&["page.scale", "page.units"])],
             },
             Group { title: "grp.background_frame", items: &[Small(&["page.background"])] },
         ],
@@ -681,7 +690,7 @@ pub const TABS: &[Tab] = &[
             },
             Group {
                 title: "grp.zoom",
-                items: &[Large("view.zoom_100"), IconRows(&[&["view.zoom_in", "view.zoom_out"], &["view.whole_page", "view.page_width"]]), Large("view.preview"), Large("view.views")],
+                items: &[Large("view.zoom_100"), IconRows(&[&["view.zoom_in", "view.zoom_out"], &["view.whole_page", "view.page_width"]]), Small(&["view.turn_left", "view.turn_right", "view.turn_reset"]), Large("view.preview"), Large("view.views")],
             },
             Group {
                 title: "grp.window",
@@ -821,6 +830,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("view.zoom_out"),
             M("view.whole_page"),
             M("view.page_width"),
+            Sub("menu.view_turn", &[M("view.turn_left"), M("view.turn_right"), M("view.turn_reset")]),
             M("view.preview"),
             S,
             M("window.size_position"),
@@ -970,7 +980,8 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
         &[
             M("page.size"),
             M("page.orientation"),
-            M("page.rotate"),
+            M("page.rotate_left"),
+            M("page.rotate_right"),
             M("page.scale"),
             M("page.units"),
             S,

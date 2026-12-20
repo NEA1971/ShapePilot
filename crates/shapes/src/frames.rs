@@ -171,12 +171,18 @@ pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// Today and now (UTC) in format `f`: ("2026-11-28", "2026-11-28 11:47 UTC").
+/// Today and now in the computer's local time (summer time included) in format `f`:
+/// ("2026-11-28", "2026-11-28 12:47").
 pub fn today_now(f: DateFmt) -> (String, String) {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64;
+    let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64;
+    today_now_at(f, utc + crate::localtime::offset_at(utc))
+}
+
+/// Today and now for local time `secs` (seconds since 1970 in local time).
+pub fn today_now_at(f: DateFmt, secs: i64) -> (String, String) {
     let date = f.format(civil_from_days(secs.div_euclid(86_400)));
     let s = secs.rem_euclid(86_400);
-    (date.clone(), format!("{date} {:02}:{:02} UTC", s / 3600, (s % 3600) / 60))
+    (date.clone(), format!("{date} {:02}:{:02}", s / 3600, (s % 3600) / 60))
 }
 
 /// Fold mark positions (DIN 824) for a sheet of `w` × `h` mm with the title block bottom right:

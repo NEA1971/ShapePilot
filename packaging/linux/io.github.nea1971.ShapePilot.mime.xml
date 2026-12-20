@@ -3,19 +3,19 @@
   <mime-type type="application/x-shapepilot-drawing">
     <comment>ShapePilot drawing</comment>
     <comment xml:lang="de">ShapePilot-Zeichnung</comment>
-    <icon name="io.github.nea1971.ShapePilot"/>
+    <icon name="application-x-shapepilot-drawing"/>
     <glob pattern="*.spdx"/>
   </mime-type>
   <mime-type type="application/x-shapepilot-template">
     <comment>ShapePilot template</comment>
     <comment xml:lang="de">ShapePilot-Vorlage</comment>
-    <icon name="io.github.nea1971.ShapePilot"/>
+    <icon name="application-x-shapepilot-template"/>
     <glob pattern="*.sptx"/>
   </mime-type>
   <mime-type type="application/x-shapepilot-stencil">
     <comment>ShapePilot stencil</comment>
     <comment xml:lang="de">ShapePilot-Schablone</comment>
-    <icon name="io.github.nea1971.ShapePilot"/>
+    <icon name="application-x-shapepilot-stencil"/>
     <glob pattern="*.spss"/>
   </mime-type>
 </mime-info>

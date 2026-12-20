@@ -1228,6 +1228,13 @@ impl ShapeApp {
                                 act = Some(FileAct::Pin(r.path.clone()));
                             }
                             ui.add_space(6.0);
+                            // The file type icon, as in the file manager.
+                            let (rect, _) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
+                            if let Some(t) = crate::pictures::file_icon(ui.ctx(), &r.path) {
+                                let tint = if exists { Color32::WHITE } else { Color32::from_white_alpha(110) };
+                                ui.painter().image(t, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), tint);
+                            }
+                            ui.add_space(4.0);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 ui.add_space(8.0);
                                 if crate::widgets::icon_button(ui, "x", true).on_hover_text(tr(lang, "file.remove_recent")).clicked() {

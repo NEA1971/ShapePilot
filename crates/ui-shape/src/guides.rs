@@ -40,12 +40,14 @@ impl ShapeApp {
         if let Some(i) = screen.iter().position(|s| (s.0 - p.x).abs() <= 6.0 && (s.1 - p.y).abs() <= 6.0) {
             return Some((i, CrossPart::Center));
         }
+        // A turned view (Ansicht drehen) shows the page's vertical line across.
+        let side = v.sideways();
         for (i, s) in screen.iter().enumerate() {
             if (s.0 - p.x).abs() <= 4.0 {
-                return Some((i, CrossPart::Vertical));
+                return Some((i, if side { CrossPart::Horizontal } else { CrossPart::Vertical }));
             }
             if (s.1 - p.y).abs() <= 4.0 {
-                return Some((i, CrossPart::Horizontal));
+                return Some((i, if side { CrossPart::Vertical } else { CrossPart::Horizontal }));
             }
         }
         None
@@ -122,7 +124,7 @@ mod tests {
 
     fn app() -> ShapeApp {
         let mut a = ShapeApp::new("x", Lang::De);
-        a.canvas.view = View { center: (100.0, 100.0), zoom: 4.0 };
+        a.canvas.view = View { center: (100.0, 100.0), zoom: 4.0, turn: 0 };
         a.canvas.center = (400.0, 300.0);
         a
     }

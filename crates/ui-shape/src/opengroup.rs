@@ -387,7 +387,7 @@ mod tests {
 
     fn app() -> ShapeApp {
         let mut a = ShapeApp::new("x", crate::Lang::De);
-        a.canvas.view = crate::page::View { center: (50.0, 50.0), zoom: 4.0 };
+        a.canvas.view = crate::page::View { center: (50.0, 50.0), zoom: 4.0, turn: 0 };
         let r1 = Shape::from_drag(1, Kind::Rect, (10.0, 10.0), (30.0, 20.0));
         let mut r2 = Shape::from_drag(2, Kind::Ellipse, (40.0, 10.0), (60.0, 30.0));
         r2.name = Some("Kreis".into());

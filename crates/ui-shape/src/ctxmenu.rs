@@ -193,12 +193,17 @@ impl ShapeApp {
             self.menu_cmd(ui, id, &mut chosen);
         }
         ui.separator();
-        for id in ["insert.page", "page.duplicate"] {
+        for id in ["insert.page", "page.duplicate", "page.rotate_left", "page.rotate_right"] {
             self.menu_cmd(ui, id, &mut chosen);
         }
         ui.separator();
         ui.menu_button(tr(lang, "ctx.zoom"), |ui| {
             for id in ["view.whole_page", "view.page_width", "view.zoom_100", "view.zoom_in", "view.zoom_out"] {
+                self.menu_cmd(ui, id, &mut chosen);
+            }
+        });
+        ui.menu_button(tr(lang, "menu.view_turn"), |ui| {
+            for id in ["view.turn_left", "view.turn_right", "view.turn_reset"] {
                 self.menu_cmd(ui, id, &mut chosen);
             }
         });

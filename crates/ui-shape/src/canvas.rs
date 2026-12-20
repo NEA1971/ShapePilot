@@ -143,7 +143,8 @@ impl ShapeApp {
         let desk = if self.editing_master() { Color32::from_rgb(206, 190, 158) } else { Color32::from_rgb(160, 168, 180) };
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(desk)).show(ui, |ui| {
             let full = ui.available_rect_before_wrap();
-            let rulers = self.toggles.contains("view.rulers");
+            // Rulers stay hidden while the view is turned (Ansicht drehen).
+            let rulers = self.toggles.contains("view.rulers") && self.canvas.view.turn % 4 == 0;
             let r = if rulers { RULER } else { 0.0 };
             let canvas = Rect::from_min_max(pos2(full.left() + r, full.top() + r), full.max);
             if canvas.width() < 20.0 || canvas.height() < 20.0 {
@@ -159,7 +160,7 @@ impl ShapeApp {
                 self.canvas.fit = Some(Fit::WholePage);
             }
             if let Some(fit) = self.canvas.fit.take() {
-                self.canvas.view = View::fit(self.canvas.size, size, FIT_MARGIN, fit == Fit::PageWidth);
+                self.canvas.view = View::fit_turned(self.canvas.size, size, FIT_MARGIN, fit == Fit::PageWidth, self.canvas.view.turn);
                 self.canvas.fitted_size = size;
             }
 
@@ -176,7 +177,7 @@ impl ShapeApp {
             let (pw, ph) = size;
             let a = self.canvas.view.to_screen(center, (0.0, ph));
             let b = self.canvas.view.to_screen(center, (pw, 0.0));
-            painter.rect_stroke(Rect::from_min_max(pos2(a.0, a.1), pos2(b.0, b.1)), 0.0, Stroke::new(1.0, Color32::from_gray(110)), StrokeKind::Outside);
+            painter.rect_stroke(Rect::from_two_pos(pos2(a.0, a.1), pos2(b.0, b.1)), 0.0, Stroke::new(1.0, Color32::from_gray(110)), StrokeKind::Outside);
             if self.toggles.contains("view.guides") {
                 self.paint_guides(&painter, canvas, center);
             }
@@ -497,8 +498,8 @@ impl ShapeApp {
         }
         let v = &self.canvas.view;
         self.page.guides.iter().position(|g| {
-            let s = if g.vertical { v.to_screen(center, (g.pos, 0.0)).0 - p.x } else { v.to_screen(center, (0.0, g.pos)).1 - p.y };
-            s.abs() <= 4.0
+            let (up, at) = v.line_on_screen(center, g.vertical, g.pos);
+            (if up { at - p.x } else { at - p.y }).abs() <= 4.0
         })
     }
 
@@ -587,7 +588,7 @@ impl ShapeApp {
         let v = &self.canvas.view;
         let a = v.to_screen(center, (0.0, ph));
         let b = v.to_screen(center, (pw, 0.0));
-        let page_rect = Rect::from_min_max(pos2(a.0, a.1), pos2(b.0, b.1));
+        let page_rect = Rect::from_two_pos(pos2(a.0, a.1), pos2(b.0, b.1));
         painter.rect_filled(page_rect.translate(vec2(4.0, 4.0)), 0.0, Color32::from_black_alpha(60));
         painter.rect_filled(page_rect, 0.0, Color32::WHITE);
     }
@@ -602,24 +603,25 @@ impl ShapeApp {
             return;
         }
         let (ox, oy) = self.page.grid_origin_page();
-        let lo = v.to_page(center, (canvas.left(), canvas.bottom()));
-        let hi = v.to_page(center, (canvas.right(), canvas.top()));
+        let (lo, hi) = v.page_bounds(center, (canvas.left(), canvas.top(), canvas.right(), canvas.bottom()));
         let Some((ix0, ix1)) = page::line_range(ox, sx, lo.0, hi.0, 3000) else { return };
         let Some((iy0, iy1)) = page::line_range(oy, sy, lo.1, hi.1, 3000) else { return };
         let minor = c32(g.color);
         let major = c32(g.major_color);
         let is_major = |i: i64| g.major_every > 0 && i.rem_euclid(i64::from(g.major_every)) == 0;
+        // A page line across the whole canvas (turned views: page x lines may run across).
+        let across = |vertical: bool, pos: f32, stroke: Stroke| {
+            let (up, at) = v.line_on_screen(center, vertical, pos);
+            let pts = if up { [pos2(at, canvas.top()), pos2(at, canvas.bottom())] } else { [pos2(canvas.left(), at), pos2(canvas.right(), at)] };
+            painter.line_segment(pts, stroke);
+        };
         match g.style {
             GridStyle::Lines => {
                 for i in ix0..=ix1 {
-                    let x = v.to_screen(center, (ox + i as f32 * sx, 0.0)).0;
-                    let stroke = Stroke::new(g.width, if is_major(i) { major } else { minor });
-                    painter.line_segment([pos2(x, canvas.top()), pos2(x, canvas.bottom())], stroke);
+                    across(true, ox + i as f32 * sx, Stroke::new(g.width, if is_major(i) { major } else { minor }));
                 }
                 for j in iy0..=iy1 {
-                    let y = v.to_screen(center, (0.0, oy + j as f32 * sy)).1;
-                    let stroke = Stroke::new(g.width, if is_major(j) { major } else { minor });
-                    painter.line_segment([pos2(canvas.left(), y), pos2(canvas.right(), y)], stroke);
+                    across(false, oy + j as f32 * sy, Stroke::new(g.width, if is_major(j) { major } else { minor }));
                 }
             }
             GridStyle::Dots => {
@@ -642,13 +644,8 @@ impl ShapeApp {
     fn paint_guides(&self, painter: &egui::Painter, canvas: Rect, center: (f32, f32)) {
         let v = &self.canvas.view;
         let line = |vertical: bool, pos: f32, color: Color32, width: f32| {
-            let pts = if vertical {
-                let x = v.to_screen(center, (pos, 0.0)).0;
-                [pos2(x, canvas.top()), pos2(x, canvas.bottom())]
-            } else {
-                let y = v.to_screen(center, (0.0, pos)).1;
-                [pos2(canvas.left(), y), pos2(canvas.right(), y)]
-            };
+            let (up, at) = v.line_on_screen(center, vertical, pos);
+            let pts = if up { [pos2(at, canvas.top()), pos2(at, canvas.bottom())] } else { [pos2(canvas.left(), at), pos2(canvas.right(), at)] };
             painter.extend(Shape::dashed_line(&pts, Stroke::new(width, color), 6.0, 4.0));
         };
         let blue = Color32::from_rgb(40, 110, 220);
@@ -866,7 +863,7 @@ mod tests {
 
     fn app() -> ShapeApp {
         let mut a = ShapeApp::new("x", Lang::De);
-        a.canvas.view = View { center: (100.0, 100.0), zoom: 4.0 };
+        a.canvas.view = View { center: (100.0, 100.0), zoom: 4.0, turn: 0 };
         a.canvas.center = (400.0, 300.0);
         a
     }

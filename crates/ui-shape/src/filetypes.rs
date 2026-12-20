@@ -17,6 +17,29 @@ pub const APP_ID: &str = "io.github.nea1971.ShapePilot";
 #[cfg(target_os = "linux")]
 const ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/shapepilot-256.png");
 
+/// The icon of a file type in the icon theme ("application/x-shapepilot-drawing" →
+/// "application-x-shapepilot-drawing").
+pub fn mime_icon(mime: &str) -> String {
+    mime.replace('/', "-")
+}
+
+/// The file type icons for the icon theme (Linux): size, type and PNG.
+#[cfg(target_os = "linux")]
+macro_rules! type_icons {
+    ($($size:literal),*) => {
+        [$(
+            ($size, "drawing", include_bytes!(concat!("../../../assets/app-icon/hicolor/", $size, "x", $size, "/mimetypes/application-x-shapepilot-drawing.png")).as_slice()),
+            ($size, "template", include_bytes!(concat!("../../../assets/app-icon/hicolor/", $size, "x", $size, "/mimetypes/application-x-shapepilot-template.png")).as_slice()),
+            ($size, "stencil", include_bytes!(concat!("../../../assets/app-icon/hicolor/", $size, "x", $size, "/mimetypes/application-x-shapepilot-stencil.png")).as_slice()),
+        )*]
+    };
+}
+#[cfg(target_os = "linux")]
+const TYPE_ICONS: [(u32, &str, &[u8]); 21] = type_icons!(16, 24, 32, 48, 64, 128, 256);
+
+/// Windows: the resource id of each own type's icon in shapepilot.exe (see apps/cadcraft/build.rs).
+pub const WIN_ICON_IDS: [(&str, u32); 3] = [("spdx", 2), ("sptx", 3), ("spss", 4)];
+
 /// ShapePilot's own file types: extension, Linux MIME type, Windows ProgID, German and English name.
 pub const OWN_TYPES: [(&str, &str, &str, &str, &str); 3] = [
     ("spdx", "application/x-shapepilot-drawing", "ShapePilot.Drawing", "ShapePilot-Zeichnung", "ShapePilot drawing"),
@@ -99,7 +122,8 @@ pub fn mime_xml() -> String {
     let mut o = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">\n");
     for (ext, mime, _, de, en) in OWN_TYPES {
         o.push_str(&format!(
-            "  <mime-type type=\"{mime}\">\n    <comment>{en}</comment>\n    <comment xml:lang=\"de\">{de}</comment>\n    <icon name=\"{APP_ID}\"/>\n    <glob pattern=\"*.{ext}\"/>\n  </mime-type>\n"
+            "  <mime-type type=\"{mime}\">\n    <comment>{en}</comment>\n    <comment xml:lang=\"de\">{de}</comment>\n    <icon name=\"{}\"/>\n    <glob pattern=\"*.{ext}\"/>\n  </mime-type>\n",
+            mime_icon(mime)
         ));
     }
     o.push_str("</mime-info>\n");
@@ -150,6 +174,9 @@ pub fn register(visio: bool, _german: bool) -> Result<(), String> {
     write(home.join("mime/packages").join(format!("{APP_ID}.xml")), mime_xml().as_bytes())?;
     write(home.join("applications").join(format!("{APP_ID}.desktop")), desktop_entry(&program).as_bytes())?;
     write(home.join("icons/hicolor/256x256/apps").join(format!("{APP_ID}.png")), ICON_PNG)?;
+    for (size, kind, png) in TYPE_ICONS {
+        write(home.join(format!("icons/hicolor/{size}x{size}/mimetypes/application-x-shapepilot-{kind}.png")), png)?;
+    }
     refresh(&home);
     let desktop = format!("{APP_ID}.desktop");
     let mut args = vec!["default", desktop.as_str()];
@@ -177,7 +204,8 @@ pub fn set_visio_default(on: bool) {
 #[cfg(target_os = "linux")]
 pub fn unregister() -> Result<(), String> {
     let home = data_home().ok_or("no home folder")?;
-    for p in [home.join("mime/packages").join(format!("{APP_ID}.xml")), home.join("applications").join(format!("{APP_ID}.desktop"))] {
+    let icons = TYPE_ICONS.iter().map(|(size, kind, _)| home.join(format!("icons/hicolor/{size}x{size}/mimetypes/application-x-shapepilot-{kind}.png")));
+    for p in [home.join("mime/packages").join(format!("{APP_ID}.xml")), home.join("applications").join(format!("{APP_ID}.desktop"))].into_iter().chain(icons) {
         match std::fs::remove_file(&p) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -249,7 +277,8 @@ pub fn windows_entries(program: &Path, german: bool) -> Vec<(String, String, Str
         let name = if german { de } else { en };
         v.push((format!("{cls}\\.{ext}"), String::new(), progid.to_string()));
         v.push((format!("{cls}\\{progid}"), String::new(), name.to_string()));
-        v.push((format!("{cls}\\{progid}\\DefaultIcon"), String::new(), format!("\"{exe}\",0")));
+        let icon = WIN_ICON_IDS.iter().find(|(e, _)| *e == ext).map_or(0, |(_, id)| -i64::from(*id));
+        v.push((format!("{cls}\\{progid}\\DefaultIcon"), String::new(), format!("\"{exe}\",{icon}")));
         v.push((format!("{cls}\\{progid}\\shell\\open\\command"), String::new(), format!("\"{exe}\" \"%1\"")));
     }
     for (ext, _, progid) in VISIO_TYPES {
@@ -327,9 +356,33 @@ pub fn unregister() -> Result<(), String> {
     Ok(())
 }
 
+/// The registration is from before the file type icons (1.15.4).
+#[cfg(target_os = "linux")]
+fn icons_outdated() -> bool {
+    registered_program().is_some() && data_home().is_some_and(|h| !h.join("icons/hicolor/48x48/mimetypes/application-x-shapepilot-drawing.png").is_file())
+}
+
+#[cfg(windows)]
+fn icons_outdated() -> bool {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("reg")
+        .args(["query", "HKCU\\Software\\Classes\\ShapePilot.Drawing\\DefaultIcon", "/ve"])
+        .creation_flags(0x0800_0000)
+        .output();
+    out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(",0"))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn icons_outdated() -> bool {
+    false
+}
+
 /// At start, when the types are registered for another program file (an updated AppImage): take
 /// the registration over. True when it did.
 pub fn follow_program(visio: bool, german: bool) -> bool {
+    if icons_outdated() {
+        return register(visio, german).is_ok();
+    }
     let (Some(reg), Some(now)) = (registered_program(), program()) else { return false };
     if reg == now {
         return false;
@@ -349,9 +402,11 @@ mod tests {
         assert!(!d.contains("dxf") && !d.contains("dwg"));
         let m = mime_xml();
         assert!(m.contains("<glob pattern=\"*.spdx\"/>") && m.contains("<glob pattern=\"*.spss\"/>"));
+        assert!(m.contains("<icon name=\"application-x-shapepilot-template\"/>"));
         let w = windows_entries(Path::new("C:\\Programme\\ShapePilot\\shapepilot.exe"), true);
         assert!(w.iter().any(|(k, _, d)| k.ends_with("\\.spdx") && d == "ShapePilot.Drawing"));
         assert!(w.iter().any(|(k, n, _)| k.ends_with("\\.vsdx\\OpenWithProgids") && n == "ShapePilot.Visio"));
+        assert!(w.iter().any(|(k, _, d)| k.ends_with("ShapePilot.Stencil\\DefaultIcon") && d.ends_with("shapepilot.exe\",-4")));
         assert!(w.iter().any(|(k, _, d)| k.ends_with("ShapePilot.Drawing\\shell\\open\\command") && d == "\"C:\\Programme\\ShapePilot\\shapepilot.exe\" \"%1\""));
     }
 

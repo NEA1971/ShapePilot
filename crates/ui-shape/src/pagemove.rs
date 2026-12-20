@@ -391,6 +391,17 @@ impl ShapeApp {
         let _ = std::fs::remove_file(self.pm_dir("windows").join(format!("{}.json", std::process::id())));
     }
 
+    /// Before a change to pages (Seite drehen): the state for its undo step.
+    pub(crate) fn remember_pages(&mut self) -> PageSnap {
+        self.page_snap()
+    }
+
+    /// After a change to pages: `snap` (from [`ShapeApp::remember_pages`]) is its undo step.
+    pub(crate) fn pages_changed(&mut self, snap: PageSnap) {
+        self.pm.undo = Some(snap);
+        self.pm.redo = None;
+    }
+
     /// The pages and document parts now, for undo.
     fn page_snap(&mut self) -> PageSnap {
         self.close_all_groups();
