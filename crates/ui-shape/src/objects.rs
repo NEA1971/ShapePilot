@@ -551,6 +551,19 @@ impl ShapeApp {
         let cursor = self.canvas.cursor.map(p64);
         let ctx = ui.ctx().clone();
 
+        // Reihe: the dialog waits for a click on the centre or the path.
+        if self.array.as_ref().is_some_and(|a| a.pick.is_some()) {
+            if resp.hovered() {
+                ctx.set_cursor_icon(CursorIcon::Crosshair);
+            }
+            if resp.clicked()
+                && let Some(r) = raw
+            {
+                self.array_pick(r, cursor.unwrap_or(r));
+            }
+            return resp.hovered();
+        }
+
         // A link under the pointer (a linked word, also of text along an outline outside the
         // shape, else the shape's first link).
         let free = self.draw_tool.is_none() && self.obj_drag.is_none() && self.text_edit.is_none() && resp.hovered();

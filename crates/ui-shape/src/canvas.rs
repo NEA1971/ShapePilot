@@ -186,6 +186,7 @@ impl ShapeApp {
                 self.paint_crop(&painter, &crate::connect::screen(v, center));
             }
             self.paint_open_group(&painter, center);
+            self.paint_array_preview(&painter, center);
             self.paint_selection(&painter, center);
             self.paint_text_block(&painter, center);
             self.paint_edit_points(&painter, center);

@@ -37,6 +37,7 @@ mod viewport;
 mod background;
 mod opengroup;
 mod sizepos;
+mod array;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::formula;
@@ -218,6 +219,9 @@ pub struct ShapeApp {
     sel: Vec<u64>,
     /// Groups taken apart in place (innermost last): a member selected or Gruppe öffnen.
     open_groups: Vec<opengroup::OpenGroup>,
+    /// Anordnen › Reihe…: the open dialog, and its settings from last time.
+    array: Option<array::ArrayDlg>,
+    array_last: Option<array::ArrayDlg>,
     next_id: u64,
     /// The drawing tool in use (None = pointer).
     draw_tool: Option<shapes::Kind>,
@@ -390,6 +394,8 @@ impl ShapeApp {
             history: shapes::History::default(),
             sel: Vec::new(),
             open_groups: Vec::new(),
+            array: None,
+            array_last: None,
             next_id: 0,
             draw_tool: None,
             conn_tool: false,
@@ -689,6 +695,7 @@ impl ShapeApp {
         self.system_frame(ui.ctx());
         self.frame_manager(ui.ctx());
         self.views_window(ui.ctx());
+        self.array_window(ui.ctx());
         self.background_windows(ui.ctx());
         self.props_dialog(ui.ctx());
         self.color_dialog(ui.ctx());
@@ -1031,6 +1038,7 @@ impl ShapeApp {
             "shape.open_group" => self.open_selected_group(),
             "shape.close_group" => self.close_group_cmd(),
             "shape.remove_from_group" => self.remove_from_group(),
+            "shape.array" => self.open_array(),
             "page.duplicate" => self.duplicate_page(self.current),
             // Stops at the first and the last page.
             "page.prev" => self.switch_page(self.current.saturating_sub(1)),

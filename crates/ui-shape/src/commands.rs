@@ -104,6 +104,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("shape.back", "send-to-back"),
     c("shape.align", "align-center-vertical"),
     c("shape.distribute", "align-horizontal-distribute-center"),
+    c("shape.array", "layout-grid"),
     c("shape.group", "group"),
     c("shape.ungroup", "ungroup"),
     c("shape.forward", "chevrons-up"),
@@ -347,6 +348,7 @@ pub fn is_active(id: &str) -> bool {
                 | "shape.backward"
                 | "shape.align"
                 | "shape.distribute"
+                | "shape.array"
                 | "align.left"
                 | "align.center"
                 | "align.right"
@@ -648,7 +650,7 @@ pub const TABS: &[Tab] = &[
                     &["shape.flip_h", "shape.flip_v", "tool.rotate"],
                 ])],
             },
-            Group { title: "grp.align_distribute", items: &[Large("shape.align"), Large("shape.distribute"), Large("page.layout")] },
+            Group { title: "grp.align_distribute", items: &[Large("shape.align"), Large("shape.distribute"), Large("shape.array"), Large("page.layout")] },
             Group {
                 title: "grp.operations",
                 items: &[Large("tool.edit_points"), IconRows(&[
@@ -945,6 +947,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             ),
             Sub("shape.align", ALIGN_MENU),
             Sub("shape.distribute", DISTRIBUTE_MENU),
+            M("shape.array"),
             S,
             M("shape.connect"),
             M("page.layout"),

@@ -136,6 +136,9 @@ impl ShapeApp {
                 }
             });
         }
+        if n >= 1 {
+            self.menu_cmd(ui, "shape.array", &mut chosen);
+        }
         if n >= 2 || groups > 0 {
             ui.separator();
             if n >= 2 {
