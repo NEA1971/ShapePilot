@@ -117,6 +117,9 @@ pub const COMMANDS: &[Cmd] = &[
     c("shape.close", "sp-polyline"),
     c("tool.edit_points", "spline-pointer"),
     c("shape.add_to_group", "group"),
+    c("shape.open_group", "folder-open"),
+    c("shape.close_group", "square"),
+    c("shape.remove_from_group", "log-out"),
     // Align and distribute (in the menus under "Ausrichten" and "Verteilen")
     c("align.left", "text-align-start"),
     c("align.center", "text-align-center"),
@@ -356,6 +359,9 @@ pub fn is_active(id: &str) -> bool {
                 | "edit.paste_here"
                 | "shape.close"
                 | "shape.add_to_group"
+                | "shape.open_group"
+                | "shape.close_group"
+                | "shape.remove_from_group"
                 | "page.duplicate"
                 | "page.prev"
                 | "page.next"
@@ -629,7 +635,7 @@ pub const TABS: &[Tab] = &[
         title: "tab.shape",
         groups: &[
             Group { title: "grp.order", items: &[IconRows(&[&["shape.front", "shape.forward"], &["shape.back", "shape.backward"]])] },
-            Group { title: "grp.group", items: &[IconRows(&[&["shape.group", "shape.ungroup", "shape.add_to_group"]])] },
+            Group { title: "grp.group", items: &[IconRows(&[&["shape.group", "shape.ungroup", "shape.add_to_group"], &["shape.open_group", "shape.close_group", "shape.remove_from_group"]])] },
             Group { title: "grp.layers", items: &[Small(&["shape.layer", "edit.layers"])] },
             Group {
                 title: "grp.behavior_protection",
@@ -913,6 +919,9 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("shape.group"),
             M("shape.ungroup"),
             M("shape.add_to_group"),
+            M("shape.open_group"),
+            M("shape.close_group"),
+            M("shape.remove_from_group"),
             S,
             M("shape.layer"),
             M("format.behavior"),

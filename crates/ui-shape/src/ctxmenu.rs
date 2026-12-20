@@ -148,6 +148,21 @@ impl ShapeApp {
                 self.menu_cmd(ui, "shape.add_to_group", &mut chosen);
             }
         }
+        // Members of groups: open in place, close, take out.
+        let members = self.open_members();
+        let in_group = self.sel.iter().any(|x| members.contains(x));
+        if (groups == 1 && n == 1) || !self.open_groups.is_empty() {
+            ui.separator();
+            if groups == 1 && n == 1 {
+                self.menu_cmd(ui, "shape.open_group", &mut chosen);
+            }
+            if in_group {
+                self.menu_cmd(ui, "shape.remove_from_group", &mut chosen);
+            }
+            if !self.open_groups.is_empty() {
+                self.menu_cmd(ui, "shape.close_group", &mut chosen);
+            }
+        }
         ui.separator();
         if ui.button(tr(lang, "ctx.size_position")).clicked() {
             if !self.bars.shown(crate::sidebar::Content::SizePosition) {

@@ -35,6 +35,7 @@ mod format;
 mod framedlg;
 mod viewport;
 mod background;
+mod opengroup;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::formula;
@@ -214,6 +215,8 @@ pub struct ShapeApp {
     shapes: Vec<shapes::Shape>,
     history: shapes::History,
     sel: Vec<u64>,
+    /// Groups taken apart in place (innermost last): a member selected or Gruppe öffnen.
+    open_groups: Vec<opengroup::OpenGroup>,
     next_id: u64,
     /// The drawing tool in use (None = pointer).
     draw_tool: Option<shapes::Kind>,
@@ -380,6 +383,7 @@ impl ShapeApp {
             shapes: Vec::new(),
             history: shapes::History::default(),
             sel: Vec::new(),
+            open_groups: Vec::new(),
             next_id: 0,
             draw_tool: None,
             conn_tool: false,
@@ -692,6 +696,7 @@ impl ShapeApp {
             frames::fit_layout(&mut self.shapes, self.page.size_mm());
         }
         // Text fields show their current values; protection: what was changed against it goes back.
+        self.tidy_open_groups();
         self.refresh_formulas();
         self.refresh_fields();
         self.hold_locks();
@@ -753,6 +758,9 @@ impl ShapeApp {
                 self.click_pts.clear();
             } else if self.draw_tool.is_some() || self.conn_tool || self.tb_tool || self.pts_tool || self.link_tool || self.opsui.tool.is_some() {
                 self.set_draw_tool(None);
+            } else if !self.open_groups.is_empty() {
+                // Esc closes the open group (its selected members make it selected).
+                self.close_group();
             } else {
                 self.sel.clear();
                 self.canvas.selected = None;
@@ -1005,6 +1013,9 @@ impl ShapeApp {
             }
             "shape.close" => self.close_selected_shapes(),
             "shape.add_to_group" => self.add_to_group(),
+            "shape.open_group" => self.open_selected_group(),
+            "shape.close_group" => self.close_group_cmd(),
+            "shape.remove_from_group" => self.remove_from_group(),
             "page.duplicate" => self.duplicate_page(self.current),
             // Stops at the first and the last page.
             "page.prev" => self.switch_page(self.current.saturating_sub(1)),

@@ -82,6 +82,7 @@ impl ShapeApp {
         let Some(m) = o.stencil.masters.get(mi).cloned() else { return };
         let source = o.source.clone();
         self.finish_text_edit();
+        self.close_all_groups();
         self.set_draw_tool(None);
         self.tab_sel.clear();
         // A page of the shape's own size (not a drawing sheet), the shape exactly on it.
@@ -141,6 +142,7 @@ impl ShapeApp {
 
     /// Back to the drawing as it was; the edit is returned.
     fn end_master_edit(&mut self) -> Option<MasterEdit> {
+        self.close_all_groups();
         let me = self.master_edit.take()?;
         self.finish_text_edit();
         self.set_draw_tool(None);
@@ -166,6 +168,7 @@ impl ShapeApp {
     /// Speichern: the shapes on the master page become the master (several as a group); then the
     /// question about the copies in the drawing.
     pub(crate) fn save_master_edit(&mut self) {
+        self.close_all_groups();
         self.finish_text_edit();
         let Some(me) = self.master_edit.as_ref() else { return };
         let prefix = self.t("st.master");

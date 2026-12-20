@@ -756,6 +756,14 @@ impl ShapeApp {
     pub(crate) fn double_click(&mut self, id: u64) -> bool {
         let Some(s) = self.shapes.iter().find(|s| s.id == id).cloned() else { return false };
         match &s.behavior.double_click {
+            DoubleClick::OpenGroup if s.kind == crate::shapes::Kind::Group && !s.children.is_empty() => {
+                self.finish_text_edit();
+                if self.open_group(id, true) {
+                    self.sel.clear();
+                    self.set_status(self.t("grp.opened"));
+                }
+                true
+            }
             DoubleClick::EditText | DoubleClick::OpenGroup => {
                 if s.lock.text {
                     self.set_status(self.t("lock.no_text"));

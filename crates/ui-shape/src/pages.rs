@@ -62,7 +62,7 @@ impl ShapeApp {
         if let Some(e) = self.pages.get_mut(self.current) {
             e.settings = self.page.clone();
             e.view = Some(view);
-            e.shapes = self.shapes.clone();
+            e.shapes = self.closed_shapes();
             e.history = self.history.clone();
         }
     }
@@ -93,6 +93,7 @@ impl ShapeApp {
             self.shapes = e.shapes.clone();
             self.history = e.history.clone();
         }
+        self.open_groups.clear();
         self.sel.clear();
         self.obj_drag = None;
         self.text_edit = None;

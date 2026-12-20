@@ -666,6 +666,31 @@ impl Shape {
             .collect()
     }
 
+    /// The members of a group on the page with everything they carry (names, data, masters,
+    /// behaviour …), only their geometry changed: for taking a group apart in place and putting
+    /// it together again without losing anything.
+    pub fn members_full(&self) -> Vec<Shape> {
+        let shown = self.members();
+        self.children
+            .iter()
+            .zip(shown)
+            .map(|(c, m)| {
+                let mut f = c.clone();
+                if !c.holes.is_empty() && matches!(c.kind, Kind::Poly) {
+                    f.holes = c.holes.iter().map(|ring| ring.iter().map(|p| m.page_to_inner(self.inner_to_page(c.inner_to_page(*p)))).collect()).collect();
+                }
+                f.pin = m.pin;
+                f.w = m.w;
+                f.h = m.h;
+                f.angle = m.angle;
+                f.pts = m.pts;
+                f.base = m.base;
+                f.conn = m.conn;
+                f
+            })
+            .collect()
+    }
+
     /// The members of a group, groups in it resolved too: what is drawn.
     pub fn leaves(&self) -> Vec<Shape> {
         let mut out = Vec::new();
@@ -1268,7 +1293,10 @@ impl Shape {
     /// Handles of the shape as selected alone: positions on the page. `rot_mm` is how far above
     /// the top edge the turning handle sits.
     pub fn handles(&self, rot_mm: f64) -> Vec<(Handle, P)> {
-        if self.kind == Kind::Line {
+        // Behaviour › interaction style: as a line two ends, as a box eight handles; by default
+        // as its kind says.
+        let as_line = self.link.is_none() && self.behavior.as_line.unwrap_or(self.kind == Kind::Line);
+        if as_line {
             let (a, b) = self.ends();
             return vec![(Handle::LineEnd(0), a), (Handle::LineEnd(1), b)];
         }
@@ -1371,6 +1399,17 @@ impl Shape {
     pub fn move_end(&mut self, which: u8, p: P) {
         let (a, b) = self.ends();
         let (a, b) = if which == 0 { (p, b) } else { (a, p) };
+        // Any other shape handled as a line: the other end stays, the height too.
+        if self.kind != Kind::Line {
+            let d = (b.0 - a.0, b.1 - a.1);
+            let len = d.0.hypot(d.1);
+            if len > 1e-9 {
+                self.w = len;
+                self.angle = norm_angle(d.1.atan2(d.0).to_degrees());
+                self.pin = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+            }
+            return;
+        }
         let text = std::mem::take(&mut self.text);
         let refp = self.refp;
         let style = std::mem::take(&mut self.style);

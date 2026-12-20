@@ -120,10 +120,18 @@ impl ShapeApp {
 
     /// Remember the shapes as they are before a change (for undo).
     pub(crate) fn remember(&mut self) {
-        self.history.push(self.shapes.clone());
+        let now = self.closed_shapes();
+        self.history.push(now);
+    }
+
+    /// Remember shapes taken earlier (while the groups were open as now) for undo.
+    pub(crate) fn remember_these(&mut self, shapes: Vec<Shape>) {
+        let closed = self.closed_form(shapes);
+        self.history.push(closed);
     }
 
     pub(crate) fn undo(&mut self) {
+        self.close_all_groups();
         if let Some(s) = self.history.undo(self.shapes.clone()) {
             self.shapes = s;
             self.tsheet.fresh = true;
@@ -132,6 +140,7 @@ impl ShapeApp {
     }
 
     pub(crate) fn redo(&mut self) {
+        self.close_all_groups();
         if let Some(s) = self.history.redo(self.shapes.clone()) {
             self.shapes = s;
             self.tsheet.fresh = true;
@@ -498,8 +507,13 @@ impl ShapeApp {
         None
     }
 
-    fn shape_at(&self, p: shapes::P) -> Option<u64> {
-        let tol = f64::from(PICK_PX / self.canvas.view.zoom.max(page::ZOOM_MIN));
+    /// How far from a shape (mm) a click still hits it.
+    pub(crate) fn pick_tol(&self) -> f64 {
+        f64::from(PICK_PX / self.canvas.view.zoom.max(page::ZOOM_MIN))
+    }
+
+    pub(crate) fn shape_at(&self, p: shapes::P) -> Option<u64> {
+        let tol = self.pick_tol();
         self.shapes.iter().rev().find(|s| self.pickable(s) && s.hit(p, tol)).map(|s| s.id)
     }
 
@@ -924,7 +938,15 @@ impl ShapeApp {
                 return true;
             }
             let handle = self.handle_at(center, start);
-            let hit = if handle.is_some() { None } else { self.shape_at(start_raw) };
+            let mut hit = if handle.is_some() { None } else { self.pick_through_groups(start_raw, false) };
+            // Members first: moving starts with the member under the pointer.
+            if let Some(id) = hit
+                && !self.sel.contains(&id)
+                && let Some(m) = self.group_member_pick(id, start_raw, true)
+            {
+                hit = Some(m);
+                self.sel.clear();
+            }
             if let Some((id, h)) = handle {
                 self.obj_drag = Some(ObjDrag::Handle { id, handle: h, orig: self.shapes.clone(), start: start_raw });
             } else if let Some(id) = hit {
@@ -973,6 +995,15 @@ impl ShapeApp {
         }
         if resp.clicked() {
             let add = mods.shift || mods.ctrl || mods.command;
+            // Open groups: a click beside the members closes them; a click on a group may open
+            // it and pick the member there (by its behaviour).
+            let mut hit = if self.open_groups.is_empty() { hit } else { self.pick_through_groups(r, !add) };
+            if !add
+                && let Some(id) = hit
+                && let Some(m) = self.group_member_pick(id, r, false)
+            {
+                hit = Some(m);
+            }
             match hit {
                 Some(id) => {
                     if add {
@@ -1034,7 +1065,7 @@ impl ShapeApp {
                 // Moved shapes stick where their connection points lie on others; connectors glue.
                 let moved = self.sel.clone();
                 self.glue_moved(&moved);
-                self.history.push(orig);
+                self.remember_these(orig);
             }
             ObjDrag::Handle { id, handle, orig, .. } => {
                 if let Handle::LineEnd(e) = handle
@@ -1043,7 +1074,7 @@ impl ShapeApp {
                     self.glue_link_ends(id, Some(e), true);
                 }
                 if orig != self.shapes {
-                    self.history.push(orig);
+                    self.remember_these(orig);
                 }
             }
             ObjDrag::Link { a, b } => {
@@ -1053,7 +1084,7 @@ impl ShapeApp {
             }
             ObjDrag::TextBlock { orig, .. } | ObjDrag::EditPt { orig, .. } | ObjDrag::Control { orig, .. } => {
                 if orig != self.shapes {
-                    self.history.push(orig);
+                    self.remember_these(orig);
                 }
             }
             ObjDrag::Conn { id, idx, orig, at } => {
@@ -1065,7 +1096,7 @@ impl ShapeApp {
                     self.conn_sel = Some((id, i));
                 }
                 if orig != self.shapes {
-                    self.history.push(orig);
+                    self.remember_these(orig);
                 }
             }
             ObjDrag::Rubber { a, b } if self.view_pick => self.view_picked(a, b),
@@ -1161,7 +1192,19 @@ impl ShapeApp {
         let routing = self.page.routing;
         let jumps = crate::route::jumps(&self.shapes, &routing);
         let info = self.page_info();
-        for s in &self.shapes {
+        // Gruppe öffnen: the rest of the page pale behind the group's members.
+        let pale = self.open_groups.last().filter(|og| og.explicit).map(|_| self.open_members());
+        let (back, front): (Vec<&Shape>, Vec<&Shape>) = match &pale {
+            Some(ids) => self.shapes.iter().partition(|s| !ids.contains(&s.id)),
+            None => (self.shapes.iter().collect(), Vec::new()),
+        };
+        let n_back = back.len();
+        for (k, s) in back.into_iter().chain(front).enumerate() {
+            if k == n_back && pale.is_some() {
+                let (pw, ph) = self.page.size_mm();
+                let r = egui::Rect::from_two_pos(to((0.0, 0.0)), to((f64::from(pw), f64::from(ph))));
+                painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(255, 255, 255, 175));
+            }
             if !self.page.layers.visible(&s.layers) {
                 continue;
             }

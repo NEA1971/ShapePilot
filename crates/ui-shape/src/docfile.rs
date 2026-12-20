@@ -419,7 +419,7 @@ impl ShapeApp {
                         settings: self.page.clone(),
                         frame: e.frame.clone(),
                         view: Some(self.canvas.view),
-                        shapes: self.shapes.clone(),
+                        shapes: self.closed_shapes(),
                     }
                 } else {
                     PageFile { name: e.name.clone(), settings: e.settings.clone(), frame: e.frame.clone(), view: e.view, shapes: e.shapes.clone() }

@@ -788,7 +788,7 @@ impl ShapeApp {
     /// title blocks in place.
     fn page_data(&self, i: usize) -> Option<(crate::page::PageSettings, Vec<Shape>)> {
         let e = self.pages.get(i)?;
-        let (settings, mut shapes) = if i == self.current { (self.page.clone(), self.shapes.clone()) } else { (e.settings.clone(), e.shapes.clone()) };
+        let (settings, mut shapes) = if i == self.current { (self.page.clone(), self.closed_shapes()) } else { (e.settings.clone(), e.shapes.clone()) };
         crate::frames::fit_layout(&mut shapes, settings.size_mm());
         for s in &mut shapes {
             if crate::frames::has_logo(s) {

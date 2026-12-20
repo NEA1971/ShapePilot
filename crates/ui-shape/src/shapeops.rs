@@ -554,7 +554,7 @@ impl ShapeApp {
                     if resp.drag_stopped() {
                         self.opsui.turn = None;
                         if orig != self.shapes {
-                            self.history.push(orig);
+                            self.remember_these(orig);
                             self.glue_moved(&sel);
                         }
                     }
