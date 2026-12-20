@@ -634,6 +634,13 @@ pub(crate) fn paint_shape_jumping(painter: &egui::Painter, s: &Shape, to: &impl 
         }
         return;
     }
+    // An EMF/WMF picture: what it shows instead of the grey placeholder.
+    if let Some((parts, _)) = crate::emfview::picture_shapes(s) {
+        for p in &parts {
+            paint_shape_jumping(painter, p, to, zoom, fonts, false, exact, None);
+        }
+        return;
+    }
     let st = &s.style;
     let w_px = (st.line_w as f32 * zoom).max(1.0);
     let look = Look::of(st, zoom).on_page(to((0.0, 0.0)));

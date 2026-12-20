@@ -4,6 +4,7 @@
 
 pub mod doc;
 pub mod drawio;
+pub mod emf;
 pub mod formula;
 pub mod localtime;
 pub mod frames;

@@ -221,7 +221,36 @@ pub(crate) fn mark_shape_links(painter: &egui::Painter, s: &Shape, to: &impl Fn(
 
 /// The text of a shape with its formats, in its text block (the whole shape unless moved), or
 /// along its outline.
+/// Text drawn larger than this many points is laid out smaller and shown enlarged (1.15.5:
+/// very high zoom stays quick; the letters get a little soft).
+const BIG_TEXT_PX: f32 = 200.0;
+
 pub(crate) fn paint_text(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore) {
+    let t = &s.style.text;
+    let biggest = s.rich.runs.iter().filter_map(|r| r.f.size_pt).map(|v| v * crate::style::MM_PER_PT).fold(t.size_mm(), f64::max) as f32 * zoom;
+    let clip = painter.clip_rect();
+    // On the screen only (pictures for print and PDF are taken from one layer).
+    if biggest > BIG_TEXT_PX && clip.is_positive() && biggest.is_finite() {
+        let exp = (biggest / BIG_TEXT_PX).log2().ceil().clamp(1.0, 16.0) as i32;
+        let k = 2f32.powi(exp);
+        let ctx = painter.ctx();
+        let parent = painter.layer_id();
+        let layer = egui::LayerId::new(parent.order, egui::Id::new(("sp_big_text", parent.id, exp)));
+        ctx.set_transform_layer(layer, egui::emath::TSTransform::from_scaling(k));
+        ctx.set_sublayer(parent, layer);
+        let small = Rect::from_min_max(pos2(clip.min.x / k, clip.min.y / k), pos2(clip.max.x / k, clip.max.y / k));
+        let p2 = egui::Painter::new(ctx.clone(), layer, small);
+        let to2 = |p: shapes::P| {
+            let q = to(p);
+            pos2(q.x / k, q.y / k)
+        };
+        paint_text_at(&p2, s, &to2, zoom / k, fonts);
+        return;
+    }
+    paint_text_at(painter, s, to, zoom, fonts);
+}
+
+fn paint_text_at(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore) {
     let t = &s.style.text;
     if (t.size_mm() as f32) * zoom < 2.0 && s.rich.runs.iter().all(|r| r.f.size_pt.is_none_or(|v| v * crate::style::MM_PER_PT * f64::from(zoom) < 2.0)) {
         return;

@@ -974,6 +974,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("ops.stamp_hint", "Stempel: ein Shape in den Schablonen anklicken, dann setzt jeder Klick eine Kopie. Esc beendet.", "Stamp: click a shape in the stencils, then every click places a copy. Esc ends."),
     ("ops.stamp_on", "Stempel: „{}“ gewählt – jeder Klick setzt eine Kopie. Esc beendet.", "Stamp: “{}” chosen – every click places a copy. Esc ends."),
     ("insert.crop", "Zuschneiden", "Crop"),
+    ("emf.partial", "teilweise dargestellt", "partly shown"),
     ("page.rotate_left", "Seite links drehen", "Rotate Page Left"),
     ("page.rotate_right", "Seite rechts drehen", "Rotate Page Right"),
     ("turn.texts_along", "Texte mitdrehen", "Turn texts along"),

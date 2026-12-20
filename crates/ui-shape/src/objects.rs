@@ -1224,6 +1224,25 @@ impl ShapeApp {
             None => (self.shapes.iter().collect(), Vec::new()),
         };
         let n_back = back.len();
+        // Only what can be seen is painted (1.15.5: very high zoom stays quick): the page area
+        // on the screen, with room for line ends and texts reaching out of their shapes.
+        let clip = painter.clip_rect();
+        let (lo, hi) = v.page_bounds(center, (clip.left(), clip.top(), clip.right(), clip.bottom()));
+        let seen = |s: &Shape| {
+            let (x0, y0, x1, y1) = s.bounds();
+            let t = &s.style.text;
+            let chars = s.text.chars().count().min(4000) as f64;
+            let text = if s.text.trim().is_empty() {
+                0.0
+            } else if t.wrap && s.w > 1.0 {
+                // Wrapped in its box: it can only run out above and below.
+                t.size_mm() * 1.3 * (chars * 0.6 * t.size_mm() / s.w).ceil()
+            } else {
+                t.size_mm() * (1.0 + 0.8 * chars)
+            };
+            let m = text + s.style.line_w * 6.0 + 4.0 + 12.0 / f64::from(zoom.max(1e-3));
+            x1 + m >= f64::from(lo.0) && x0 - m <= f64::from(hi.0) && y1 + m >= f64::from(lo.1) && y0 - m <= f64::from(hi.1)
+        };
         for (k, s) in back.into_iter().chain(front).enumerate() {
             if k == n_back && pale.is_some() {
                 let (pw, ph) = self.page.size_mm();
@@ -1253,11 +1272,24 @@ impl ShapeApp {
             } else {
                 s
             };
+            if !seen(s) {
+                continue;
+            }
             let editing = self.text_edit.as_ref().is_some_and(|t| t.0 == s.id);
             let j = jumps.get(&s.id).map(|list| crate::format::Jumps { list, routing: &routing });
             let coloured = self.layer_colored(s);
             let shown = coloured.as_ref().unwrap_or(s);
             crate::format::paint_shape_jumping(painter, shown, &to, zoom, &self.fonts, editing, false, j);
+            // An EMF/WMF picture with parts that could not be shown: a note on the screen only.
+            if shown.foreign.is_some() && crate::emfview::metafile(shown).is_some_and(|m| m.partial) {
+                let (x0, y0, _, _) = shown.bounds();
+                let at = to((x0, y0)) + egui::vec2(3.0, -3.0);
+                let font = egui::FontId::proportional(10.0);
+                let g = painter.layout_no_wrap(self.t("emf.partial"), font, Color32::from_rgb(150, 90, 0));
+                let r = egui::Rect::from_min_size(at - egui::vec2(0.0, g.size().y), g.size()).expand(2.0);
+                painter.rect_filled(r, 2.0, Color32::from_white_alpha(220));
+                painter.galley(r.min + egui::vec2(2.0, 2.0), g, Color32::from_rgb(150, 90, 0));
+            }
             // A viewport: what it shows, then its line again on top.
             if shown.viewport.is_some() {
                 self.paint_viewport(painter, shown, &to, zoom, None, false, self.current, 0);
