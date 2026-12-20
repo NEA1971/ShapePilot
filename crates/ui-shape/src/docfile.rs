@@ -1627,7 +1627,7 @@ impl ShapeApp {
             crate::pictures::rgba(b)
                 .and_then(|(px, (w, h))| crate::pictures::png_of(&egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px)))
         };
-        match cadcraft_shapes::visio_out::export_vsdx_doc(&pages, &backs, &styles, protect, &to_png) {
+        match cadcraft_shapes::visio_out::export_vsdx_masters(&pages, &backs, &styles, protect, &d.masters, &to_png) {
             Ok((bytes, rep)) => match std::fs::write(&path, bytes) {
                 Ok(()) => {
                     let mut msg = self

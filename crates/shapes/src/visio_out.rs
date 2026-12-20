@@ -1,5 +1,6 @@
-//! Writing Visio drawings (.vsdx): pages with their shapes as standalone shapes (no masters),
-//! connectors glued to connection points, pictures and kept foreign data (EMF, OLE), shape data,
+//! Writing Visio drawings (.vsdx): pages with their shapes, the masters of the document stencil
+//! (1.15.6: shapes made from a master refer to it and write only what differs; connectors refer
+//! to a "Dynamic connector" master), connectors glued to connection points, pictures and kept foreign data (EMF, OLE), shape data,
 //! guides, and background pages for page frames.
 //!
 //! Shapes are in page mm (paper); Visio measures in drawing units (inches times the drawing scale),
@@ -1283,7 +1284,9 @@ fn page_xml(pkg: &mut Pkg<'_>, rep: &mut ExportReport, set: &PageSettings, shape
     }
     let mut o = format!("<?xml version='1.0' encoding='utf-8' ?>\n<PageContents xmlns='{NS}' xmlns:r='{NS_R}' xml:space='preserve'><Shapes>");
     for s in shapes {
-        shape_xml(&mut w, &mut o, s, Frame::PAGE, page_path, 0);
+        let mut x = String::new();
+        shape_xml(&mut w, &mut x, s, Frame::PAGE, page_path, 0);
+        o.push_str(&link_master(&mut w, s, x, page_path));
     }
     // Guides.
     let guides = if fields { Vec::new() } else { set.guides.clone() };
@@ -1302,11 +1305,343 @@ fn page_xml(pkg: &mut Pkg<'_>, rep: &mut ExportReport, set: &PageSettings, shape
     o.push_str("</PageContents>");
     let mut rels = String::from("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>");
     for (i, (t, kind)) in w.rels.iter().enumerate() {
-        let _ = write!(rels, "<Relationship Id='rId{}' Type='{REL}/{kind}' Target='{}'/>", i + 1, esc(t));
+        let base = if *kind == "master" { VREL } else { REL };
+        let _ = write!(rels, "<Relationship Id='rId{}' Type='{base}/{kind}' Target='{}'/>", i + 1, esc(t));
     }
     rels.push_str("</Relationships>");
     let has_rels = !w.rels.is_empty();
     (o, if has_rels { rels } else { String::new() })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Masters (1.15.6)
+
+/// A master's shape as written in its master part: its id there, the elements of its sheet and
+/// its members.
+#[derive(Clone, Debug, Default)]
+struct RefShape {
+    id: u32,
+    body: Vec<String>,
+    children: Vec<RefShape>,
+}
+
+/// The masters written: our master id → Visio master id, part path and its shape; the connector
+/// master.
+#[derive(Clone, Debug, Default)]
+struct MasterSet {
+    by_id: HashMap<String, (u32, String, RefShape)>,
+    connector: Option<(u32, String, RefShape)>,
+}
+
+thread_local! {
+    static MASTERS: std::cell::RefCell<MasterSet> = std::cell::RefCell::new(MasterSet::default());
+}
+
+/// The top-level elements of an XML fragment (as written here: no comments, no `<` in values).
+fn elements(x: &str) -> Vec<String> {
+    let b = x.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let mut depth = 0i32;
+        loop {
+            let Some(rel) = x[i..].find('>') else { return out };
+            let tag = &x[i..i + rel + 1];
+            if tag.starts_with("</") {
+                depth -= 1;
+            } else if !tag.ends_with("/>") {
+                depth += 1;
+            }
+            i += rel + 1;
+            if depth <= 0 {
+                break;
+            }
+            match x[i..].find('<') {
+                Some(n) => i += n,
+                None => return out,
+            }
+        }
+        out.push(x[start..i].to_string());
+    }
+    out
+}
+
+/// A `<Shape …>…</Shape>` split into its opening tag and its body elements.
+fn split_shape(x: &str) -> Option<(String, Vec<String>)> {
+    let open_end = x.find('>')?;
+    let inner = x.get(open_end + 1..x.len().checked_sub("</Shape>".len())?)?;
+    Some((x[..=open_end].to_string(), elements(inner)))
+}
+
+fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let key = format!(" {name}='");
+    let at = tag.find(&key)? + key.len();
+    let end = tag[at..].find('\'')?;
+    Some(&tag[at..at + end])
+}
+
+/// The opening tag of an element.
+fn head(el: &str) -> &str {
+    el.find('>').map_or(el, |e| &el[..=e])
+}
+
+fn tag_name(el: &str) -> &str {
+    el.trim_start_matches('<').split([' ', '>', '/']).next().unwrap_or("")
+}
+
+/// An element for comparing: values that come from a formula are left out (Visio works them out).
+fn norm(el: &str) -> String {
+    let mut out = String::with_capacity(el.len());
+    let mut rest = el;
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        let Some(e) = rest[i..].find('>') else { break };
+        let tag = &rest[i..i + e + 1];
+        if tag.contains(" F='")
+            && let Some(v) = tag.find(" V='")
+            && let Some(ve) = tag[v + 4..].find('\'')
+        {
+            out.push_str(&tag[..v]);
+            out.push_str(&tag[v + 4 + ve + 1..]);
+        } else {
+            out.push_str(tag);
+        }
+        rest = &rest[i + e + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// What identifies a body element: cells by name, sections by name and index.
+fn key(el: &str) -> String {
+    let h = head(el);
+    let t = tag_name(el);
+    match t {
+        "Cell" => format!("Cell:{}", attr(h, "N").unwrap_or("")),
+        "Section" => format!("Section:{}:{}", attr(h, "N").unwrap_or(""), attr(h, "IX").unwrap_or("")),
+        _ => t.to_string(),
+    }
+}
+
+fn ref_shape(x: &str) -> Option<RefShape> {
+    let (open, body) = split_shape(x)?;
+    let id = attr(&open, "ID").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut children = Vec::new();
+    let mut own = Vec::new();
+    for el in body {
+        if tag_name(&el) == "Shapes" {
+            let inner = el.get("<Shapes>".len()..el.len().saturating_sub("</Shapes>".len())).unwrap_or("");
+            for c in elements(inner) {
+                children.push(ref_shape(&c)?);
+            }
+        } else {
+            own.push(el);
+        }
+    }
+    Some(RefShape { id, body: own, children })
+}
+
+/// The rows of a section by index or name.
+fn row_keys(sec: &str) -> Vec<(String, String)> {
+    let inner = sec.find('>').map_or("", |e| &sec[e + 1..]);
+    let inner = inner.strip_suffix("</Section>").unwrap_or(inner);
+    elements(inner)
+        .into_iter()
+        .filter(|r| tag_name(r) == "Row")
+        .filter_map(|r| {
+            let h = head(&r);
+            let t = attr(h, "T").unwrap_or("").to_string();
+            attr(h, "IX").map(|ix| (format!("IX='{ix}'"), t.clone())).or_else(|| attr(h, "N").map(|n| (format!("N='{n}'"), t)))
+        })
+        .collect()
+}
+
+/// A shape written on a page, made an instance of the master `r`: only what differs from the
+/// master stays. `None` when it does not fit the master well enough (then it stays standalone).
+fn as_instance(x: &str, r: &RefShape, attr_text: &str) -> Option<String> {
+    let (open, body) = split_shape(x)?;
+    let (mut own, mut kids) = (Vec::new(), Vec::new());
+    for el in body {
+        if tag_name(&el) == "Shapes" {
+            let inner = el.get("<Shapes>".len()..el.len().saturating_sub("</Shapes>".len())).unwrap_or("").to_string();
+            kids = elements(&inner);
+        } else {
+            own.push(el);
+        }
+    }
+    if kids.len() != r.children.len() {
+        return None;
+    }
+    let keys: Vec<String> = own.iter().map(|e| key(e)).collect();
+    // Every cell of the master must be written again (a missing one would come from the master).
+    for m in &r.body {
+        let k = key(m);
+        if (k.starts_with("Cell:") || k == "ForeignData") && !keys.contains(&k) {
+            return None;
+        }
+    }
+    let mut out = open.replacen('>', &format!(" {attr_text}>"), 1);
+    if open.ends_with("/>") {
+        return None;
+    }
+    for el in &own {
+        let k = key(el);
+        let same = r.body.iter().find(|m| key(m) == k);
+        match same {
+            Some(m) if norm(m) == norm(el) && tag_name(el) != "ForeignData" => {}
+            Some(m) if tag_name(el) == "Section" => {
+                // Rows of the master's section that this one does not have go.
+                let mine = row_keys(el);
+                let mut extra = String::new();
+                for (rk, t) in row_keys(m) {
+                    if !mine.iter().any(|x| x.0 == rk) {
+                        let t = if t.is_empty() { String::new() } else { format!(" T='{t}'") };
+                        let _ = write!(extra, "<Row{t} {rk} Del='1'/>");
+                    }
+                }
+                match el.strip_suffix("</Section>") {
+                    Some(body) => {
+                        out.push_str(body);
+                        out.push_str(&extra);
+                        out.push_str("</Section>");
+                    }
+                    None => out.push_str(el),
+                }
+            }
+            _ => out.push_str(el),
+        }
+    }
+    // Sections of the master this one does not have; a text it does not have.
+    for m in &r.body {
+        let k = key(m);
+        if keys.contains(&k) {
+            continue;
+        }
+        let h = head(m);
+        match tag_name(m) {
+            "Section" if ["Geometry", "Connection", "Property", "Hyperlink"].contains(&attr(h, "N").unwrap_or("")) => {
+                let ix = attr(h, "IX").map(|v| format!(" IX='{v}'")).unwrap_or_default();
+                let _ = write!(out, "<Section N='{}'{ix} Del='1'/>", attr(h, "N").unwrap_or(""));
+            }
+            "Text" => out.push_str("<Text/>"),
+            _ => {}
+        }
+    }
+    if !kids.is_empty() {
+        out.push_str("<Shapes>");
+        for (c, rc) in kids.iter().zip(&r.children) {
+            out.push_str(&as_instance(c, rc, &format!("MasterShape='{}'", rc.id))?);
+        }
+        out.push_str("</Shapes>");
+    }
+    out.push_str("</Shape>");
+    Some(out)
+}
+
+/// A page shape written as `x`: as an instance of its master (or of the connector master), if
+/// it fits one.
+fn link_master(w: &mut PageW<'_, '_>, s: &Shape, x: String, page_path: &str) -> String {
+    let found = MASTERS.with(|m| {
+        let m = m.borrow();
+        match &s.master {
+            Some(id) => m.by_id.get(id).cloned(),
+            None if s.link.is_some() => m.connector.clone(),
+            None => None,
+        }
+    });
+    let Some((vid, path, r)) = found else { return x };
+    match as_instance(&x, &r, &format!("Master='{vid}'")) {
+        Some(inst) => {
+            w.rel(&path, "master", page_path);
+            inst
+        }
+        None => x,
+    }
+}
+
+/// The connector master's shape: a straight dynamic connector one inch long.
+fn connector_master() -> Shape {
+    let mut s = Shape::line(1, (0.0, 0.0), (IN, 0.0));
+    s.link = Some(crate::glue::Link::default());
+    s
+}
+
+/// Write the master parts (masters.xml and one part each); true if there are any. Remembers them
+/// for the pages.
+fn write_masters(pkg: &mut Pkg<'_>, masters: &[crate::stencil::Master], connectors: bool, overrides: &mut Vec<(String, &'static str)>) -> bool {
+    let mut set = MasterSet::default();
+    let mut list: Vec<(String, String, Shape, bool)> = masters.iter().filter(|m| m.shape.frame.is_none()).map(|m| (m.id.clone(), m.name.clone(), m.shape.clone(), false)).collect();
+    if connectors {
+        list.push((String::new(), "Dynamic connector".into(), connector_master(), true));
+    }
+    if list.is_empty() {
+        MASTERS.with(|m| *m.borrow_mut() = set);
+        return false;
+    }
+    let mut xml = format!("<?xml version='1.0' encoding='utf-8' ?>\n<Masters xmlns='{NS}' xmlns:r='{NS_R}' xml:space='preserve'>");
+    let mut rels = String::from("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>");
+    let mut scratch = ExportReport::default();
+    for (n, (id, name, shape, is_conn)) in list.into_iter().enumerate() {
+        let vid = u32::try_from(n + 1).unwrap_or(u32::MAX);
+        let path = format!("visio/masters/master{vid}.xml");
+        // The master's own page: as large as the shape, the shape in its middle.
+        let (bw, bh) = if shape.kind == Kind::Line || shape.link.is_some() {
+            let (a, b) = shape.ends();
+            (((b.0 - a.0).abs()).max(1.0), ((b.1 - a.1).abs()).max(1.0))
+        } else {
+            (shape.w.max(1.0), shape.h.max(1.0))
+        };
+        let mut sh = shape;
+        sh.shift((bw / 2.0 - sh.pin.0, bh / 2.0 - sh.pin.1));
+        sh.link = sh.link.map(|l| crate::glue::Link { begin: None, end: None, ..l });
+        let set_page = PageSettings { format: crate::page::PaperFormat::Custom, landscape: false, custom_mm: (bw as f32, bh as f32), scale: (1.0, 1.0), ..PageSettings::default() };
+        let (sheet, u) = page_sheet(&set_page);
+        let mut one = [sh];
+        unique_ids(&mut one);
+        let mut w = PageW { pkg: &mut *pkg, rep: &mut scratch, u, ids: HashMap::new(), next: 0, rels: Vec::new(), connects: String::new(), fields: false, owners: HashMap::new(), names: std::collections::HashSet::new() };
+        w.assign(&one[0]);
+        let mut sx = String::new();
+        shape_xml(&mut w, &mut sx, &one[0], Frame::PAGE, &path, 0);
+        let part_rels = w.rels.clone();
+        let content = format!("<?xml version='1.0' encoding='utf-8' ?>\n<MasterContents xmlns='{NS}' xmlns:r='{NS_R}' xml:space='preserve'><Shapes>{sx}</Shapes></MasterContents>");
+        pkg.parts.push((path.clone(), content.into_bytes()));
+        if !part_rels.is_empty() {
+            let mut pr = String::from("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>");
+            for (i, (t, kind)) in part_rels.iter().enumerate() {
+                let _ = write!(pr, "<Relationship Id='rId{}' Type='{REL}/{kind}' Target='{}'/>", i + 1, esc(t));
+            }
+            pr.push_str("</Relationships>");
+            pkg.parts.push((format!("visio/masters/_rels/master{vid}.xml.rels"), pr.into_bytes()));
+        }
+        overrides.push((format!("/{path}"), "application/vnd.ms-visio.master+xml"));
+        let name: String = name.chars().take(200).collect();
+        let match_name = if is_conn { "1" } else { "0" };
+        let _ = write!(
+            xml,
+            "<Master ID='{vid}' NameU='{nm}' Name='{nm}' Prompt='' IconSize='1' AlignName='2' MatchByName='{match_name}' IconUpdate='1' PatternFlags='0' Hidden='0' MasterType='2'>{sheet}<Rel r:id='rId{vid}'/></Master>",
+            nm = esc(&name)
+        );
+        let _ = write!(rels, "<Relationship Id='rId{vid}' Type='{VREL}/master' Target='master{vid}.xml'/>");
+        if let Some(r) = ref_shape(&sx) {
+            if is_conn {
+                set.connector = Some((vid, path, r));
+            } else {
+                set.by_id.insert(id, (vid, path, r));
+            }
+        }
+    }
+    xml.push_str("</Masters>");
+    rels.push_str("</Relationships>");
+    pkg.parts.push(("visio/masters/masters.xml".into(), xml.into_bytes()));
+    pkg.parts.push(("visio/masters/_rels/masters.xml.rels".into(), rels.into_bytes()));
+    overrides.push(("/visio/masters/masters.xml".into(), "application/vnd.ms-visio.masters+xml"));
+    MASTERS.with(|m| *m.borrow_mut() = set);
+    true
 }
 
 /// Write a Visio drawing. `to_png` turns pictures Visio cannot read (WebP, TIFF) into PNG.
@@ -1316,15 +1651,30 @@ pub fn export_vsdx(pages: &[OutPage<'_>], backs: &[OutBack], to_png: &dyn Fn(&[u
 
 /// As [`export_vsdx`], with the drawing's styles and whether they are protected.
 pub fn export_vsdx_doc(pages: &[OutPage<'_>], backs: &[OutBack], styles: &[crate::sheet::StyleDef], protect: bool, to_png: &dyn Fn(&[u8]) -> Option<Vec<u8>>) -> Result<(Vec<u8>, ExportReport), String> {
+    export_vsdx_masters(pages, backs, styles, protect, &[], to_png)
+}
+
+/// As [`export_vsdx_doc`], with the masters of the document stencil (frames left out: they stay
+/// background pages).
+pub fn export_vsdx_masters(
+    pages: &[OutPage<'_>],
+    backs: &[OutBack],
+    styles: &[crate::sheet::StyleDef],
+    protect: bool,
+    masters: &[crate::stencil::Master],
+    to_png: &dyn Fn(&[u8]) -> Option<Vec<u8>>,
+) -> Result<(Vec<u8>, ExportReport), String> {
     STYLE_IDS.with(|ids| *ids.borrow_mut() = styles.iter().map(|s| s.id).collect());
     if pages.is_empty() {
         return Err("keine Seiten".into());
     }
     let mut rep = ExportReport::default();
     let mut pkg = Pkg { parts: Vec::new(), items: HashMap::new(), exts: Vec::new(), to_png };
+    let mut overrides = Vec::new();
+    let connectors = pages.iter().any(|p| p.shapes.iter().any(|s| s.link.is_some())) || backs.iter().any(|b| b.shapes.iter().any(|s| s.link.is_some()));
+    let has_masters = write_masters(&mut pkg, masters, connectors, &mut overrides);
     let mut pages_xml = format!("<?xml version='1.0' encoding='utf-8' ?>\n<Pages xmlns='{NS}' xmlns:r='{NS_R}' xml:space='preserve'>");
     let mut pages_rels = String::from("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>");
-    let mut overrides = Vec::new();
     // Foreground pages first (ids 0…), then the background pages.
     let fore = pages.len();
     let mut n = 0;
@@ -1365,7 +1715,7 @@ pub fn export_vsdx_doc(pages: &[OutPage<'_>], backs: &[OutBack], styles: &[crate
     overrides.push(("/visio/document.xml".into(), "application/vnd.ms-visio.drawing.main+xml"));
     pkg.parts.push((
         "visio/_rels/document.xml.rels".into(),
-        format!("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Type='{VREL}/pages' Target='pages/pages.xml'/><Relationship Id='rId2' Type='{VREL}/windows' Target='windows.xml'/></Relationships>").into_bytes(),
+        format!("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Type='{VREL}/pages' Target='pages/pages.xml'/><Relationship Id='rId2' Type='{VREL}/windows' Target='windows.xml'/>{}</Relationships>", if has_masters { format!("<Relationship Id='rId3' Type='{VREL}/masters' Target='masters/masters.xml'/>") } else { String::new() }).into_bytes(),
     ));
     // Visio refuses a package without the window part (error 271), although the format calls it optional.
     pkg.parts.push(("visio/windows.xml".into(), windows_xml().into_bytes()));
@@ -1598,6 +1948,82 @@ mod tests {
         assert!(o.contains("<Cell N='LineJumpCode' V='2'/>") && o.contains("<Cell N='LineJumpStyle' V='1'/>"), "{o}");
         set.routing.jump = crate::route::JumpStyle::None;
         assert!(page_sheet(&set).0.contains("<Cell N='LineJumpCode' V='0'/>"));
+    }
+
+    fn part(bytes: &[u8], name: &str) -> String {
+        let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap_or_else(|_| panic!("zip"));
+        let mut out = String::new();
+        if let Ok(mut f) = z.by_name(name) {
+            let _ = std::io::Read::read_to_string(&mut f, &mut out);
+        }
+        out
+    }
+
+    fn shape_of(page: &str, id: u32) -> String {
+        let start = page.find(&format!("<Shape ID='{id}'")).unwrap_or(0);
+        let end = page[start..].find("</Shape>").map_or(page.len(), |e| start + e);
+        page[start..end].to_string()
+    }
+
+    #[test]
+    fn shapes_from_masters_refer_to_them() {
+        let mut pump = Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (20.0, 10.0));
+        pump.text = "Pumpe".into();
+        let mut locked = pump.clone();
+        locked.lock.aspect = true;
+        let masters = [
+            crate::stencil::Master { id: "pump".into(), name: "Pumpe".into(), shape: pump.clone() },
+            crate::stencil::Master { id: "valve".into(), name: "Ventil".into(), shape: Shape::from_drag(0, Kind::Ellipse, (0.0, 0.0), (8.0, 8.0)) },
+            crate::stencil::Master { id: "locked".into(), name: "Fest".into(), shape: locked },
+        ];
+        let mut a = pump.clone();
+        a.id = 1;
+        a.master = Some("pump".into());
+        a.shift((50.0, 50.0));
+        let mut b = pump.clone();
+        b.id = 2;
+        b.master = Some("pump".into());
+        b.w = 40.0;
+        b.shift((100.0, 80.0));
+        // Made from a master with a locked aspect, but unlocked: stays standalone.
+        let mut c = pump.clone();
+        c.id = 3;
+        c.master = Some("locked".into());
+        c.shift((150.0, 50.0));
+        let set = PageSettings::default();
+        let shapes = vec![a, b, c];
+        let pages = [OutPage { name: "P", settings: &set, shapes: &shapes, background: None }];
+        let Ok((bytes, _)) = export_vsdx_masters(&pages, &[], &[], false, &masters, &|_| None) else { panic!("exported") };
+        let mx = part(&bytes, "visio/masters/masters.xml");
+        assert!(mx.contains("NameU='Pumpe'") && mx.contains("NameU='Ventil'") && mx.contains("NameU='Fest'"), "{mx}");
+        assert!(part(&bytes, "[Content_Types].xml").contains("application/vnd.ms-visio.master+xml"));
+        assert!(part(&bytes, "visio/_rels/document.xml.rels").contains("masters/masters.xml"));
+        let page = part(&bytes, "visio/pages/page1.xml");
+        let (sa, sb, sc) = (shape_of(&page, 1), shape_of(&page, 2), shape_of(&page, 3));
+        assert!(sa.contains("Master='1'") && !sa.contains("N='Width'") && !sa.contains("<Text>") && sa.contains("N='PinX'"), "{sa}");
+        assert!(!sa.contains("N='Geometry'"), "the geometry comes from the master: {sa}");
+        assert!(sb.contains("Master='1'") && sb.contains("N='Width'") && !sb.contains("N='Geometry'"), "{sb}");
+        assert!(!sc.contains("Master="), "{sc}");
+        assert!(part(&bytes, "visio/pages/_rels/page1.xml.rels").contains("masters/master1.xml"));
+        // Read back: what came from the master is there again.
+        let Ok((d, _)) = crate::visio::import_vsdx(&bytes, &PageSettings::default(), "Bild") else { panic!("imported") };
+        let got = &d.pages[0].shapes;
+        let mut widths: Vec<f64> = got.iter().filter(|s| s.text.contains("Pumpe")).map(|s| (s.w * 10.0).round() / 10.0).collect();
+        widths.sort_by(f64::total_cmp);
+        assert_eq!(widths, vec![20.0, 20.0, 40.0]);
+    }
+
+    #[test]
+    fn instances_keep_only_what_differs() {
+        let m = RefShape { id: 1, body: vec!["<Cell N='PinX' V='1'/>".into(), "<Cell N='LocPinX' V='0.5' F='Width*0.5'/>".into(), "<Text>A</Text>".into(), "<Section N='Geometry' IX='0'><Row T='MoveTo' IX='1'/><Row T='LineTo' IX='2'/><Row T='LineTo' IX='3'/></Section>".into()], children: Vec::new() };
+        let x = "<Shape ID='7' Type='Shape'><Cell N='PinX' V='3'/><Cell N='LocPinX' V='2' F='Width*0.5'/><Section N='Geometry' IX='0'><Row T='MoveTo' IX='1'/><Row T='LineTo' IX='2'/></Section></Shape>";
+        let out = as_instance(x, &m, "Master='4'").unwrap_or_default();
+        assert!(out.starts_with("<Shape ID='7' Type='Shape' Master='4'>"), "{out}");
+        assert!(out.contains("<Cell N='PinX' V='3'/>") && !out.contains("LocPinX"), "{out}");
+        assert!(out.contains("<Row T='LineTo' IX='3' Del='1'/>") && out.contains("<Text/>"), "{out}");
+        // A cell of the master the shape does not write: no instance.
+        let y = "<Shape ID='7' Type='Shape'><Cell N='LocPinX' V='2' F='Width*0.5'/></Shape>";
+        assert!(as_instance(y, &m, "Master='4'").is_none());
     }
 
     #[test]
