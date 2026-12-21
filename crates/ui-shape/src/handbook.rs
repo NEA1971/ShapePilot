@@ -856,9 +856,9 @@ impl Pager {
             let pos = pos2(x, self.y - done);
             let clip = Rect::from_min_max(pos2(0.0, self.y - 0.5), pos2(PAGE.0 * Z, self.y + (cut - done) + 0.5));
             let page = self.page();
-            page.push(ClippedShape { clip_rect: clip, shape: egui::Shape::galley(pos, g.clone(), color) });
+            page.push(clipped(clip, egui::Shape::galley(pos, g.clone(), color)));
             if let Some(o) = &over {
-                page.push(ClippedShape { clip_rect: clip, shape: egui::Shape::galley(pos + vec2(pt(size_pt) * 0.04, 0.0), o.clone(), color) });
+                page.push(clipped(clip, egui::Shape::galley(pos + vec2(pt(size_pt) * 0.04, 0.0), o.clone(), color)));
             }
             self.y += cut - done;
             done = cut;
@@ -924,7 +924,7 @@ impl Pager {
         self.need(h.min(self.bottom() - self.top()));
         let r = Rect::from_min_size(pos2(self.left(), self.y), vec2(self.width(), h));
         let page = self.page();
-        page.push(ClippedShape { clip_rect: Rect::EVERYTHING, shape: egui::Shape::rect_filled(r, 0.0, NOTE_BG) });
+        page.push(clipped(Rect::EVERYTHING, egui::Shape::rect_filled(r, 0.0, NOTE_BG)));
         page.push(line(r.left_top(), r.left_bottom(), BLUE, 0.8 * Z));
         self.y += pad;
         let indent = pad + 1.5 * Z;
@@ -1053,12 +1053,16 @@ impl Pager {
     }
 }
 
+fn clipped(clip_rect: Rect, shape: egui::Shape) -> ClippedShape {
+    ClippedShape { clip_rect, shape, transform_after_tessellation: egui::emath::TSTransform::IDENTITY }
+}
+
 fn shape(pos: Pos2, g: &Arc<Galley>, color: Color32) -> ClippedShape {
-    ClippedShape { clip_rect: Rect::EVERYTHING, shape: egui::Shape::galley(pos, g.clone(), color) }
+    clipped(Rect::EVERYTHING, egui::Shape::galley(pos, g.clone(), color))
 }
 
 fn line(a: Pos2, b: Pos2, c: Color32, w: f32) -> ClippedShape {
-    ClippedShape { clip_rect: Rect::EVERYTHING, shape: egui::Shape::line_segment([a, b], Stroke::new(w, c)) }
+    clipped(Rect::EVERYTHING, egui::Shape::line_segment([a, b], Stroke::new(w, c)))
 }
 
 /// The pages of `part` (A4 portrait, in capture units, y down), ready for the PDF.
