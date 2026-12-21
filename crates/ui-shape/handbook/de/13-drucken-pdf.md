@@ -21,7 +21,7 @@ Hintergrundblätter werden nicht als eigene Seiten gedruckt, sondern nur hinter 
 | Zoomen | Mausrad |
 | Verschieben | Ziehen |
 | Ganze Seite | Doppelklick |
-| Blättern | [Bild↑] und [Bild↓] oder die Pfeile |
+| Blättern | [Bild auf] und [Bild ab] oder die Pfeile |
 | Schließen | [Esc] oder **Schließen** |
 
 ## Als PDF exportieren

@@ -98,13 +98,13 @@ Positive Winkel drehen in ShapePilot immer gegen den Uhrzeigersinn, wie in Visio
 Das Fenster **Größe und Position** (**Ansicht › Fenster** oder Kontextmenü **Größe und Position…**) zeigt X, Y, Breite, Höhe und Winkel des markierten Shapes und nimmt Eingaben an.
 
 - **Bezugspunkt:** Das kleine Bild mit neun Punkten legt fest, auf welchen Punkt des Shapes sich X und Y beziehen – eine Ecke, eine Kantenmitte oder die Mitte. Er bleibt auch beim Ändern der Größe stehen.
-- **Rechnen in den Feldern:** Die Felder verstehen Einheiten und Rechnungen. „25 mm + 1 in“ ergibt 50,4 mm, „+10“ zählt 10 dazu, „*1,1“ vergrößert um 10 %, „/2“ halbiert.
+- **Rechnen in den Feldern:** Die Felder verstehen Einheiten und Rechnungen. „25 mm + 1 in“ ergibt 50,4 mm, „+10“ zählt 10 dazu, „`*1,1`“ vergrößert um 10 %, „/2“ halbiert.
 - **Seitenverhältnis beibehalten:** Ändert sich die Breite, ändert sich die Höhe im gleichen Verhältnis.
 - **Skalieren:** ändert Breite und Höhe um einen Prozentsatz; Linienstärke und Schrift bleiben. **Als Basisgröße übernehmen** macht die jetzige Größe zu 100 %.
 - **Linien:** zeigen statt Breite und Höhe ihre **Länge** und den **Winkel zur x-Achse**. Wer lieber Anfangs- und Endpunkt eingibt, schaltet unter **Extras › Einstellungen… › Zeichnen › Größe & Position** auf X1/Y1/X2/Y2 um.
 - **Textblock:** Lage und Größe des Textblocks innerhalb des Shapes.
 - **Mehrere Shapes:** Sind mehrere markiert, stehen unterschiedliche Werte als „–“. Eine Eingabe gilt dann für alle.
-- **Formeln:** Beginnt eine Eingabe mit „=“, wird sie eine Formel, zum Beispiel „=Width*2“ für die Höhe. Das kleine **fx** neben dem Feld zeigt eine vorhandene Formel und öffnet einen Formel-Editor (Kapitel 11).
+- **Formeln:** Beginnt eine Eingabe mit „=“, wird sie eine Formel, zum Beispiel „`=Width*2`“ für die Höhe. Das kleine **fx** neben dem Feld zeigt eine vorhandene Formel und öffnet einen Formel-Editor (Kapitel 11).
 
 > **Tipp:** Die Maßeinheit der Felder richtet sich nach der Seite (**Format › Seite einrichten › Einheiten**). Eine andere Einheit kannst du trotzdem jederzeit eintippen, sie wird umgerechnet.
 

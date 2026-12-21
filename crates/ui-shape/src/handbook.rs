@@ -152,7 +152,8 @@ pub(crate) fn spans(s: &str) -> Vec<Span> {
                 i += 2;
                 continue;
             }
-            '*' => {
+            // A lone "*" (as in "+ − * /") is a character, not a mark.
+            '*' if (italic && i > 0 && !chars[i - 1].is_whitespace()) || (!italic && chars.get(i + 1).is_some_and(|c| !c.is_whitespace())) => {
                 flush(&mut cur, &mut out, bold, italic);
                 italic = !italic;
             }
@@ -475,7 +476,19 @@ pub(crate) fn bracketed(k: &str) -> String {
     if !cur.is_empty() {
         parts.push(cur);
     }
-    parts.iter().map(|p| format!("[{p}]")).collect::<Vec<_>>().join("+")
+    // Arrows are not in every font (the PDF): in words, as the manual is German.
+    let word = |p: &str| -> String {
+        match p {
+            "Bild↑" | "PageUp" => "Bild auf".into(),
+            "Bild↓" | "PageDown" => "Bild ab".into(),
+            "⏶" => "Pfeil oben".into(),
+            "⏷" => "Pfeil unten".into(),
+            "⏴" => "Pfeil links".into(),
+            "⏵" => "Pfeil rechts".into(),
+            _ => p.to_string(),
+        }
+    };
+    parts.iter().map(|p| format!("[{}]", word(p))).collect::<Vec<_>>().join("+")
 }
 
 // --- The appendices from the program's data --------------------------------------------------
@@ -534,7 +547,7 @@ fn formula_rows(lang: Lang) -> Vec<(String, Vec<(Vec<Span>, Vec<Span>)>)> {
                         let fx = format!("={fx}");
                         c2.push(Span::Text("\n".into()));
                         c2.push(Span::Code(fx));
-                        c2.push(Span::Text(format!(" → {res}")));
+                        c2.push(Span::Text(format!("  ergibt  {res}")));
                     }
                     (c1, c2)
                 })
@@ -1216,6 +1229,8 @@ mod tests {
         );
         assert_eq!(bracketed("Strg+Umschalt+S"), "[Strg]+[Umschalt]+[S]");
         assert_eq!(bracketed("Strg++"), "[Strg]+[+]");
+        assert_eq!(spans("+ − * / und"), vec![Span::Text("+ − * / und".into())]);
+        assert_eq!(bracketed("Strg+Bild↑"), "[Strg]+[Bild auf]");
         assert!(key_text(Lang::De, "file.new").starts_with("[Strg]+[N]"));
     }
 

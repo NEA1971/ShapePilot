@@ -38,7 +38,7 @@ Viele Shapes brauchen dieselben Felder, etwa alle Netzwerkgeräte Hersteller, Mo
 
 **Ansicht › Fenster › Shape-Daten** zeigt die Felder des markierten Shapes zum Eintragen. Feste Listen bieten ihre Werte zur Wahl, Ja/Nein-Felder ein Häkchen; alle anderen Felder nehmen getippten Text an, Zahlen und Datumsangaben werden nach ihrem Format gezeigt. Sind mehrere Shapes markiert, stehen unterschiedliche Werte als „unterschiedlich“; eine Eingabe gilt dann für alle.
 
-Beginnt ein Wert mit „=“, wird er eine Formel – etwa =PROP("Leistung")*PROP("Anzahl"). Dann erscheint neben dem Feld das **fx** für die Formelreferenz.
+Beginnt ein Wert mit „=“, wird er eine Formel – etwa `=PROP("Leistung")*PROP("Anzahl")`. Dann erscheint neben dem Feld das **fx** für die Formelreferenz.
 
 > **Für Visio-Umsteiger:** Shape-Daten heißen auch in Visio so; ältere Visio-Versionen nannten sie „Benutzerdefinierte Eigenschaften“. Sie werden mit Visio-Zeichnungen in beide Richtungen ausgetauscht. Datensätze entsprechen den Shape-Datensätzen in Visio.
 
@@ -84,7 +84,7 @@ Eine Formel berechnet einen Wert aus anderen Werten. Formeln gibt es an vier Ste
 | Width/2 | Höhe | das Shape ist immer halb so hoch wie breit |
 | PROP("Typ") & " " & ID() | Text | beschriftet sich selbst, etwa „Kamera 12“ |
 | IF(PROP("Status")="Störung"; RGB(220;40;40); RGB(0;160;0)) | Füllfarbe | rot bei Störung, sonst grün |
-| PROP("Spannung")*PROP("Strom") | Datenfeld Leistung | rechnet die Leistung aus |
+| `PROP("Spannung")*PROP("Strom")` | Datenfeld Leistung | rechnet die Leistung aus |
 | PROP("IP"; "Server 1") | Text | zeigt die IP-Adresse eines anderen Shapes |
 | COUNT("Videokamera"; "Seite") | Feld im Text | Anzahl der Kameras auf dieser Seite |
 | SUMPROP("Leistung") | Feld im Text | Summe der Leistung aller Shapes der Zeichnung |

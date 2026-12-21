@@ -8,7 +8,7 @@ Eine Zeichnung besteht aus einer oder mehreren Seiten, höchstens 999. Jede Seit
 
 Unter der Zeichenfläche steht für jede Seite ein Reiter.
 
-- **Klick** wechselt zur Seite. [Strg]+[Bild↑] und [Strg]+[Bild↓] blättern zur vorigen und nächsten Seite.
+- **Klick** wechselt zur Seite. [Strg]+[Bild auf] und [Strg]+[Bild ab] blättern zur vorigen und nächsten Seite.
 - **Doppelklick** benennt die Seite um. Namen müssen innerhalb der Zeichnung eindeutig sein.
 - **[Strg]+Klick** nimmt weitere Seiten in die Auswahl, **[Umschalt]+Klick** einen ganzen Bereich. Mehrere ausgewählte Seiten lassen sich gemeinsam löschen oder verschieben.
 - **Rechtsklick** öffnet das Menü mit **Neue Seite**, **Seite duplizieren**, **Umbenennen**, **Verschieben/Kopieren nach…**, **Als Hintergrundblatt** bzw. **Wieder als Seite**, **Seite löschen**, **Nach links verschieben** und **Nach rechts verschieben**.
