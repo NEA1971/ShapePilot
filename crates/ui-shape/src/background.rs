@@ -50,25 +50,27 @@ pub enum BgDrag {
 /// The number of pages of a PDF, if it can be read.
 fn pdf_pages(bytes: &[u8]) -> Option<usize> {
     let data = bytes.to_vec();
-    std::panic::catch_unwind(move || hayro::hayro_syntax::Pdf::new(data).ok().map(|p| p.pages().len())).ok().flatten()
+    std::panic::catch_unwind(move || craft_pdf::open_slice(&data, None).ok().map(|p| p.pages().len())).ok().flatten()
 }
 
 /// Page `page` (0 = first) of a PDF as PNG at [`PDF_DPI`], its size in pixels and in mm.
 fn pdf_page_png(bytes: &[u8], page: usize) -> Option<(Vec<u8>, (u32, u32), (f64, f64))> {
     let data = bytes.to_vec();
     std::panic::catch_unwind(move || {
-        let pdf = hayro::hayro_syntax::Pdf::new(data).ok()?;
+        let pdf = craft_pdf::open_slice(&data, None).ok()?;
         let pages = pdf.pages();
         let p = pages.get(page)?;
         let (w, h) = p.render_dimensions();
         let mut k = PDF_DPI / 72.0;
-        // At most 12 000 pixels a side.
-        k = k.min(12_000.0 / w.max(h).max(1.0));
-        let cache = hayro::RenderCache::new();
-        let settings = hayro::PixmapSettings { x_scale: k, y_scale: k, bg_color: hayro::vello_cpu::color::palette::css::WHITE };
-        let px = hayro::render(p, &cache, &hayro::hayro_interpret::InterpreterSettings::default(), &hayro::RenderSettings::default(), &settings);
-        let size = (u32::from(px.width()), u32::from(px.height()));
-        let png = px.into_png().ok()?;
+        // At most 8000 pixels a side (the renderer's limit is 8192).
+        k = k.min(8_000.0 / w.max(h).max(1.0));
+        let cache = craft_pdf::raster::RenderCache::new();
+        let options = craft_pdf::raster::Options { scale: [k, k], background: [255, 255, 255, 255], ..Default::default() };
+        let px = craft_pdf::raster::render(p, &cache, &craft_pdf::interpret::InterpreterSettings::default(), &options).ok()?;
+        let size = (px.width, px.height);
+        let img = image::RgbaImage::from_raw(px.width, px.height, px.bytes().to_vec())?;
+        let mut png = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
         Some((png, size, (f64::from(w) * 25.4 / 72.0, f64::from(h) * 25.4 / 72.0)))
     })
     .ok()

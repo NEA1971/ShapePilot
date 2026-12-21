@@ -560,13 +560,13 @@ mod tests {
         let mut a = ShapeApp::new("x", Lang::De);
         a.add_shape(Shape::from_drag(0, Kind::Rect, (10.0, 10.0), (50.0, 40.0)), false);
         let ctx = egui::Context::default();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
             let (_, shapes) = a.capture_page(ui.ctx(), 0, ColorMode::Color, 7);
             assert!(!shapes.is_empty());
             let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new(("sp_capture", 0usize, 7u64)));
             let shown = ui.ctx().graphics(|g| g.get(layer).is_some_and(|l| l.all_entries().any(|c| !c.clip_rect.is_negative())));
             assert!(!shown, "the capture layer is clipped to nothing");
-        });
+        }).textures_delta.clear();
     }
 
     #[test]

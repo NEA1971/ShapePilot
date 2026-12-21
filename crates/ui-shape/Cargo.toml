@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 cadcraft-shapes = { workspace = true }
 # PDF export and printing (krilla, pure Rust), the same writer the CAD interface plots with.
-craft-pdf = { workspace = true, features = ["write"] }
+craft-pdf = { workspace = true, features = ["write", "raster"] }
 # Update check: GitHub requests through the system proxy and checked downloads.
 craft-update = { workspace = true }
 # Printing under Windows (the one crate with unsafe code).
@@ -30,7 +30,6 @@ image-webp = "0.2"
 # embedded pictures needed for that.
 resvg = { version = "0.51", default-features = false }
 # PDF pages as backgrounds, read in as pictures (MIT OR Apache-2.0; same author as krilla).
-hayro = "0.10"
 # Filling outlines that are not convex (curves, crossings), like the CAD renderer.
 lyon_tessellation = { workspace = true }
 serde = { workspace = true }

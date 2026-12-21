@@ -1247,7 +1247,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut bytes = Vec::new();
         let mut n = 0;
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
             let pages = pages(ui.ctx(), Lang::De, Part::Whole, "1.17.0", "21.12.2026");
             n = pages.len();
             let defs = ui.ctx().fonts(|f| f.definitions().clone());
@@ -1262,7 +1262,7 @@ mod tests {
                 .collect();
             bytes =
                 crate::output::write_pdf(defs, out, craft_pdf::write::Metadata::default(), crate::output::ColorMode::Color, &[]).unwrap_or_default();
-        });
+        }).textures_delta.clear();
         assert!(n > 40, "{n} pages");
         assert!(bytes.starts_with(b"%PDF") && bytes.len() > 50_000, "{}", bytes.len());
     }

@@ -10,7 +10,7 @@ use crate::{TextFont, TextParams};
 
 /// A small dual-orientation text font: 6 units above, 2 below.
 pub(crate) const TEXT_FONT: &str = "\
-;; CADCraft test font (written for the tests)
+;; ShapePilot test font (written for the tests)
 *0,4,cadcraft test
 6,2,2,0
 *32,3,SPACE
@@ -307,6 +307,22 @@ fn hostile_files_never_panic() {
         assert!(compile(src).is_err(), "{src:?}");
     }
     assert!(compile("").is_err());
+}
+
+#[test]
+fn the_glyph_cache_is_bounded_by_points() {
+    // Hostile: every glyph at the point bound, so 16,384 cached glyphs would hold 2 GB.
+    let mut src = format!("*2,1,HUNDRED\n{}0\n*3,3,V\n011,019,0\n", "7,3,".repeat(100));
+    for n in 10..=200 {
+        src.push_str(&format!("*{n},1,HEAVY\n{}0\n", "7,2,".repeat(40)));
+    }
+    let f = font(&src);
+    for n in 10..=200 {
+        assert!(f.glyph(n, false).is_some());
+    }
+    let c = f.cache.read().unwrap();
+    let cached: usize = c.glyphs.values().flatten().map(|g| g.strokes.iter().map(Vec::len).sum::<usize>()).sum();
+    assert!(cached <= MAX_CACHED_POINTS && cached == c.points, "{cached}");
 }
 
 /// Register a compiled test font under `name` (each test its own names: the table is shared).

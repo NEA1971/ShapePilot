@@ -1475,13 +1475,13 @@ mod tests {
         }
         let ctx = egui::Context::default();
         let mut bytes = Vec::new();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
             let (size, shapes) = a.capture_page(ui.ctx(), 0, ColorMode::Color, 0);
             let defs = ui.ctx().fonts(|f| f.definitions().clone());
             let k = PT_PER_MM / Z;
             let page = OutPage { size_pt: (size.0 * PT_PER_MM, size.1 * PT_PER_MM), xf: Transform::from_scale(k, k), shapes };
             bytes = write_pdf(defs, vec![page], a.metadata(), ColorMode::Color, &[]).unwrap_or_default();
-        });
+        }).textures_delta.clear();
         assert!(bytes.starts_with(b"%PDF") && bytes.len() > 5000, "{}", bytes.len());
     }
 
@@ -1496,14 +1496,14 @@ mod tests {
         a.add_shape(Shape::line(0, (0.0, 0.0), (100.0, 50.0)), false);
         let ctx = egui::Context::default();
         let mut bytes = Vec::new();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
             let (size, shapes) = a.capture_page(ui.ctx(), 0, ColorMode::Color, 0);
             assert!(!shapes.is_empty());
             let defs = ui.ctx().fonts(|f| f.definitions().clone());
             let k = PT_PER_MM / Z;
             let page = OutPage { size_pt: (size.0 * PT_PER_MM, size.1 * PT_PER_MM), xf: Transform::from_scale(k, k), shapes };
             bytes = write_pdf(defs, vec![page], a.metadata(), ColorMode::Color, &[]).unwrap_or_default();
-        });
+        }).textures_delta.clear();
         assert!(bytes.starts_with(b"%PDF"), "{}", bytes.len());
         let text = String::from_utf8_lossy(&bytes);
         assert!(text.trim_end().ends_with("%%EOF") && bytes.len() > 1000, "{}", bytes.len());

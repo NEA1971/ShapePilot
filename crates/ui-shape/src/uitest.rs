@@ -25,7 +25,7 @@ impl H {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 900.0))), time: Some(self.t), events, ..Default::default() };
         self.t += 0.03;
         let app = &mut self.app;
-        let _ = self.ctx.run_ui(raw, |ui| app.ui(ui));
+        self.ctx.run_ui(raw, |ui| app.ui(ui)).textures_delta.clear();
     }
 
     fn at(&self, p: P) -> Pos2 {
