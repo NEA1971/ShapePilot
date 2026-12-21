@@ -75,7 +75,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("para.middle", "Setzt den Text in die Mitte des Textblocks.", "Puts the text in the middle of the text block."),
     ("para.bottom", "Setzt den Text an den unteren Rand des Textblocks.", "Puts the text at the bottom of the text block."),
     // Format
-    ("format.fill", "Öffnet die Füllung im Format-Fenster: Farbe, Muster, Farbverlauf, Transparenz.", "Opens the fill in the format window: colour, pattern, gradient, transparency."),
+    ("format.fill", "Öffnet die Füllung im Format-Fenster: Farbe, Farbverlauf, Transparenz.", "Opens the fill in the format window: colour, gradient, transparency."),
     ("format.line", "Öffnet die Linie im Format-Fenster: Farbe, Breite, Linienart, Linienenden.", "Opens the line in the format window: colour, weight, dash, line ends."),
     ("format.fill_color", "Setzt die Füllfarbe der markierten Shapes.", "Sets the fill colour of the selected shapes."),
     ("format.line_color", "Setzt die Linienfarbe der markierten Shapes.", "Sets the line colour of the selected shapes."),
@@ -193,7 +193,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("dock.bottom", "Blendet die Seitenleiste unten ein oder aus.", "Shows or hides the bottom side bar."),
     ("view.ribbon_full", "Zeigt das Menüband mit großen und kleinen Schaltflächen.", "Shows the ribbon with large and small buttons."),
     ("view.ribbon_simple", "Zeigt ein einzeiliges, vereinfachtes Menüband.", "Shows a single-line, simplified ribbon."),
-    ("view.classic_menu", "Zeigt Menüleiste und Symbolleisten wie in Visio 2000 statt des Menübands.", "Shows a menu bar and toolbars as in Visio 2000 instead of the ribbon."),
+    ("view.classic_menu", "Zeigt eine Menüleiste mit Symbolleiste statt des Menübands.", "Shows a menu bar with a toolbar instead of the ribbon."),
     ("view.ribbon_collapse", "Klappt das Menüband ein; ein Klick auf einen Reiter öffnet es kurz.", "Collapses the ribbon; clicking a tab opens it briefly."),
     // Extras
     ("tools.snap", "Öffnet die Einstellungen für Fangen und Kleben.", "Opens the snap and glue settings."),
@@ -238,6 +238,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("tools.options", "Öffnet die Einstellungen: Allgemein, Tasten, Dateitypen, Updates und mehr.", "Opens the settings: general, keys, file types, updates and more."),
     // Hilfe
     ("help.about", "Zeigt Version, Lizenzen und Herkunft von ShapePilot.", "Shows the version, licences and origin of ShapePilot."),
+    ("help.manual", "Zeigt das Handbuch im Programm: Inhaltsverzeichnis, Kapitel, Suche; als PDF speichern oder zum Drucken öffnen, ganz oder kapitelweise.", "Shows the manual in the program: contents, chapters, search; save it as PDF or open it for printing, whole or by chapter."),
     ("help.formulas", "Zeigt alle Funktionen, Bezüge und Rechenzeichen für Formeln mit Erklärung und Beispielen; ein Klick auf „Einfügen“ setzt eine Funktion in das Formelfeld, aus dem du gekommen bist.", "Shows all functions, references and operators for formulas with explanations and examples; a click on “Insert” puts a function into the formula field you came from."),
     ("help.commands", "Zeigt diese Liste aller Befehle mit Tasten und Fundort.", "Shows this list of all commands with their keys and where to find them."),
     ("help.updates", "Sucht bei GitHub nach einer neueren ShapePilot-Version.", "Checks GitHub for a newer ShapePilot version."),
@@ -252,8 +253,8 @@ pub fn describe(lang: crate::Lang, id: &str) -> &'static str {
 pub const LONG: &[(&str, &str, &str)] = &[
     (
         "edit.series",
-        "Für Raster gibst du Zeilen, Spalten und ihre Abstände an, für den Kreis Anzahl, Mittelpunkt und Winkel. Mehr Möglichkeiten (entlang einer Linie, Objekte mitdrehen, Vorschau) bietet „Reihe…“ unter Anordnen. Rückgängig nimmt alle Kopien in einem Schritt zurück.",
-        "For a grid you give rows, columns and their spacing, for a circle count, centre and angle. More options (along a line, turning the items, preview) are in “Array…” under Arrange. Undo takes all copies back in one step.",
+        "Für Raster gibst du Zeilen, Spalten und ihre Abstände an, für den Kreis Anzahl, Mittelpunkt und Winkel. Mehr Möglichkeiten (entlang einer Linie, Objekte mitdrehen, Vorschau) bietet „Reihe…“ unter Shape › Ausrichten und Verteilen. Rückgängig nimmt alle Kopien in einem Schritt zurück.",
+        "For a grid you give rows, columns and their spacing, for a circle count, centre and angle. More options (along a line, turning the items, preview) are in “Array…” under Shape › Align and distribute. Undo takes all copies back in one step.",
     ),
     (
         "page.move_copy",
@@ -267,8 +268,8 @@ pub const LONG: &[(&str, &str, &str)] = &[
     ),
     (
         "view.turn_left",
-        "Hilfreich auf einem hochkant gestellten Bildschirm oder zum Lesen gedrehter Beschriftungen. Raster, Lineale und Hilfslinien drehen mit; „Ansicht zurückdrehen“ stellt sie wieder gerade. Gespeichert wird die Drehung mit der Ansicht.",
-        "Useful on a screen turned on its side or for reading turned labels. Grid, rulers and guides turn with it; “Reset view rotation” sets it straight again. The rotation is saved with the view.",
+        "Hilfreich auf einem hochkant gestellten Bildschirm oder zum Lesen gedrehter Beschriftungen. Raster, Lineale und Hilfslinien drehen mit; „Ansicht zurücksetzen“ stellt sie wieder gerade.",
+        "Useful on a screen turned on its side or for reading turned labels. Grid, rulers and guides turn with it; “Reset view” sets it straight again.",
     ),
     (
         "window.size_position",
@@ -277,13 +278,13 @@ pub const LONG: &[(&str, &str, &str)] = &[
     ),
     (
         "shape.open_group",
-        "Die übrige Seite wird blass, die Mitglieder der Gruppe lassen sich markieren, verschieben, formatieren und neue Shapes kommen in die Gruppe. Esc, ein Doppelklick daneben oder „Gruppe schließen“ beendet das.",
-        "The rest of the page goes pale; the members of the group can be selected, moved and formatted, and new shapes go into the group. Esc, a double-click outside or “Close group” ends it.",
+        "Die übrige Seite wird blass, die Mitglieder der Gruppe lassen sich markieren, verschieben, formatieren und neue Shapes kommen in die Gruppe. Esc, ein Klick daneben oder „Gruppe schließen“ beendet das.",
+        "The rest of the page goes pale; the members of the group can be selected, moved and formatted, and new shapes go into the group. Esc, a click outside or “Close group” ends it.",
     ),
     (
         "tool.connector",
-        "Die Enden kleben an Verbindungspunkten (grün beim Ziehen). Die Linienführung – rechtwinklig, gerade oder Bogen – wird im Format-Fenster unter „Verbinder“ umgeschaltet; „Verbinder neu führen“ legt den Weg wieder automatisch um die Shapes herum. Mit dem Sprung-Verbinder bekommen Kreuzungen kleine Bögen.",
-        "The ends glue to connection points (green while dragging). The routing – right-angled, straight or curved – is switched in the Format window under “Connector”; “Reroute connector” lays the way automatically around the shapes again. With the jump connector, crossings get small arcs.",
+        "Die Enden kleben an Verbindungspunkten (grün beim Ziehen). Die Linienführung – rechtwinklig, gerade oder Bogen – wird in den Objekteigenschaften unter „Verbinder“ umgeschaltet; „Verbinder neu führen“ legt den Weg wieder automatisch um die Shapes herum. Mit dem Sprung-Verbinder bekommen Kreuzungen kleine Bögen.",
+        "The ends glue to connection points (green while dragging). The routing – right-angled, straight or curved – is switched in the Object properties under “Connector”; “Reroute connector” lays the way automatically around the shapes again. With the jump connector, crossings get small arcs.",
     ),
     (
         "page.background",
@@ -322,13 +323,13 @@ pub const LONG: &[(&str, &str, &str)] = &[
     ),
     (
         "file.export_drawio",
-        "draw.io (diagrams.net) öffnet die Datei kostenlos im Browser oder als Desktop-Programm. Hintergrundblätter werden als eigene Ebene mitgegeben.",
-        "draw.io (diagrams.net) opens the file free of charge in the browser or as a desktop program. Background sheets go along as a layer of their own.",
+        "draw.io (diagrams.net) öffnet die Datei kostenlos im Browser oder als Desktop-Programm.",
+        "draw.io (diagrams.net) opens the file free of charge in the browser or as a desktop program.",
     ),
     (
         "window.doc_stencil",
-        "Ein Doppelklick auf einen Master öffnet ihn zum Bearbeiten; gespeicherte Änderungen gehen an alle Shapes aus diesem Master, außer an Eigenschaften, die dort von Hand geändert wurden.",
-        "Double-clicking a master opens it for editing; saved changes go to every shape made from it, except properties changed by hand there.",
+        "Ein Doppelklick auf einen Master setzt ihn auf die Seite, Ziehen ebenso. Die Dokumentschablone hält die Zeichnung vollständig, auch wenn die ursprüngliche Schablone fehlt.",
+        "Double-clicking a master puts it on the page, as does dragging. The document stencil keeps the drawing complete even when the original stencil is missing.",
     ),
     (
         "insert.field",
@@ -344,7 +345,7 @@ pub fn long(lang: crate::Lang, id: &str) -> Option<&'static str> {
 
 /// Whether command `id` works with formulas (it links to the formula reference).
 pub fn uses_formulas(id: &str) -> bool {
-    matches!(id, "window.size_position" | "insert.field" | "data.define" | "window.format" | "window.shape_data")
+    matches!(id, "window.size_position" | "insert.field" | "data.define" | "window.props" | "window.shape_data")
 }
 
 #[cfg(test)]

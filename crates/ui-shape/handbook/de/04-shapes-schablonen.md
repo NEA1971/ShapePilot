@@ -1,0 +1,90 @@
+# Shapes, Schablonen und Master
+
+## Was ist eine Schablone?
+
+Eine Schablone ist eine Sammlung fertiger Shapes – der **Master** –, die du auf die Seite ziehst. Jede Kopie eines Masters auf der Seite bleibt mit ihrem Master verbunden: Sie weiß, woher sie stammt, zählt in Berichten und Formeln wie COUNT mit und kann aktualisiert werden, wenn sich der Master ändert.
+
+ShapePilot bringt diese Schablonen mit:
+
+| Schablone | Inhalt |
+|---|---|
+| Standardformen | Rechteck, Quadrat, Kreis, Ellipse, Dreieck, Raute, Fünf- und Sechseck, Stern, Pfeile, Rechteck mit verschiebbarer Beschriftung, Wertregler |
+| Flussdiagramm | Prozess, Entscheidung, Start/Ende, Daten, Dokument, Unterprozess, Datenbank |
+| Netzwerk | Server, Arbeitsplätze, Switch, Router, Firewall, WLAN, Speicher, Rack, IP-Telefon, IP-Kamera und mehr |
+| Kommunikation und Sicherheit | Sprechstellen, Notruf, Telefon, Lautsprecher, Kamera, Funk, Brandmelder, Zutrittskontrolle, Türsteuerung |
+| SCADA und Leittechnik | Bedienplatz, Leitwarte, SCADA- und Archiv-Server, Gateway, Zeitserver, SPS, RTU, Schaltschrank, Feldgeräte |
+| Architektur und Blöcke | Ebenen, Systemblöcke, Zonen, Standorte, Redundanzpaar, Legende, Netzwerk-Balken |
+| Rahmen und Zeichnungsköpfe | Rahmen nach ISO 5457, Druckrand, Zeichnungskopf einfach und nach ISO 7200 (Kapitel 10) |
+
+Ist die Oberfläche auf Englisch eingestellt, erscheinen die englischen Fassungen dieser Schablonen.
+
+## Das Fenster Schablonen
+
+Das Fenster **Schablonen** steht anfangs in der linken Seitenleiste. Jede geöffnete Schablone ist ein eigener Abschnitt, den ein Klick auf seinen Titel auf- und zuklappt.
+
+### Shapes auf die Seite bringen
+
+- **Ziehen:** Fasse einen Master und lass ihn auf der Seite los. Beim Ziehen fängt das Shape wie beim Verschieben.
+- **Doppelklick** auf einen Master setzt ihn in die Mitte des sichtbaren Ausschnitts.
+- **Stempel:** Klicke einen Master an und wähle **Start › Werkzeuge › Stempel** ([Strg]+[Umschalt]+[3]). Jeder Klick auf die Seite setzt nun eine Kopie. [Esc] beendet den Stempel.
+
+### Shapes suchen
+
+Das Suchfeld oben im Fenster (**Shapes suchen**) durchsucht alle geöffneten Schablonen nach Namen. Die Treffer erscheinen in einem eigenen Abschnitt; von dort lassen sie sich wie gewohnt auf die Seite ziehen.
+
+### Weitere Shapes und Ansicht
+
+Das Zahnrad neben dem Suchfeld öffnet das Menü **Weitere Shapes und Ansicht**:
+
+- **Mitgeliefert** und **Schablonenordner:** alle verfügbaren Schablonen zum Öffnen und Schließen.
+- **Schablone öffnen…:** eine Schablone aus einem beliebigen Ordner.
+- **Neue Schablone:** legt eine leere, eigene Schablone an.
+- **Visio-Schablone importieren…:** übernimmt eine Visio-Schablone (.vssx) als ShapePilot-Schablone (Kapitel 14).
+- **Dokumentschablone zeigen:** die Master, die in der Zeichnung selbst stecken.
+- **Symbole und Namen**, **Nur Symbole**, **Nur Namen:** wie die Master dargestellt werden.
+- **Mitgelieferte Schablonen wiederherstellen:** legt fehlende mitgelieferte Schablonen wieder in den Schablonenordner; geänderte werden vorher nachgefragt.
+
+Der Schablonenordner liegt standardmäßig unter Dokumente/ShapePilot/Schablonen und lässt sich unter **Extras › Einstellungen… › Speichern und Ordner** ändern. Kommt mit einer neuen ShapePilot-Version eine neue Fassung einer mitgelieferten Schablone, die du selbst verändert hast, fragt ShapePilot, ob deine behalten, überschrieben oder die neue zusätzlich abgelegt werden soll.
+
+## Eigene Schablonen
+
+### So geht's: eine eigene Schablone anlegen
+
+1. Wähle im Schablonenmenü **Neue Schablone** und gib ihr einen Namen.
+2. Zeichne ein Shape auf der Seite, formatiere es und gib ihm bei Bedarf Shape-Daten und Formeln.
+3. Ziehe das Shape von der Seite in die neue Schablone. Es wird dort ein Master; die Statusleiste meldet „Als Master in die Schablone übernommen“.
+4. Ein Doppelklick auf den Namen der Schablone benennt sie um, das Diskettensymbol in ihrer Titelzeile speichert sie (**Schablone speichern**).
+
+Master lassen sich auch aus anderen Schablonen in die eigene ziehen und innerhalb der Schablone umsortieren. Das Kontextmenü eines Masters in einer eigenen Schablone bietet **Master bearbeiten**, **Master umbenennen** und **Master löschen**.
+
+Beim Beenden fragt ShapePilot nach, wenn Schablonen ungespeicherte Änderungen haben.
+
+### Mitgelieferte Schablonen anpassen
+
+Mitgelieferte Schablonen bleiben unverändert, damit sie mit jeder neuen Version aktualisiert werden können. Willst du einen mitgelieferten Master verändern, wählst du in seinem Kontextmenü **In eigene Schablone kopieren und bearbeiten** und eine deiner Schablonen oder **Neue Schablone …**.
+
+## Master bearbeiten
+
+**Master bearbeiten** öffnet den Master auf einer eigenen Zeichenfläche mit dem Reiter **Master**. Dort zeichnest und änderst du ihn wie auf einer Seite; mehrere Formen werden beim Speichern zu einer Gruppe. **Speichern** übernimmt die Änderungen, Abbrechen verwirft sie.
+
+Gibt es in der offenen Zeichnung Kopien dieses Masters, fragt ShapePilot, ob sie aktualisiert werden sollen. Was du an einzelnen Kopien selbst geändert hast – Farben, Text, Position, Größe, Drehung, Name oder Form –, bleibt dabei erhalten.
+
+> **Für Visio-Umsteiger:** Das entspricht dem Bearbeiten eines Masters in Visio. Wie dort erben die Kopien alles, was an ihnen nicht ausdrücklich geändert wurde.
+
+## Die Dokumentschablone
+
+Sobald ein Master auf eine Seite gezogen wird, legt ShapePilot eine Kopie des Masters in der Zeichnung selbst ab, in der **Dokumentschablone**. So bleibt die Zeichnung vollständig, auch wenn die ursprüngliche Schablone auf einem anderen Rechner fehlt. **Ansicht › Fenster › Dokumentschablone** zeigt diese Master; von dort lassen sie sich wie aus jeder Schablone auf die Seite ziehen.
+
+### Vom Master lösen
+
+Soll ein Shape nicht mehr zu seinem Master gehören, etwa weil es stark abgewandelt wurde, wählst du im Kontextmenü **Vom Master lösen**. Das Shape bleibt, wie es ist, und behält seinen Namen, wird aber nicht mehr aktualisiert und zählt in Berichten und Formeln nicht mehr bei seinem Master mit.
+
+## Shapes benennen
+
+Jedes Shape hat einen Namen, eine Kennung (ID) und eine Art (Rechteck, Ellipse, Linie, Text, Polygon, Polylinie, Bogen, Verbinder oder Gruppe). Ein Shape heißt zunächst wie sein Master oder seine Art, gefolgt von seiner Kennung, etwa „Videokamera.12“ oder „Rechteck.5“. Den Namen änderst du in **Objekteigenschaften › Shape**. Namen sind innerhalb der Zeichnung eindeutig; ein schon vergebener Name wird abgelehnt.
+
+Namen sind wichtig, sobald Formeln auf andere Shapes verweisen (Kapitel 11): PROP("IP"; "Server 1") liest das Feld IP des Shapes „Server 1“.
+
+## Steuergriffe
+
+Ein Steuergriff ist eine gelbe Raute, die erscheint, wenn das Shape markiert ist, und sich ziehen lässt – etwa für die Spitze eines Pfeils oder die Lage einer Beschriftung. Steuergriffe legst du in **Objekteigenschaften › Steuergriffe** an: mit Name, Bewegungsrichtung (frei, nur waagerecht, nur senkrecht), Grenzen und einem Hinweistext. Formeln lesen die Lage eines Griffs mit HANDLE("Name"; "x") bzw. "y" in Millimetern ab der linken unteren Ecke des Shapes (Kapitel 11). Beim Ziehen mit [Alt] fängt der Griff nicht.

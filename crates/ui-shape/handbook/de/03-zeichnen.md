@@ -1,0 +1,227 @@
+# Zeichnen und Bearbeiten
+
+## Die Werkzeuge
+
+Was ein Klick auf die Seite bewirkt, hängt vom aktiven Werkzeug ab. Die Werkzeuge stehen im Menüband unter **Start › Werkzeuge** und **Start › Zeichnen**, im klassischen Menü in der Symbolleiste.
+
+| Werkzeug | Taste | Wozu |
+|---|---|---|
+| Zeigertool | [Strg]+[1] | Shapes markieren, verschieben, in der Größe ändern, drehen |
+| Text | [Strg]+[2] | Textfeld per Klick oder Aufziehen setzen |
+| Verbinder | [Strg]+[3] | Verbinder zwischen Shapes ziehen (Kapitel 6) |
+| Bleistift | [Strg]+[4] | Linien und Bögen je nach Mausbewegung |
+| Freihand | [Strg]+[5] | freie, geglättete Kurve |
+| Linie | [Strg]+[6] | gerade Linie |
+| Bogen | [Strg]+[7] | Kreisbogen durch drei Punkte |
+| Rechteck | [Strg]+[8] | Rechteck, mit [Umschalt] ein Quadrat |
+| Ellipse | [Strg]+[9] | Ellipse, mit [Umschalt] ein Kreis |
+| Polylinie | – | Linienzug Punkt für Punkt |
+| Verbindungspunkt | [Strg]+[Umschalt]+[1] | Verbindungspunkte setzen und verschieben (Kapitel 6) |
+| Zuschneiden | [Strg]+[Umschalt]+[2] | Bild zuschneiden |
+| Stempel | [Strg]+[Umschalt]+[3] | ein Schablonen-Shape mit jedem Klick erneut setzen (Kapitel 4) |
+| Textblock | [Strg]+[Umschalt]+[4] | Textblock eines Shapes verschieben und drehen (Kapitel 7) |
+| Form bearbeiten | [Strg]+[Umschalt]+[5] | Eckpunkte verschieben, einfügen, löschen |
+| Drehwerkzeug | – | um einen frei gewählten Punkt drehen |
+
+[Esc] beendet jedes Werkzeug und schaltet zum Zeigertool zurück. Nach dem Zeichnen eines Shapes kehrt ShapePilot von sich aus zum Zeigertool zurück. Wer lieber mehrere Rechtecke hintereinander zeichnet, schaltet unter **Extras › Einstellungen… › Allgemein › Maus und Werkzeuge** die Option **Zeichenwerkzeug nach dem Zeichnen aktiv lassen (wie CAD)** ein.
+
+## Formen zeichnen
+
+### Rechteck und Ellipse
+
+Ziehe mit gedrückter Maustaste von einer Ecke zur gegenüberliegenden. Mit gedrückter [Umschalt]-Taste entstehen ein Quadrat bzw. ein Kreis.
+
+### Linie
+
+Ziehe vom Anfangs- zum Endpunkt. Mit [Umschalt] rastet die Linie in 45°-Schritten ein, also waagerecht, senkrecht oder diagonal.
+
+### Bogen
+
+Klicke den Anfang, dann das Ende, dann einen Punkt, durch den der Bogen laufen soll.
+
+### Polylinie
+
+Jeder Klick setzt einen Punkt. Ein Doppelklick oder [Enter] beendet den Linienzug; ein Klick auf den ersten Punkt schließt ihn zu einer Fläche. Die [Rücktaste] nimmt den letzten Punkt zurück.
+
+### Freihand und Bleistift
+
+- **Freihand:** Zeichne mit gedrückter Maustaste; ShapePilot glättet die Kurve. Endet die Linie an ihrem Anfang, entsteht eine Fläche.
+- **Bleistift:** Ziehst du gerade, entsteht eine Linie, ziehst du gebogen, ein Bogen. Setzt du am Ende der letzten Linie wieder an, zeichnest du daran weiter.
+
+> **Für Visio-Umsteiger:** Bleistift, Freihand, Linie, Bogen, Rechteck und Ellipse verhalten sich wie die gleichnamigen Werkzeuge in Visio (**Start › Tools**). Neu ist die Polylinie für Linienzüge mit genau gesetzten Punkten.
+
+## Markieren
+
+Mit dem Zeigertool:
+
+- **Klick** auf ein Shape markiert es; ein Klick auf eine leere Stelle hebt die Markierung auf.
+- **[Umschalt]+Klick** oder **[Strg]+Klick** nimmt weitere Shapes dazu oder wieder heraus.
+- **Aufziehen** eines Rechtecks auf leerer Fläche markiert alle Shapes, die ganz darin liegen.
+- **[Strg]+[A]** markiert alle Shapes der Seite.
+
+Markierte Shapes zeigen ihren Rahmen mit Griffen: acht Griffe bei Flächen, zwei Endgriffe bei Linien, oben einen runden Drehgriff. Welche Griffe ein Shape zeigt, lässt sich unter **Objekteigenschaften › Verhalten › Interaktionsstil** einstellen.
+
+Steht die Maus über einem Shape mit einem Hilfetext (Objekteigenschaften › Spezial), erscheint dieser als Hinweis.
+
+## Verschieben, kopieren, Größe ändern, drehen
+
+### Verschieben
+
+Ziehe das Shape mit der Maus. Die [Pfeiltasten] schieben markierte Shapes um einen Rasterschritt, mit [Umschalt] um ein Zehntel davon. Ortho ([F8]) hält Bewegungen waagerecht oder senkrecht.
+
+### Kopieren
+
+- **[Strg]+Ziehen** legt eine Kopie ab; am Mauszeiger erscheint ein Plus.
+- **Duplizieren** ([Strg]+[D]) legt eine Kopie leicht versetzt daneben.
+- **Kopieren** ([Strg]+[C]) und **Einfügen** ([Strg]+[V]) gehen auch zwischen verschiedenen ShapePilot-Fenstern. **Hier einfügen** im Kontextmenü setzt die Kopie dort ab, wo du rechts geklickt hast.
+- **Einfügen** nimmt auch Text oder ein Bild aus anderen Programmen auf.
+
+### Größe ändern
+
+Ziehe an einem Griff. Mit [Umschalt] bleibt das Seitenverhältnis erhalten. Bei Bildern ist es umgekehrt: Sie behalten ihr Seitenverhältnis von selbst, mit [Umschalt] lassen sie sich frei verzerren.
+
+### Drehen
+
+- Ziehe den runden Drehgriff. Ohne Taste dreht das Shape in 1°-Schritten, mit [Umschalt] in größeren Schritten (Vorgabe 15°, einstellbar unter **Extras › Einstellungen… › Zeichnen › Drehen**).
+- **Shape › Drehen und Kippen** dreht um 90° nach rechts ([Strg]+[R]) oder links ([Strg]+[L]), um 180° oder mit **Drehen um Winkel…** um einen eingegebenen Winkel, etwa 37,5° – wahlweise um die Mitte der Auswahl oder um einen Punkt.
+- Das **Drehwerkzeug** dreht um einen frei gewählten Punkt: Klick setzt den Drehpunkt, Ziehen dreht die Auswahl.
+- **Horizontal spiegeln** ([Strg]+[H]) und **Vertikal spiegeln** ([Strg]+[J]) kippen das Shape.
+
+Positive Winkel drehen in ShapePilot immer gegen den Uhrzeigersinn, wie in Visio und in der Mathematik.
+
+### Löschen
+
+[Entf] löscht die markierten Shapes. Geschützte Shapes (Objekteigenschaften › Schutz) bleiben stehen; die Statuszeile meldet das.
+
+## Größe und Position genau eingeben
+
+Das Fenster **Größe und Position** (**Ansicht › Fenster** oder Kontextmenü **Größe und Position…**) zeigt X, Y, Breite, Höhe und Winkel des markierten Shapes und nimmt Eingaben an.
+
+- **Bezugspunkt:** Das kleine Bild mit neun Punkten legt fest, auf welchen Punkt des Shapes sich X und Y beziehen – eine Ecke, eine Kantenmitte oder die Mitte. Er bleibt auch beim Ändern der Größe stehen.
+- **Rechnen in den Feldern:** Die Felder verstehen Einheiten und Rechnungen. „25 mm + 1 in“ ergibt 50,4 mm, „+10“ zählt 10 dazu, „*1,1“ vergrößert um 10 %, „/2“ halbiert.
+- **Seitenverhältnis beibehalten:** Ändert sich die Breite, ändert sich die Höhe im gleichen Verhältnis.
+- **Skalieren:** ändert Breite und Höhe um einen Prozentsatz; Linienstärke und Schrift bleiben. **Als Basisgröße übernehmen** macht die jetzige Größe zu 100 %.
+- **Linien:** zeigen statt Breite und Höhe ihre **Länge** und den **Winkel zur x-Achse**. Wer lieber Anfangs- und Endpunkt eingibt, schaltet unter **Extras › Einstellungen… › Zeichnen › Größe & Position** auf X1/Y1/X2/Y2 um.
+- **Textblock:** Lage und Größe des Textblocks innerhalb des Shapes.
+- **Mehrere Shapes:** Sind mehrere markiert, stehen unterschiedliche Werte als „–“. Eine Eingabe gilt dann für alle.
+- **Formeln:** Beginnt eine Eingabe mit „=“, wird sie eine Formel, zum Beispiel „=Width*2“ für die Höhe. Das kleine **fx** neben dem Feld zeigt eine vorhandene Formel und öffnet einen Formel-Editor (Kapitel 11).
+
+> **Tipp:** Die Maßeinheit der Felder richtet sich nach der Seite (**Format › Seite einrichten › Einheiten**). Eine andere Einheit kannst du trotzdem jederzeit eintippen, sie wird umgerechnet.
+
+## Zeichenhilfen
+
+### Raster und Lineale
+
+**Ansicht › Anzeigen** blendet Lineale und Raster ([F7]) ein und aus. **Extras › Lineal und Raster…** stellt ein:
+
+- **Raster:** variabel (passt sich dem Zoom an, wahlweise fein, normal oder grob) oder mit festem Abstand; als Linien oder Punkte; Farbe, Deckkraft und Hauptlinien.
+- **Fangen am Raster:** wie angezeigt oder in einem festen Abstand, unabhängig von der Anzeige.
+- **Lineale:** Unterteilung und Nullpunkt.
+
+Den **Nullpunkt** der Lineale setzt du auch mit der Maus: [Strg]+Ziehen aus der Ecke oben links zwischen den Linealen. Ein Doppelklick dort setzt ihn zurück.
+
+### Führungslinien und Führungskreuze
+
+Ziehe aus einem Lineal auf die Seite: Es entsteht eine waagerechte oder senkrechte **Führungslinie**. Shapes fangen und kleben daran; verschiebst du die Führungslinie, gehen geklebte Shapes mit. Aus der Ecke zwischen den Linealen ziehst du ein **Führungskreuz**, also zwei Führungslinien auf einmal. Zum Löschen ziehst du die Linie zurück aus der Seite oder wählst im Kontextmenü **Führungslinie löschen**. Führungslinien werden nicht gedruckt.
+
+### Konstruktionslinien
+
+Konstruktionslinien sind unendlich lange Hilfslinien in beliebiger Richtung, wie im CAD. Sie stehen unter **Start › Konstruktionslinien**:
+
+| Befehl | Eingabe |
+|---|---|
+| Konstruktionslinie (2 Punkte) | zwei Punkte |
+| Punkt und Winkel | ein Punkt und ein Winkel |
+| Waagerecht / Senkrecht | ein Punkt |
+| Parallel im Abstand | eine Bezugslinie und ein Abstand; die Seite bestimmt der Mauszeiger |
+| Winkelhalbierende | zwei Linien; die Halbierende liegt auf der Seite des Mauszeigers |
+
+Punkte lassen sich anklicken (mit Fangen) oder eintippen: „100;50“ für einen Punkt in absoluten Koordinaten, „@10;0“ für einen Punkt relativ zum vorigen, „<45“ für eine Richtung in Grad. [Enter] übernimmt die Eingabe. Winkel zählen ab „nach rechts“ gegen den Uhrzeigersinn.
+
+Konstruktionslinien verschiebst du durch Ziehen; ein Doppelklick öffnet ihre Eigenschaften (Durchgangspunkt und Winkel); [Entf] löscht sie. **Ansicht › Anzeigen › Konstruktionslinien** blendet alle aus, das Fenster **Linienliste** zeigt alle Führungs- und Konstruktionslinien der Seite zum Bearbeiten. Konstruktionslinien werden nicht gedruckt.
+
+### Fangen und Kleben
+
+**Fangen** lässt den Mauszeiger auf besonderen Punkten einrasten, **Kleben** verbindet Shapes und Verbinder dauerhaft mit dem Ziel, sodass sie mitgehen. Beides stellst du unter **Extras › Ausrichten und Kleben…** ein, die wichtigsten Schalter stehen auch in **Extras › Ausrichten** und in der Statusleiste:
+
+- **Fangen** ([F3]) schaltet das Fangen insgesamt ein oder aus.
+- **Fangen an:** Linealteilungen, Raster ([F9]), Ausrichtungsrahmen, Shape-Erweiterungen, Shape-Geometrie, Führungslinien, Konstruktionslinien, Schnittpunkte, Shape-Griffe, Eckpunkte, Verbindungspunkte.
+- **Kleben an:** Shape-Geometrie, Führungslinien, Shape-Griffe, Eckpunkte, Verbindungspunkte.
+- **Shape-Erweiterungen** sind gedachte Linien, die von Shapes ausgehen: Tangenten an Kurven, Segment-End- und -Mittelpunkte, lineare Verlängerungen, Verlängerungen des Ausrichtungsrahmens, Mittelachsen, waagerechte und senkrechte Linien durch Endpunkte, Mittelpunkte von Ellipsen sowie isometrische Linien in bis zu zehn frei wählbaren Winkeln.
+- **Fangstärke:** wie nah der Zeiger einem Punkt kommen muss, damit er einrastet.
+
+Ist der Zeiger gefangen, wird die Koordinate in der Statusleiste rot.
+
+### Ortho und Winkelfang
+
+- **Ortho** ([F8]): Zeichnen und Verschieben nur waagerecht oder senkrecht.
+- **Winkelfang** ([F10]): Linien rasten in festen Winkelschritten ein – 5°, 15°, 30°, 45° oder 90°; die Schrittweite wählst du per Rechtsklick auf den Schalter in der Statusleiste.
+
+## Ausrichten, Verteilen und Vervielfältigen
+
+### Ausrichten und Verteilen
+
+**Shape › Ausrichten und Verteilen › Ausrichten** richtet die markierten Shapes an ihrer linken, mittleren oder rechten Kante bzw. oben, in der Mitte oder unten aus. **Verteilen** setzt sie mit gleichen Abständen nebeneinander oder übereinander; dafür sind mindestens drei Shapes nötig.
+
+### In Serie kopieren
+
+**Start › Zwischenablage › In Serie kopieren…** legt Kopien der markierten Shapes an:
+
+- **Raster:** Zeilen, Spalten und der Abstand von Kopie zu Kopie; die Zeilen gehen nach unten.
+- **Kreis:** Anzahl (mit dem Original), Gesamtwinkel und Mittelpunkt, auf Wunsch mit mitgedrehten Kopien. Bei 360° verteilen sich die Kopien rundum.
+
+### Reihe
+
+**Shape › Ausrichten und Verteilen › Reihe…** kann mehr und zeigt das Ergebnis vorab auf der Seite:
+
+- **Rechteckig:** Spalten × Zeilen mit Abständen, auch schräg (Winkel der Reihe).
+- **Polar:** um einen Mittelpunkt, den du auf der Seite wählst; Anzahl, Gesamtwinkel oder Winkel zwischen zwei Objekten, Objekte mitdrehen.
+- **Entlang Pfad:** entlang einer Linie, Kurve oder Form, die du anklickst; gleichmäßig verteilt oder in festem Abstand, auf Wunsch an der Kurve ausgerichtet.
+
+Dabei wählst du, ob **Kopien der Auswahl** entstehen (vervielfältigen) oder ob die markierten Objekte selbst **nur angeordnet** werden.
+
+> **Tipp:** **In Serie kopieren** ist der schnelle Weg für einfache Raster und Kreise. **Reihe…** orientiert sich an der Reihe in CAD-Programmen und kann mehr, etwa Kopien entlang einer Kurve.
+
+## Formen verändern
+
+### Form bearbeiten
+
+**Shape › Operationen › Form bearbeiten** ([Strg]+[Umschalt]+[5]) zeigt die Eckpunkte eines Shapes. Punkte ziehst du mit der Maus; ein Rechtsklick auf eine Kante fügt einen Punkt ein, [Entf] löscht den rot markierten. Den markierten Punkt kannst du auch genau setzen: „X;Y“ für absolute Koordinaten oder „@dX;dY“ relativ zur bisherigen Lage. **Ecken runden…** rundet die Ecke am markierten Punkt ab. Ellipsen, Kreise und reine Texte haben keine einzelnen Punkte. Bei einer Gruppe klickst du zuerst das Mitglied an, dessen Punkte du bearbeiten willst.
+
+### Ecken abrunden
+
+**Format › Shape-Format › Ecken…** rundet alle Ecken der markierten Shapes mit einem Radius ab.
+
+### Operationen
+
+Die Operationen unter **Shape › Operationen** bilden aus mehreren Shapes neue Formen. Das zuerst markierte Shape bestimmt das Format des Ergebnisses.
+
+| Operation | Ergebnis |
+|---|---|
+| Vereinigen | eine Fläche aus allen markierten |
+| Kombinieren | ein Shape; Überlappungen bleiben ausgespart (Löcher) |
+| Fragmentieren | alle Teilflächen der Überlappungen als einzelne Shapes |
+| Schnittmenge | nur die Fläche, die alle gemeinsam haben |
+| Subtrahieren | das zuerst markierte minus alle übrigen |
+| Verbinden | einzelne Linien zu einem Linienzug |
+| Trimmen | Linien und Umrisse an ihren Schnittpunkten zerlegt |
+| Versatz… | eine Kopie des Umrisses im Abstand nach außen, innen oder beides |
+| Form schließen | ein offener Linienzug wird zur Fläche |
+
+Linien, deren Enden weniger als 0,5 mm auseinanderliegen, gelten dabei als geschlossene Fläche.
+
+> **Für Visio-Umsteiger:** Die Operationen entsprechen den Shape-Vorgängen in Visio (Registerkarte **Entwicklertools**). „Trimmen“ heißt dort „Zuschneiden“; in ShapePilot ist „Zuschneiden“ das Werkzeug für Bilder.
+
+## Format übertragen
+
+**Start › Zwischenablage › Format übertragen** übernimmt Linie, Füllung und Text des markierten Shapes; ein Klick auf ein anderes Shape überträgt das Format, weitere Klicks auf weitere Shapes ebenso. [Esc] beendet.
+
+## Bilder
+
+**Einfügen › Grafik › Bild…** fügt ein Bild ein (PNG, JPEG, GIF, BMP, WebP oder TIFF). Bilder behalten beim Ziehen an den Ecken ihr Seitenverhältnis; mit [Umschalt] lassen sie sich verzerren.
+
+**Zuschneiden** ([Strg]+[Umschalt]+[2]) blendet Teile eines Bildes aus: Die Griffe verschieben die Ränder, [Enter] übernimmt, [Esc] bricht ab. **Zuschnitt zurücksetzen** und **Originalgröße** stehen in den Objekteigenschaften unter **Bild**.
+
+Vektorgrafiken im Format EMF oder WMF, wie sie aus Visio-Zeichnungen kommen, zeigt ShapePilot als Zeichnung aus Linien, Flächen und Text – auf dem Bildschirm, im Druck und im PDF. Was ShapePilot darin nicht versteht, wird weggelassen; am Bild steht dann auf dem Bildschirm der Hinweis „teilweise dargestellt“.
+
+Das Einfügen von CAD-Zeichnungen (DXF/DWG) folgt in einer späteren Version.

@@ -77,6 +77,10 @@ pub struct Sys {
     pub help_focus: String,
     /// The key of the help (F1) was pressed: help for what is under the pointer.
     pub f1: bool,
+    /// The chapter shown in the manual tab.
+    pub book_chapter: usize,
+    /// Saving or printing the manual covers only the chapter shown (else all of it).
+    pub book_one: bool,
 }
 
 impl Sys {
@@ -427,12 +431,17 @@ impl ShapeApp {
         let mut q = std::mem::take(&mut self.sys.cmdref_q);
         let mut tab = self.sys.help_tab;
         let mut focus = std::mem::take(&mut self.sys.help_focus);
-        egui::Window::new(tr(lang, "help.title")).id(egui::Id::new("sp_cmdref")).open(&mut open).collapsible(false).default_size([760.0, 560.0]).resizable(true).show(ctx, |ui| {
+        let mut chapter = self.sys.book_chapter;
+        let mut whole = !self.sys.book_one;
+        // An output asked for: what, and whether to open it (for printing) instead of saving.
+        let mut out: Option<(crate::handbook::Part, bool)> = None;
+        egui::Window::new(tr(lang, "help.title")).id(egui::Id::new("sp_cmdref")).open(&mut open).collapsible(false).default_size([820.0, 600.0]).resizable(true).show(ctx, |ui| {
             let needle = q.trim().to_lowercase();
             let n_cmd: usize = reference_groups().iter().map(|(_, ids)| ids.iter().filter(|id| matches_query(lang, id, &needle)).count()).sum();
             let n_fx = crate::fxhelp::FX.iter().filter(|f| crate::fxhelp::matches(f, lang, &needle)).count();
+            let hits = crate::handbook::search(&needle);
             ui.horizontal(|ui| {
-                for (i, id, n) in [(0u8, "help.tab_commands", n_cmd), (1, "help.tab_formulas", n_fx)] {
+                for (i, id, n) in [(0u8, "help.tab_commands", n_cmd), (1, "help.tab_formulas", n_fx), (2, "help.tab_book", hits.len())] {
                     let label = if needle.is_empty() { tr(lang, id).to_string() } else { format!("{} ({n})", tr(lang, id)) };
                     if ui.selectable_label(tab == i, RichText::new(label).strong()).clicked() {
                         tab = i;
@@ -440,9 +449,80 @@ impl ShapeApp {
                 }
                 ui.add_space(20.0);
                 ui.label(tr(lang, "cmdref.search"));
-                ui.add(egui::TextEdit::singleline(&mut q).desired_width(240.0).hint_text(tr(lang, "help.search_hint")));
+                ui.add(egui::TextEdit::singleline(&mut q).desired_width(220.0).hint_text(tr(lang, "help.search_hint")));
+            });
+            // Saving and printing what the tab shows.
+            ui.horizontal(|ui| {
+                let part = match tab {
+                    0 => crate::handbook::Part::Commands,
+                    1 => crate::handbook::Part::Formulas,
+                    _ if whole => crate::handbook::Part::Whole,
+                    _ => crate::handbook::Part::Chapter(chapter),
+                };
+                if tab == 2 {
+                    ui.radio_value(&mut whole, true, tr(lang, "help.scope_all"));
+                    ui.radio_value(&mut whole, false, tr(lang, "help.scope_chapter"));
+                    ui.add_space(8.0);
+                }
+                if ui.button(tr(lang, "help.save_pdf")).on_hover_text(tr(lang, "help.save_pdf_tip")).clicked() {
+                    out = Some((part, false));
+                }
+                if ui.button(tr(lang, "help.open_print")).on_hover_text(tr(lang, "help.open_print_tip")).clicked() {
+                    out = Some((part, true));
+                }
+                if lang != Lang::De && tab == 2 {
+                    ui.label(RichText::new(tr(lang, "help.book_de_only")).small().weak());
+                }
             });
             ui.separator();
+            if tab == 2 {
+                let h = ui.available_height();
+                ui.horizontal_top(|ui| {
+                    ui.allocate_ui_with_layout(egui::vec2(240.0, h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                        egui::ScrollArea::vertical().id_salt("sp_book_toc").auto_shrink([false, false]).show(ui, |ui| {
+                            if needle.is_empty() {
+                                for (ci, ch) in crate::handbook::book().iter().enumerate() {
+                                    if ui.selectable_label(ci == chapter, RichText::new(ch.label()).strong()).clicked() {
+                                        chapter = ci;
+                                        focus = ch.anchor.clone();
+                                    }
+                                    if ci == chapter {
+                                        for sec in crate::handbook::sections().iter().filter(|s| s.chapter == ci && s.level == 2) {
+                                            ui.horizontal(|ui| {
+                                                ui.add_space(12.0);
+                                                if ui.selectable_label(false, RichText::new(&sec.label).small()).clicked() {
+                                                    focus = sec.anchor.clone();
+                                                }
+                                            });
+                                        }
+                                    }
+                                }
+                            } else if hits.is_empty() {
+                                ui.label(tr(lang, "fxref.none"));
+                            } else {
+                                for sec in &hits {
+                                    let chap = crate::handbook::book().get(sec.chapter).map(|c| c.label()).unwrap_or_default();
+                                    let text = if sec.level == 1 { sec.label.clone() } else { format!("{}\n{chap}", sec.label) };
+                                    if ui.selectable_label(false, RichText::new(text).small()).clicked() {
+                                        chapter = sec.chapter;
+                                        focus = sec.anchor.clone();
+                                    }
+                                }
+                            }
+                        });
+                    });
+                    ui.separator();
+                    let w = ui.available_width();
+                    ui.allocate_ui_with_layout(egui::vec2(w, h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                        egui::ScrollArea::vertical().id_salt(("sp_book_text", chapter)).auto_shrink([false, false]).show(ui, |ui| {
+                            if let Some(crate::handbook::Nav::Tab(t)) = crate::handbook::chapter_ui(ui, lang, chapter, &mut focus) {
+                                tab = t;
+                            }
+                        });
+                    });
+                });
+                return;
+            }
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 let mut shown = 0;
                 if tab == 0 {
@@ -456,9 +536,17 @@ impl ShapeApp {
                         for id in rows {
                             shown += 1;
                             let top = ui.cursor().min.y;
-                            if reference_row(ui, lang, id) {
-                                tab = 1;
-                                focus = String::new();
+                            match reference_row(ui, lang, id) {
+                                Some(RefLink::Formulas) => {
+                                    tab = 1;
+                                    focus = String::new();
+                                }
+                                Some(RefLink::Book(c, a)) => {
+                                    tab = 2;
+                                    chapter = c;
+                                    focus = a;
+                                }
+                                None => {}
                             }
                             if focus == id {
                                 let r = egui::Rect::from_min_max(egui::pos2(ui.min_rect().left(), top), ui.cursor().min);
@@ -501,6 +589,11 @@ impl ShapeApp {
             });
         });
         self.sys.cmdref_q = q;
+        self.sys.book_chapter = chapter;
+        self.sys.book_one = !whole;
+        if let Some((part, open_it)) = out {
+            self.book_output(part, open_it);
+        }
         self.sys.help_tab = tab;
         self.sys.help_focus = focus;
         self.sys.cmdref = open;
@@ -577,7 +670,7 @@ pub fn places(lang: Lang, id: &str) -> Vec<String> {
     if commands::BACKSTAGE.iter().flatten().any(|b| *b == id) {
         v.push(tr(lang, "cmdref.filepage").to_string());
     }
-    if matches!(id, "help.commands" | "help.formulas" | "help.about" | "help.updates") {
+    if matches!(id, "help.commands" | "help.formulas" | "help.manual" | "help.about" | "help.updates") {
         v.push(tr(lang, "cmdref.helpbtn").to_string());
     }
     for (title, entries) in commands::MENUS {
@@ -614,8 +707,15 @@ fn menu_path(lang: Lang, entries: &[commands::MenuEntry], id: &str) -> Option<St
 }
 
 /// One command in the reference: icon, name, key; below what it does and where it is.
-fn reference_row(ui: &mut egui::Ui, lang: Lang, id: &str) -> bool {
-    let mut to_formulas = false;
+/// A link clicked in a command's entry.
+enum RefLink {
+    Formulas,
+    /// Chapter and anchor in the manual.
+    Book(usize, String),
+}
+
+fn reference_row(ui: &mut egui::Ui, lang: Lang, id: &str) -> Option<RefLink> {
+    let mut link = None;
     let active = commands::is_active(id);
     let fg = if active { ui.visuals().text_color() } else { Color32::from_gray(150) };
     ui.horizontal(|ui| {
@@ -637,9 +737,16 @@ fn reference_row(ui: &mut egui::Ui, lang: Lang, id: &str) -> bool {
             if let Some(more) = crate::cmdhelp::long(lang, id) {
                 ui.label(RichText::new(more).color(fg).small());
             }
-            if crate::cmdhelp::uses_formulas(id) {
-                to_formulas = ui.link(RichText::new(tr(lang, "help.to_formulas")).small()).clicked();
-            }
+            ui.horizontal(|ui| {
+                if crate::cmdhelp::uses_formulas(id) && ui.link(RichText::new(tr(lang, "help.to_formulas")).small()).clicked() {
+                    link = Some(RefLink::Formulas);
+                }
+                if let Some(sec) = crate::handbook::section_for(id)
+                    && ui.link(RichText::new(tr(lang, "help.to_book").replace("{}", &sec.label)).small()).clicked()
+                {
+                    link = Some(RefLink::Book(sec.chapter, sec.anchor.clone()));
+                }
+            });
             let p = places(lang, id);
             if !p.is_empty() {
                 ui.label(RichText::new(p.join(" · ")).weak().small());
@@ -647,7 +754,7 @@ fn reference_row(ui: &mut egui::Ui, lang: Lang, id: &str) -> bool {
         });
     });
     ui.add_space(3.0);
-    to_formulas
+    link
 }
 
 #[cfg(test)]

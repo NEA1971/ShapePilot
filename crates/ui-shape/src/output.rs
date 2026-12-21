@@ -151,6 +151,8 @@ pub fn win_page(sheet: (f32, f32), d: &shapepilot_winprint::Device, fit: bool) -
 #[derive(Clone, Debug, PartialEq)]
 pub struct Job {
     goal: Goal,
+    /// The manual (or a part of it) instead of the drawing's pages.
+    book: Option<crate::handbook::Part>,
     pages: Vec<usize>,
     color: ColorMode,
     tries: u32,
@@ -899,6 +901,31 @@ impl ShapeApp {
         self.output.print = Some(d);
     }
 
+    /// The manual (or a part of it) as PDF: saved where the user says, or opened in the PDF viewer
+    /// to print it from there.
+    pub(crate) fn book_output(&mut self, part: crate::handbook::Part, open: bool) {
+        let lang = self.lang;
+        let goal = if open {
+            Goal::Open
+        } else {
+            let name = match part {
+                crate::handbook::Part::Commands => tr(lang, "help.file_commands"),
+                crate::handbook::Part::Formulas => tr(lang, "help.file_formulas"),
+                _ => tr(lang, "help.book_file"),
+            };
+            let ask = crate::docfile::FileAsk {
+                save: true,
+                title: tr(lang, "help.save_pdf").trim_end_matches('…').to_string(),
+                dir: None,
+                name: format!("{name}.pdf"),
+                filters: vec![("PDF".into(), vec!["pdf".into()])],
+            };
+            let Some(f) = self.file_dialog.as_ref().and_then(|fd| fd(&ask)) else { return };
+            Goal::File(if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) { f } else { crate::doc::with_suffix(&f, ".pdf") })
+        };
+        self.output.job = Some(Job { goal, pages: Vec::new(), color: ColorMode::Color, tries: 0, loads: u64::MAX, book: Some(part) });
+    }
+
     /// The export and print windows, and an output waiting for its fonts.
     pub(crate) fn output_windows(&mut self, ctx: &egui::Context) {
         self.pdf_window(ctx);
@@ -936,7 +963,7 @@ impl ShapeApp {
             if let Some(f) = self.file_dialog.as_ref().and_then(|fd| fd(&ask)) {
                 let f = if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) { f } else { crate::doc::with_suffix(&f, ".pdf") };
                 let pages = self.chosen(d.pages, d.from, d.to);
-                self.output.job = Some(Job { goal: Goal::File(f), pages, color: d.color, tries: 0, loads: u64::MAX });
+                self.output.job = Some(Job { goal: Goal::File(f), pages, color: d.color, tries: 0, loads: u64::MAX, book: None });
             }
         }
         self.output.pdf = if ok || cancel || !open { None } else { Some(d) };
@@ -1065,7 +1092,7 @@ impl ShapeApp {
             };
             self.output.prefs = d.prefs.clone();
             match goal {
-                Some(goal) => self.output.job = Some(Job { goal, pages, color: d.prefs.color, tries: 0, loads: u64::MAX }),
+                Some(goal) => self.output.job = Some(Job { goal, pages, color: d.prefs.color, tries: 0, loads: u64::MAX, book: None }),
                 None if cfg!(windows) && self.files.error.is_none() => {
                     self.output.print = Some(d);
                     return;
@@ -1083,6 +1110,10 @@ impl ShapeApp {
         let mut captured = Vec::new();
         // Links only go into a PDF file.
         crate::richtext::set_link_marks(matches!(job.goal, Goal::File(_) | Goal::Open));
+        if let Some(part) = job.book {
+            let (date, _) = crate::frames::today_now(if self.lang == crate::Lang::De { crate::frames::DateFmt::De } else { crate::frames::DateFmt::Iso });
+            captured = crate::handbook::pages(ctx, self.lang, part, &self.version, &date);
+        }
         for (k, i) in job.pages.iter().enumerate() {
             captured.push(match &job.goal {
                 Goal::WinPrint { device, fit } => {
@@ -1130,7 +1161,12 @@ impl ShapeApp {
         };
         let lang = self.lang;
         let targets: Vec<String> = job.pages.iter().map(|i| self.pages.get(*i).map(|e| e.name.clone()).unwrap_or_default()).collect();
-        let bytes = match write_pdf(defs, pages, self.metadata(), job.color, &targets) {
+        let meta = if job.book.is_some() {
+            Metadata { creator: format!("ShapePilot {}", self.version), producer: "ShapePilot".into(), title: Some(tr(lang, "help.book_file").to_string()), ..Metadata::default() }
+        } else {
+            self.metadata()
+        };
+        let bytes = match write_pdf(defs, pages, meta, job.color, &targets) {
             Ok(b) => b,
             Err(e) => {
                 self.files.error = Some(format!("{}\n{e}", tr(lang, "out.failed")));
@@ -1144,7 +1180,8 @@ impl ShapeApp {
                 Err(e) => self.files.error = Some(format!("{}\n{}\n{e}", tr(lang, "out.failed"), f.display())),
             },
             Goal::Open => {
-                let f = std::env::temp_dir().join(format!("ShapePilot-{}-{}.pdf", std::process::id(), self.doc_name().replace(['/', '\\', ':'], "_")));
+                let name = if job.book.is_some() { tr(lang, "help.book_file").to_string() } else { self.doc_name() };
+                let f = std::env::temp_dir().join(format!("ShapePilot-{}-{}.pdf", std::process::id(), name.replace(['/', '\\', ':'], "_")));
                 let opened = std::fs::write(&f, &bytes).map_err(|e| e.to_string()).and_then(|()| open_with_system(&f));
                 match opened {
                     Ok(()) => self.set_status(tr(lang, "out.opened")),

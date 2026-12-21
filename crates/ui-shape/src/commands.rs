@@ -258,6 +258,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("help.about", "circle-question-mark"),
     c("help.commands", "book-open"),
     c("help.formulas", "brackets"),
+    c("help.manual", "file-text"),
     c("help.updates", "refresh-cw"),
 ];
 
@@ -290,6 +291,7 @@ pub fn is_active(id: &str) -> bool {
                 | "help.about"
                 | "help.commands"
                 | "help.formulas"
+                | "help.manual"
                 | "help.updates"
                 | "tools.language"
                 | "tools.open_cad"
@@ -1014,7 +1016,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("window.float_home"),
         ],
     ),
-    ("menu.help", &[M("help.commands"), M("help.formulas"), M("help.updates"), S, M("help.about")]),
+    ("menu.help", &[M("help.manual"), M("help.commands"), M("help.formulas"), M("help.updates"), S, M("help.about")]),
 ];
 
 /// Every command id in `entries`, including submenus.
@@ -1134,7 +1136,7 @@ mod tests {
         // Reached by the Quick Access Toolbar and the help button instead.
         // The ribbon collapses with the small arrow in the header.
         let mut elsewhere =
-            vec!["edit.undo", "edit.redo", "edit.delete", "edit.select_all", "help.commands", "help.formulas", "view.ribbon_collapse", "edit.text", "edit.paste_here"];
+            vec!["edit.undo", "edit.redo", "edit.delete", "edit.select_all", "help.commands", "help.formulas", "help.manual", "view.ribbon_collapse", "edit.text", "edit.paste_here"];
         // Reached through the menus of the "Ausrichten" and "Verteilen" buttons.
         for id in ["shape.align", "shape.distribute", "edit.select"] {
             menu_ids(submenu(id).unwrap_or(&[]), &mut elsewhere);
