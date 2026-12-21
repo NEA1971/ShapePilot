@@ -15,6 +15,7 @@ Versionen gibt es nur in Zeichnungen, nicht in Vorlagen und Schablonen. Beim Exp
 | Kommentar | die Kommentare zu Anlegen, Prüfen und Freigeben |
 | Geprüft | wer geprüft hat und wann |
 | Freigegeben | wer freigegeben hat und wann |
+| Unterschrift | **gültig**, **ungültig** oder **ohne** (siehe unten) |
 | Hinweise | z. B. „Prüfer ist Autor“ |
 
 Das Fenster kann offen bleiben, während du weiterzeichnest.
@@ -34,13 +35,13 @@ Das Feld **Revision** der Zeichnungseigenschaften zeigt immer die neueste Nummer
 2. **in die Revisionsliste** anhaken, wenn die Version eine Zeile in der Revisionsliste bekommen soll (für Entwürfe sonst aus).
 3. **Version anlegen** klicken.
 
-ShapePilot speichert die Zeichnung und hält den Stand als neue Version fest. Eine Zeichnung ohne Dateinamen wird vorher unter einem Namen gespeichert. Ist das Feld **Autor** der Zeichnung leer, trägt ShapePilot deinen Namen ein.
+ShapePilot speichert die Zeichnung und hält den Stand als neue Version fest. Hast du einen persönlichen Schlüssel, fragt ShapePilot nach seinem Kennwort und unterschreibt die Version; mit **Ohne Unterschrift** entsteht sie unsigniert. Eine Zeichnung ohne Dateinamen wird vorher unter einem Namen gespeichert. Ist das Feld **Autor** der Zeichnung leer, trägt ShapePilot deinen Namen ein.
 
 > **Tipp:** Unveränderte Seiten und Bilder liegen nur einmal in der Datei, auch wenn viele Versionen sie enthalten. Die Datei wächst also vor allem um das, was sich geändert hat.
 
 ## Prüfen
 
-**Prüfen** markiert die neueste Version als geprüft – mit deinem Namen, dem Zeitpunkt und dem Kommentar. Das Feld **Geprüft** der Zeichnung bekommt deinen Namen. Geprüft werden kann nur die neueste Version und nur einmal.
+**Prüfen** markiert die neueste Version als geprüft – mit deinem Namen, dem Zeitpunkt und dem Kommentar – und unterschreibt sie mit deinem persönlichen Schlüssel (ShapePilot fragt nach dessen Kennwort). Ohne Schlüssel geht Prüfen nicht. Das Feld **Geprüft** der Zeichnung bekommt deinen Namen. Geprüft werden kann nur die neueste Version und nur einmal.
 
 ## Freigeben
 
@@ -49,15 +50,32 @@ ShapePilot speichert die Zeichnung und hält den Stand als neue Version fest. Ei
 - die neueste Version geprüft ist und
 - die Zeichnung seit dieser Version nicht geändert wurde.
 
-Wurde nach der Prüfung noch etwas geändert, legst du eine neue Version an und lässt sie prüfen. Die Freigabe wird eine eigene Version mit der nächsten ganzen Nummer; sie enthält genau den geprüften Stand. Das Feld **Freigabe** der Zeichnung bekommt deinen Namen, und – solange **in die Revisionsliste** neben **Freigeben** angehakt ist – die Revisionsliste eine Zeile mit Nummer, Kommentar, Datum und Name.
+Wurde nach der Prüfung noch etwas geändert, legst du eine neue Version an und lässt sie prüfen. Auch Freigeben braucht den persönlichen Schlüssel und unterschreibt die Freigabe. Die Freigabe wird eine eigene Version mit der nächsten ganzen Nummer; sie enthält genau den geprüften Stand. Das Feld **Freigabe** der Zeichnung bekommt deinen Namen, und – solange **in die Revisionsliste** neben **Freigeben** angehakt ist – die Revisionsliste eine Zeile mit Nummer, Kommentar, Datum und Name.
 
 ## Wer was getan hat
 
-Die Namen kommen vom Betriebssystem: der Anmeldename und, wo das System ihn kennt, der volle Name. Unten im Fenster steht, unter welchem Namen du gerade arbeitest.
+Wer prüft und freigibt, steht mit dem Namen seines **persönlichen Schlüssels** bei der Version (Kapitel 17). ShapePilot erkennt die Personen am Schlüssel, nicht am Anmeldenamen des Rechners; der Anmeldename wird zusätzlich festgehalten. Unten im Versionsfenster steht, unter welchem Namen und mit welchem Schlüssel du gerade arbeitest.
 
-Ist der Prüfer derselbe wie der Autor der Version oder der Freigeber derselbe wie der Prüfer, lässt ShapePilot das zu, hält aber einen **Hinweis** bei der Version fest (Spalte **Hinweise**).
+### Rollenprüfung
 
-> **Tipp:** Die Namen sind noch nicht geschützt – wer an einem fremden Rechner sitzt oder die Datei von Hand ändert, könnte sie verfälschen. Ein Schutz der Freigabe folgt mit einer späteren Version.
+Solange die **Rollenprüfung** an ist (Vorgabe), lässt ShapePilot nicht zu, dass
+
+- der Autor einer Version sie auch prüft, oder
+- der Prüfer sie auch freigibt.
+
+Für kleine Projekte ohne zweite Person lässt sie sich unter **Datei › Schützen…** abschalten (mit dem Kennwort zum Schützen, wenn eins gesetzt ist). Dann vermerkt ShapePilot gleiche Personen nur in der Spalte **Hinweise**. Jedes Ab- und Einschalten steht mit Name und Zeitpunkt unten im Versionsfenster.
+
+### Unterschriften
+
+Eine Unterschrift deckt den Inhalt der Version und alles ab, was bei der Unterschrift steht (Name, Zeitpunkt, Kommentar). Die Spalte **Unterschrift** zeigt:
+
+| Anzeige | Bedeutung |
+|---|---|
+| gültig | alle Unterschriften der Version passen zum Inhalt |
+| ungültig | Inhalt oder Angaben wurden nach der Unterschrift verändert – etwa von Hand außerhalb von ShapePilot |
+| ohne | die Version ist nicht unterschrieben (z. B. aus der Zeit vor Version 1.19) |
+
+Passt beim Öffnen einer Zeichnung eine Unterschrift nicht mehr, warnt ShapePilot und nennt die Versionen.
 
 ## Ansehen, wiederherstellen, löschen
 

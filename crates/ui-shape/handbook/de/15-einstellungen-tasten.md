@@ -10,6 +10,7 @@ Die Einstellungen gelten für ShapePilot als Ganzes und bleiben über Neustarts 
 - **Maus und Werkzeuge:** **Zeichenwerkzeug nach dem Zeichnen aktiv lassen (wie CAD)** und das Verhalten des **Mausrads** – wie CAD (Rad zoomt) oder wie Visio (Rad blättert, [Strg]+Rad zoomt).
 - **Dateitypen:** ordnet .spdx, .sptx und .spss ShapePilot zu, sodass sie per Doppelklick öffnen, und nimmt die Zuordnung wieder heraus. Auf Wunsch erscheinen auch Visio-Dateien (.vsdx, .vssx) unter „Öffnen mit“. Hat das Windows-Setup die Dateitypen zugeordnet, nimmt die Deinstallation sie wieder heraus.
 - **Updates:** **Nach Updates suchen** nie von selbst, einmal am Tag beim Start oder bei jedem Start, und was mit der alten AppImage-Datei nach einem Update geschieht. Gefragt wird nur GitHub nach der neuesten ShapePilot-Version; dabei werden keine Daten über dich oder deine Zeichnungen gesendet.
+- **Unterschrift:** zeigt den persönlichen Schlüssel; **Schlüssel verwalten…** legt ihn an, ändert sein Kennwort, exportiert und importiert ihn (Kapitel 17).
 
 ## Zeichnen
 
@@ -24,7 +25,7 @@ Diese Einstellungen gehören zur offenen Zeichnung. **Als Vorgabe speichern** ma
 - **Seite einrichten:** Papierformat, Ausrichtung, Zeichnungsmaßstab und Maßeinheit (Kapitel 9).
 - **Raster**, **Lineale**, **Führungslinien**, **Konstruktionslinien:** Abstände, Darstellung, Farben, Nullpunkt; **Alle löschen** entfernt alle Führungslinien der Seite (Kapitel 3).
 - **Linienführung und Kreuzungen:** wie Verbinder geführt werden und an Kreuzungen springen (Kapitel 6).
-- **Zeichnungsschutz:** Formatvorlagen und Ebenen schützen (Kapitel 8).
+- **Zeichnungsschutz:** Formatvorlagen und Ebenen schützen (Kapitel 8); mit Kennwort zum Schützen braucht das Abschalten das Kennwort (Kapitel 17).
 - **Zeichnungssprache und Datum:** Sprache und Datumsformat für neue Zeichnungen; für die offene Zeichnung unter **Datei › Eigenschaften…** (Kapitel 10).
 
 ## Speichern und Ordner

@@ -17,6 +17,7 @@ pub mod pictos;
 pub mod rich;
 pub mod sheet;
 pub mod route;
+pub mod secure;
 pub mod shapes;
 pub mod stencil;
 #[cfg(any(test, feature = "builtin-stencils"))]

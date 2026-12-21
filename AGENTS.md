@@ -17,5 +17,12 @@ and order; requirements per version live outside this repository.
 - The drawing model (page settings, frames, drawing properties, shapes, undo history) is `crates/shapes` (`cadcraft-shapes`): no egui, so file formats, Visio/draw.io import and the MCP server can build on it. `shapepilot-ui` re-exports its modules as `page`, `frames` and `shapes`.
 - Internal crate and module names stay `cadcraft_*` so fixes from CADCraft can be taken over; user-visible names say ShapePilot.
 - CI is `.github/workflows/shapepilot-build.yml` (Linux AppImage, Windows setup and portable ZIP). A push to main creates the GitHub release v<version> by itself once `packaging/release-notes/<version>.md` exists and that release is missing (0.x as pre-release); write that file with every new version, so each version is released right away (decided by the owner, 07.12.2026). The original workflows are parked in `.github/upstream-workflows/` and do not run.
+- With every version, the documentation goes with it (decided by the owner, 21.12.2026): command help
+  (`cmdhelp.rs`, short and long text for every new or changed command), the formula reference
+  (`fxhelp.rs`) when functions change, the manual (`crates/ui-shape/handbook/de/*.md`, its foreword
+  names the version), the release notes, and outside the repository `Anpassungen.md` and the
+  requirements document. The manual's appendices are generated from the program.
+- Protection and signatures (1.19) use the RustCrypto/dalek crates (`crates/shapes/src/secure.rs`);
+  never hand-written cryptography.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

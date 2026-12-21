@@ -108,8 +108,12 @@ Markiere die Shapes und wähle **Shape › Ebenen › Ebene zuweisen…**. Im Fe
 
 Unter **Extras › Einstellungen… › Zeichnung › Zeichnungsschutz** (auch über **Seite einrichten…**) schützt **Formatvorlagen und Ebenen schützen** die ganze Zeichnung: Vorlagen und Ebenen lassen sich dann nicht ändern, bis der Schutz wieder aufgehoben wird. Das ist nützlich für Vorlagen, die viele Leute benutzen. Der Schutz einzelner Shapes in **Objekteigenschaften › Schutz** gilt unabhängig davon immer.
 
+Ist unter **Datei › Schützen…** ein **Kennwort zum Schützen** gesetzt, braucht das Abschalten des Zeichnungsschutzes dieses Kennwort (Kapitel 17).
+
 ## Shapes schützen
 
 **Objekteigenschaften › Schutz** schützt einzelne Eigenschaften der markierten Shapes: **Breite**, **Höhe**, **Seitenverhältnis**, **X-Position**, **Y-Position**, **Drehung**, **Anfangspunkt**, **Endpunkt**, **Text**, **Format**, **Löschen** und **Auswahl**. Geschützte Eigenschaften lassen sich nicht ändern; ein Versuch wird zurückgenommen und in der Statuszeile gemeldet.
 
 Ist **Auswahl** geschützt, lässt sich das Shape nicht mehr anklicken. Um den Schutz wieder aufzuheben, öffnest du **Objekteigenschaften › Schutz**, ohne etwas zu markieren: Dann zeigt das Fenster alle so geschützten Shapes der Seite.
+
+Mit einem Kennwort zum Schützen fragt ShapePilot vor dem Übernehmen geänderter Schutzeinstellungen nach dem Kennwort.

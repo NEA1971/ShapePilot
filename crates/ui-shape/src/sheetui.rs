@@ -63,8 +63,8 @@ struct BehaviorDlg {
     page: String,
 }
 
-#[derive(Clone)]
-struct ProtectDlg {
+#[derive(Clone, Debug)]
+pub(crate) struct ProtectDlg {
     /// The shapes it is for.
     ids: Vec<u64>,
     /// Per protection: Some(on) for all selected shapes, None when mixed.
@@ -1416,18 +1416,28 @@ impl ShapeApp {
             });
         });
         if ok {
-            self.remember();
-            let sel = d.ids.clone();
-            for s in self.shapes.iter_mut().filter(|s| sel.contains(&s.id)) {
-                for (k, f) in s.lock.fields().into_iter().enumerate() {
-                    if let Some(Some(v)) = d.on.get(k) {
-                        *f.1 = *v;
-                    }
-                }
+            // With a protection password the change asks for it first (1.19).
+            if self.guard.is_empty() {
+                self.apply_locks(&d);
+            } else {
+                self.ask_pw(crate::protect_ui::PwFor::ShapeLocks(d.clone()));
             }
-            self.tsheet.fresh = true;
         }
         self.tsheet.protect = if ok || cancel || !open { None } else { Some(d) };
+    }
+
+    /// Take over the settings of the Protection window.
+    pub(crate) fn apply_locks(&mut self, d: &ProtectDlg) {
+        self.remember();
+        let sel = d.ids.clone();
+        for s in self.shapes.iter_mut().filter(|s| sel.contains(&s.id)) {
+            for (k, f) in s.lock.fields().into_iter().enumerate() {
+                if let Some(Some(v)) = d.on.get(k) {
+                    *f.1 = *v;
+                }
+            }
+        }
+        self.tsheet.fresh = true;
     }
 
     fn special_window(&mut self, ctx: &egui::Context) {

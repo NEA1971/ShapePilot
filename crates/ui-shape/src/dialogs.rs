@@ -93,7 +93,7 @@ impl Tab {
     /// The sections of the tab, in order, as shown in the list on the left.
     pub fn sections(self) -> &'static [&'static str] {
         match self {
-            Tab::General => &["ui", "mouse", "files", "updates"],
+            Tab::General => &["ui", "mouse", "files", "updates", "sign"],
             Tab::Tools => &["turn", "sizepos", "snap", "glue", "ext"],
             Tab::Drawing => &["page", "grid", "rulers", "guides", "clines", "routing", "protect", "lang"],
             Tab::Saving => &["save", "folders"],
@@ -109,6 +109,7 @@ fn section_title(lang: Lang, id: &str) -> String {
         "mouse" => "set.sec_mouse",
         "files" => "set.sec_files",
         "updates" => "set.sec_updates",
+        "sign" => "set.sec_sign",
         "turn" => "set.sec_turn",
         "sizepos" => "set.sec_sizepos",
         "snap" => "sg.snap",
@@ -727,6 +728,14 @@ impl ShapeApp {
                             self.sys.upd_request = true;
                         }
                         ui.label(RichText::new(tr(lang, "upd.privacy")).weak().small());
+                        head(ui, "sign");
+                        match self.key_file() {
+                            Some(k) => ui.label(tr(lang, "key.have").replace("{}", &format!("{} ({})", k.name, crate::secure::fingerprint(&k.public)))),
+                            None => ui.label(tr(lang, "key.none")),
+                        };
+                        if ui.button(tr(lang, "key.manage")).clicked() {
+                            self.open_key_window();
+                        }
                     }
                     Tab::Tools => {
                         head(ui, "turn");
@@ -863,8 +872,13 @@ impl ShapeApp {
             self.apply_page(st.page.clone());
         }
         if self.protect != st.protect {
-            self.protect = st.protect;
-            self.files.dirty = true;
+            // Switching the protection off asks for the protection password (1.19).
+            if self.protect && !self.guard.is_empty() {
+                self.ask_pw(crate::protect_ui::PwFor::Unprotect);
+            } else {
+                self.protect = st.protect;
+                self.files.dirty = true;
+            }
         }
         if self.doc.english != st.english || self.doc.date_fmt != st.date {
             self.doc.english = st.english;

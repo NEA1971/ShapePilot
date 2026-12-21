@@ -44,6 +44,7 @@ mod emfview;
 mod fxhelp;
 mod handbook;
 mod versions_ui;
+mod protect_ui;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::emf;
@@ -65,6 +66,7 @@ pub use cadcraft_shapes::shapes;
 pub use cadcraft_shapes::stencil;
 pub use cadcraft_shapes::style;
 pub use cadcraft_shapes::table;
+pub use cadcraft_shapes::secure;
 pub use cadcraft_shapes::versions;
 pub use cadcraft_shapes::visio;
 mod pages;
@@ -224,6 +226,15 @@ pub struct ShapeApp {
     /// The drawing's versions and the Versions window.
     versions: versions::History,
     versions_win: Option<versions_ui::VersionsWin>,
+    /// The password to open the drawing with (it is saved encrypted when set), the check value
+    /// of the password that guards protection, and the protection windows (1.19).
+    open_pw: Option<String>,
+    guard: String,
+    protect_win: Option<protect_ui::ProtectWin>,
+    key_win: Option<protect_ui::KeyWin>,
+    pw_ask: Option<protect_ui::PwAsk>,
+    /// Exporting the encrypted drawing unencrypted was confirmed.
+    export_plain_ok: bool,
     /// Shapes of the active page, its undo history, the selected shape ids.
     shapes: Vec<shapes::Shape>,
     history: shapes::History,
@@ -408,6 +419,12 @@ impl ShapeApp {
             props_dlg: None,
             versions: versions::History::default(),
             versions_win: None,
+            open_pw: None,
+            guard: String::new(),
+            protect_win: None,
+            key_win: None,
+            pw_ask: None,
+            export_plain_ok: false,
             shapes: Vec::new(),
             history: shapes::History::default(),
             sel: Vec::new(),
@@ -725,12 +742,15 @@ impl ShapeApp {
         self.background_windows(ui.ctx());
         self.props_dialog(ui.ctx());
         self.versions_window(ui.ctx());
+        self.protect_file_window(ui.ctx());
+        self.key_window(ui.ctx());
         self.color_dialog(ui.ctx());
         self.file_windows(ui.ctx());
         self.output_windows(ui.ctx());
         self.stencil_windows(ui.ctx());
         self.master_ask_window(ui.ctx());
         self.clipboard_frame(ui.ctx());
+        self.pw_window(ui.ctx());
         self.drag_label(ui.ctx());
         let ctx = ui.ctx().clone();
         self.floating_windows(&ctx);
@@ -890,6 +910,11 @@ impl ShapeApp {
     pub fn run(&mut self, id: &str) {
         self.status = None;
         if self.blocked_by_master_edit(id) {
+            return;
+        }
+        // An encrypted drawing leaves unencrypted: ask once.
+        if self.open_pw.is_some() && !self.export_plain_ok && matches!(id, "file.export" | "file.export_visio" | "file.export_drawio" | "file.save_template") {
+            self.ask_pw(protect_ui::PwFor::ExportPlain(id.to_string()));
             return;
         }
         if commands::is_toggle(id) {
@@ -1137,6 +1162,12 @@ impl ShapeApp {
             "page.frame" => self.open_setup(false),
             "file.properties" => self.props_dlg = Some(self.doc.clone()),
             "file.versions" => self.open_versions(),
+            "file.protect" => {
+                self.backstage = false;
+                if self.protect_win.is_none() {
+                    self.protect_win = Some(Default::default());
+                }
+            }
             "view.zoom_in" => self.zoom_center(1.25),
             "view.zoom_out" => self.zoom_center(0.8),
             "view.zoom_100" => self.canvas.view.zoom = page::ZOOM_100,

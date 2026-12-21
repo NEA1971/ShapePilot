@@ -18,7 +18,40 @@ use serde::{Deserialize, Serialize};
 
 use crate::doc::{Drawing, Meta, PageFile};
 use crate::frames::{FrameTemplate, Revision};
+use crate::secure::Signer;
 use crate::stencil::Master;
+
+/// What a signature covers: the role, the content and everything the stamp says.
+fn message(role: &str, digest: &str, s: &Stamp) -> Vec<u8> {
+    format!("ShapePilot signature 1\n{role}\n{digest}\n{}\n{}\n{}\n{}", s.name, s.login, s.at, s.comment).into_bytes()
+}
+
+/// The roles of a stamp, as signed.
+pub const ROLE_CREATED: &str = "created";
+pub const ROLE_CHECKED: &str = "checked";
+pub const ROLE_RELEASED: &str = "released";
+
+/// The state of the signatures of a version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SigState {
+    /// Nothing signed.
+    None,
+    /// All signatures fit.
+    Valid,
+    /// A signature or the content does not fit any more.
+    Invalid,
+}
+
+/// Something done to the drawing's rules (the role check switched off or on).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Event {
+    pub at: String,
+    pub login: String,
+    pub name: String,
+    /// "roles_off", "roles_on".
+    pub what: String,
+}
 
 /// Most versions kept in one drawing.
 pub const MAX_VERSIONS: usize = 2000;
@@ -43,13 +76,33 @@ pub struct Stamp {
     /// Local date and time, "2026-12-21 14:05".
     pub at: String,
     pub comment: String,
+    /// The signer's public key (hex) and the signature (hex); empty when not signed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub key: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub sig: String,
 }
 
 impl Stamp {
-    pub fn new(user: &User, at: &str, comment: &str) -> Stamp {
+    /// A stamp by `user`; with a key the name is the key's.
+    pub fn new(user: &User, at: &str, comment: &str, signer: Option<&Signer>) -> Stamp {
         let mut comment = comment.trim().to_string();
         truncate(&mut comment, MAX_COMMENT);
-        Stamp { login: user.login.clone(), name: user.name.clone(), at: at.to_string(), comment }
+        let name = signer.map_or_else(|| user.name.clone(), |s| s.name.clone());
+        Stamp { login: user.login.clone(), name, at: at.to_string(), comment, ..Stamp::default() }
+    }
+
+    /// Sign as `role` what `digest` stands for.
+    fn sign(&mut self, role: &str, digest: &str, signer: Option<&Signer>) {
+        if let Some(s) = signer {
+            self.key = s.public.clone();
+            self.sig = s.sign(&message(role, digest, self));
+        }
+    }
+
+    /// Whether the stamp is signed and the signature fits `digest`.
+    pub fn valid(&self, role: &str, digest: &str) -> bool {
+        !self.sig.is_empty() && crate::secure::verify(&self.key, &message(role, digest, self), &self.sig)
     }
 
     /// The name, else the login.
@@ -89,6 +142,9 @@ pub struct Version {
     pub in_revisions: bool,
     /// What the drawing looked like ([`content_key`]).
     pub key: String,
+    /// The same as SHA-256 ([`content_digest`]): what signatures cover.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub digest: String,
     pub parts: Parts,
 }
 
@@ -112,6 +168,13 @@ pub struct History {
     pub last: (u32, u32),
     /// Oldest first.
     pub versions: Vec<Version>,
+    /// The role check is off: the checker may be the author, the releaser the checker (a note is
+    /// kept instead).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub roles_free: bool,
+    /// Switching the role check, with who and when.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<Event>,
     /// The parts by key; not in `versions.json` but in files of their own.
     #[serde(skip)]
     pub blobs: BTreeMap<String, String>,
@@ -132,6 +195,10 @@ pub enum Refused {
     NotChecked,
     /// The drawing changed since the newest version.
     Changed,
+    /// The checker is the author, or the releaser the checker (role check on).
+    SamePerson,
+    /// Checking and releasing need a personal key.
+    NeedsKey,
     /// A released version cannot be deleted.
     Released,
     /// No such version.
@@ -147,6 +214,8 @@ impl Refused {
             Refused::IsRelease => "ver.is_release",
             Refused::NotChecked => "ver.not_checked",
             Refused::Changed => "ver.changed",
+            Refused::SamePerson => "ver.same_person",
+            Refused::NeedsKey => "ver.needs_key",
             Refused::Released => "ver.released_kept",
             Refused::Missing => "ver.missing",
         }
@@ -261,20 +330,30 @@ impl History {
     fn push(&mut self, d: &Drawing, num: (u32, u32), created: Stamp, in_revisions: bool) -> usize {
         let parts = self.keep(d);
         let key = content_key(d);
+        let digest = content_digest(d);
         self.last = num;
-        self.versions.push(Version { major: num.0, minor: num.1, created, in_revisions, key, parts, ..Version::default() });
+        self.versions.push(Version { major: num.0, minor: num.1, created, in_revisions, key, digest, parts, ..Version::default() });
         self.versions.len() - 1
     }
 
     /// Version anlegen: a new draft of `d`. The drawing's author is filled in when empty, its
     /// revision field shows the new number and, with `in_revisions`, the revision list gets an
     /// entry. Returns the index of the new version.
-    pub fn create(&mut self, d: &mut Drawing, user: &User, at: &str, comment: &str, in_revisions: bool) -> Result<usize, Refused> {
+    pub fn create(
+        &mut self,
+        d: &mut Drawing,
+        user: &User,
+        at: &str,
+        comment: &str,
+        in_revisions: bool,
+        signer: Option<&Signer>,
+    ) -> Result<usize, Refused> {
         if self.versions.len() >= MAX_VERSIONS {
             return Err(Refused::Full);
         }
         let num = self.next_draft();
-        let stamp = Stamp::new(user, at, comment);
+        let mut stamp = Stamp::new(user, at, comment, signer);
+        stamp.sign(ROLE_CREATED, &content_digest(d), signer);
         if d.meta.props.author.trim().is_empty() {
             d.meta.props.author = stamp.who().to_string();
         }
@@ -283,7 +362,8 @@ impl History {
     }
 
     /// Prüfen: the newest version counts as checked by `user`; the drawing's checker is filled in.
-    pub fn check(&mut self, d: &mut Drawing, user: &User, at: &str, comment: &str) -> Result<(), Refused> {
+    pub fn check(&mut self, d: &mut Drawing, user: &User, at: &str, comment: &str, signer: Option<&Signer>) -> Result<(), Refused> {
+        let free = self.roles_free;
         let v = self.versions.last_mut().ok_or(Refused::NoVersion)?;
         if v.released.is_some() {
             return Err(Refused::IsRelease);
@@ -291,10 +371,15 @@ impl History {
         if v.checked.is_some() {
             return Err(Refused::AlreadyChecked);
         }
-        let stamp = Stamp::new(user, at, comment);
-        if same_person(&stamp, &v.created) {
+        let mut stamp = Stamp::new(user, at, comment, signer);
+        if same_person(&stamp, &v.created, signer) {
+            if !free {
+                return Err(Refused::SamePerson);
+            }
             v.notes.push(NOTE_CHECKED_BY_AUTHOR.into());
         }
+        let digest = if v.digest.is_empty() { content_digest(d) } else { v.digest.clone() };
+        stamp.sign(ROLE_CHECKED, &digest, signer);
         d.meta.props.checker = stamp.who().to_string();
         v.checked = Some(stamp);
         Ok(())
@@ -303,7 +388,15 @@ impl History {
     /// Freigeben: the newest version, checked and still what the drawing shows, is released as
     /// the next whole number. The drawing's releaser is filled in; with `in_revisions` the revision
     /// list gets an entry. Returns the index of the release.
-    pub fn release(&mut self, d: &mut Drawing, user: &User, at: &str, comment: &str, in_revisions: bool) -> Result<usize, Refused> {
+    pub fn release(
+        &mut self,
+        d: &mut Drawing,
+        user: &User,
+        at: &str,
+        comment: &str,
+        in_revisions: bool,
+        signer: Option<&Signer>,
+    ) -> Result<usize, Refused> {
         let newest = self.newest().ok_or(Refused::NoVersion)?;
         if newest.released.is_some() {
             return Err(Refused::IsRelease);
@@ -316,11 +409,15 @@ impl History {
             return Err(Refused::Full);
         }
         let num = self.next_release();
-        let stamp = Stamp::new(user, at, comment);
+        let mut stamp = Stamp::new(user, at, comment, signer);
         let mut notes = Vec::new();
-        if same_person(&stamp, &checked) {
+        if same_person(&stamp, &checked, signer) {
+            if !self.roles_free {
+                return Err(Refused::SamePerson);
+            }
             notes.push(NOTE_RELEASED_BY_CHECKER.to_string());
         }
+        stamp.sign(ROLE_RELEASED, &content_digest(d), signer);
         d.meta.props.approved = stamp.who().to_string();
         mark_revision(d, num, &stamp, in_revisions);
         let i = self.push(d, num, newest_created(self), in_revisions);
@@ -335,19 +432,28 @@ impl History {
     /// Wiederherstellen: version `i` becomes the newest version again (as SharePoint does). The
     /// drawing as it is now is kept first when it differs from the newest version. The revision
     /// list and its fields stay as they are now. Returns the drawing to show.
-    pub fn restore(&mut self, now: &Drawing, i: usize, user: &User, at: &str, before: &str, after: &str) -> Result<Drawing, Refused> {
+    pub fn restore(
+        &mut self,
+        now: &Drawing,
+        i: usize,
+        user: &User,
+        at: &str,
+        before: &str,
+        after: &str,
+        signer: Option<&Signer>,
+    ) -> Result<Drawing, Refused> {
         let mut back = self.drawing(i).ok_or(Refused::Missing)?;
         if self.versions.len() + 2 > MAX_VERSIONS {
             return Err(Refused::Full);
         }
         let mut now = now.clone();
         if !self.unchanged(&now) {
-            self.create(&mut now, user, at, before, false)?;
+            self.create(&mut now, user, at, before, false, signer)?;
         }
         let p = &now.meta.props;
         back.meta.props.revisions = p.revisions.clone();
         back.meta.props.oldest_top = p.oldest_top;
-        self.create(&mut back, user, at, after, false)?;
+        self.create(&mut back, user, at, after, false, signer)?;
         Ok(back)
     }
 
@@ -375,6 +481,40 @@ impl History {
         before - self.versions.len()
     }
 
+    /// Switch the role check (`free`: off), keeping who did it and when.
+    pub fn set_roles_free(&mut self, free: bool, user: &User, at: &str, signer: Option<&Signer>) {
+        if self.roles_free == free {
+            return;
+        }
+        self.roles_free = free;
+        let name = signer.map_or_else(|| user.name.clone(), |s| s.name.clone());
+        if self.events.len() < 1000 {
+            self.events.push(Event { at: at.into(), login: user.login.clone(), name, what: if free { "roles_off" } else { "roles_on" }.into() });
+        }
+    }
+
+    /// Check the signatures of version `i` against what it holds.
+    pub fn verify(&self, i: usize) -> SigState {
+        let Some(v) = self.versions.get(i) else { return SigState::Invalid };
+        let stamps = [(ROLE_CREATED, Some(&v.created)), (ROLE_CHECKED, v.checked.as_ref()), (ROLE_RELEASED, v.released.as_ref())];
+        let signed: Vec<(&str, &Stamp)> = stamps.into_iter().filter_map(|(r, s)| s.filter(|s| !s.sig.is_empty()).map(|s| (r, s))).collect();
+        if signed.is_empty() {
+            return SigState::None;
+        }
+        // The content must still be what the version said, and that what was signed.
+        let Some(d) = self.drawing(i) else { return SigState::Invalid };
+        let digest = content_digest(&d);
+        if digest != v.digest {
+            return SigState::Invalid;
+        }
+        if signed.iter().all(|(r, s)| s.valid(r, &digest)) { SigState::Valid } else { SigState::Invalid }
+    }
+
+    /// The versions whose signatures do not fit.
+    pub fn invalid(&self) -> Vec<usize> {
+        (0..self.versions.len()).filter(|i| self.verify(*i) == SigState::Invalid).collect()
+    }
+
     /// Clamp what was read from a file.
     pub fn sanitize(&mut self) {
         self.versions.truncate(MAX_VERSIONS);
@@ -400,8 +540,13 @@ fn newest_created(h: &History) -> Stamp {
     h.newest().map(|v| v.created.clone()).unwrap_or_default()
 }
 
-/// The same person: the same login (or, without logins, the same name).
-fn same_person(a: &Stamp, b: &Stamp) -> bool {
+/// The same person: with keys on both sides the same key, else the same login (or, without
+/// logins, the same name). `signer` is who acts now (`a`).
+fn same_person(a: &Stamp, b: &Stamp, signer: Option<&Signer>) -> bool {
+    let ka = signer.map(|s| s.public.as_str()).unwrap_or(a.key.as_str());
+    if !ka.is_empty() && !b.key.is_empty() {
+        return ka == b.key;
+    }
     if !a.login.is_empty() || !b.login.is_empty() { a.login.eq_ignore_ascii_case(&b.login) } else { a.name.trim() == b.name.trim() }
 }
 
@@ -430,6 +575,16 @@ fn mark_revision(d: &mut Drawing, num: (u32, u32), stamp: &Stamp, entry: bool) {
 /// the active page and the fields versions fill in themselves (author, checker, releaser,
 /// revision, the revision list).
 pub fn content_key(d: &Drawing) -> String {
+    key_of(normal_text(d).as_bytes())
+}
+
+/// The same content as SHA-256, what signatures cover.
+pub fn content_digest(d: &Drawing) -> String {
+    crate::secure::sha256_hex(normal_text(d).as_bytes())
+}
+
+/// The drawing as text without views, field values and what versions fill in themselves.
+fn normal_text(d: &Drawing) -> String {
     let mut meta = d.meta.clone();
     meta.current = 0;
     meta.program.clear();
@@ -452,8 +607,8 @@ pub fn content_key(d: &Drawing) -> String {
             blank_fields(sh, 0);
         }
     }
-    let text = serde_json::to_string(&(&meta, &pages, &d.frames, &d.masters)).unwrap_or_default();
-    key_of(text.as_bytes())
+    meta.guard.clear();
+    serde_json::to_string(&(&meta, &pages, &d.frames, &d.masters)).unwrap_or_default()
 }
 
 /// Field values of `s` and its members as one placeholder each.
@@ -521,17 +676,17 @@ mod tests {
         let mut h = History::default();
         let mut d = drawing();
         let a = user("anna");
-        assert_eq!(h.create(&mut d, &a, "2026-12-21 10:00", "erste", true), Ok(0));
+        assert_eq!(h.create(&mut d, &a, "2026-12-21 10:00", "erste", true, None), Ok(0));
         assert_eq!(d.meta.props.author, "anna Name");
         assert_eq!(d.meta.props.revision, "0.1 Entwurf");
         assert_eq!(d.meta.props.revisions.len(), 1);
         assert_eq!(d.meta.props.revisions[0].date, "2026-12-21");
-        h.create(&mut d, &a, "2026-12-21 10:05", "zweite", false).ok();
+        h.create(&mut d, &a, "2026-12-21 10:05", "zweite", false, None).ok();
         assert_eq!((h.versions[1].major, h.versions[1].minor), (0, 2));
         assert_eq!(d.meta.props.revisions.len(), 1, "no entry asked for");
         // Deleting the newest does not give its number again.
         assert_eq!(h.delete(1), Ok(()));
-        h.create(&mut d, &a, "2026-12-21 10:06", "", false).ok();
+        h.create(&mut d, &a, "2026-12-21 10:06", "", false, None).ok();
         assert_eq!((h.versions[1].major, h.versions[1].minor), (0, 3));
     }
 
@@ -540,22 +695,25 @@ mod tests {
         let mut h = History::default();
         let mut d = drawing();
         let (a, b, c) = (user("anna"), user("bert"), user("carl"));
-        assert_eq!(h.check(&mut d, &b, "t", ""), Err(Refused::NoVersion));
-        h.create(&mut d, &a, "t", "", false).ok();
-        assert_eq!(h.release(&mut d, &c, "t", "", true), Err(Refused::NotChecked));
-        assert_eq!(h.check(&mut d, &a, "t", "selbst"), Ok(()));
+        // The role check off: same persons are allowed, with a note.
+        h.set_roles_free(true, &a, "t", None);
+        assert_eq!(h.events.len(), 1);
+        assert_eq!(h.check(&mut d, &b, "t", "", None), Err(Refused::NoVersion));
+        h.create(&mut d, &a, "t", "", false, None).ok();
+        assert_eq!(h.release(&mut d, &c, "t", "", true, None), Err(Refused::NotChecked));
+        assert_eq!(h.check(&mut d, &a, "t", "selbst", None), Ok(()));
         assert_eq!(h.versions[0].notes, vec![NOTE_CHECKED_BY_AUTHOR.to_string()]);
         assert_eq!(d.meta.props.checker, "anna Name");
-        assert_eq!(h.check(&mut d, &b, "t", ""), Err(Refused::AlreadyChecked));
+        assert_eq!(h.check(&mut d, &b, "t", "", None), Err(Refused::AlreadyChecked));
         // Filling in the checker is no change; moving a shape is.
         d.pages[0].shapes[0].pin.0 += 5.0;
-        assert_eq!(h.release(&mut d, &c, "t", "", true), Err(Refused::Changed));
-        h.create(&mut d, &a, "t", "", false).ok();
-        h.check(&mut d, &b, "t", "ok").ok();
+        assert_eq!(h.release(&mut d, &c, "t", "", true, None), Err(Refused::Changed));
+        h.create(&mut d, &a, "t", "", false, None).ok();
+        h.check(&mut d, &b, "t", "ok", None).ok();
         assert!(h.versions[1].notes.is_empty());
         // A different view is no change either.
         d.pages[0].view = Some(crate::page::View { center: (1.0, 2.0), zoom: 3.0, turn: 0 });
-        let i = h.release(&mut d, &c, "2026-12-22 09:00", "Freigabe", true);
+        let i = h.release(&mut d, &c, "2026-12-22 09:00", "Freigabe", true, None);
         assert_eq!(i, Ok(2));
         let r = &h.versions[2];
         assert_eq!((r.major, r.minor), (1, 0));
@@ -564,14 +722,14 @@ mod tests {
         assert_eq!(d.meta.props.approved, "carl Name");
         assert_eq!(d.meta.props.revision, "1.0");
         assert_eq!(d.meta.props.revisions.last().map(|r| r.version.as_str()), Some("1.0"));
-        assert_eq!(h.release(&mut d, &c, "t", "", true), Err(Refused::IsRelease));
-        assert_eq!(h.check(&mut d, &b, "t", ""), Err(Refused::IsRelease));
+        assert_eq!(h.release(&mut d, &c, "t", "", true, None), Err(Refused::IsRelease));
+        assert_eq!(h.check(&mut d, &b, "t", "", None), Err(Refused::IsRelease));
         // Releases are kept, drafts after them count on.
         assert_eq!(h.delete(2), Err(Refused::Released));
-        h.create(&mut d, &a, "t", "", false).ok();
+        h.create(&mut d, &a, "t", "", false, None).ok();
         assert_eq!(h.versions[3].label(false), "1.1");
-        h.check(&mut d, &b, "t", "").ok();
-        h.release(&mut d, &b, "t", "", false).ok();
+        h.check(&mut d, &b, "t", "", None).ok();
+        h.release(&mut d, &b, "t", "", false, None).ok();
         assert_eq!(h.versions[4].label(false), "2.0");
         assert_eq!(h.versions[4].notes, vec![NOTE_RELEASED_BY_CHECKER.to_string()]);
         assert_eq!(h.delete_older(4), 3, "drafts 0.1, 0.2 and 1.1 go, 1.0 stays");
@@ -579,14 +737,51 @@ mod tests {
     }
 
     #[test]
+    fn roles_and_signatures() {
+        let mut h = History::default();
+        let mut d = drawing();
+        let (a, b, c) = (user("anna"), user("bert"), user("carl"));
+        let ka = crate::secure::KeyFile::create("Anna A.", "t", "1").expect("key").unlock("1").expect("unlocked");
+        let kb = crate::secure::KeyFile::create("Bert B.", "t", "2").expect("key").unlock("2").expect("unlocked");
+        h.create(&mut d, &a, "t", "", false, Some(&ka)).ok();
+        assert_eq!(h.versions[0].created.name, "Anna A.", "the key's name");
+        // The role check is on by default: the author cannot check.
+        assert_eq!(h.check(&mut d, &a, "t", "", Some(&ka)), Err(Refused::SamePerson));
+        // Another login with the author's key is still the author.
+        assert_eq!(h.check(&mut d, &b, "t", "", Some(&ka)), Err(Refused::SamePerson));
+        assert_eq!(h.check(&mut d, &b, "t", "ok", Some(&kb)), Ok(()));
+        assert_eq!(h.release(&mut d, &c, "t", "", true, Some(&kb)), Err(Refused::SamePerson));
+        let kc = crate::secure::KeyFile::create("Carl C.", "t", "3").expect("key").unlock("3").expect("unlocked");
+        assert_eq!(h.release(&mut d, &c, "t", "frei", true, Some(&kc)), Ok(1));
+        assert_eq!(h.verify(0), SigState::Valid);
+        assert_eq!(h.verify(1), SigState::Valid, "author and checker signatures carry over to the release");
+        assert!(h.invalid().is_empty());
+        // A changed name, or a changed part, makes the signature fail.
+        let mut forged = h.clone();
+        if let Some(r) = forged.versions[1].released.as_mut() {
+            r.name = "Jemand".into();
+        }
+        assert_eq!(forged.verify(1), SigState::Invalid);
+        let mut forged = h.clone();
+        let k = forged.versions[1].parts.pages[0].clone();
+        if let Some(t) = forged.blobs.get_mut(&k) {
+            *t = t.replace("\"Seite-1\"", "\"Seite-X\"");
+        }
+        assert_eq!(forged.verify(1), SigState::Invalid);
+        // Unsigned versions are just that.
+        h.create(&mut d, &a, "t", "", false, None).ok();
+        assert_eq!(h.verify(2), SigState::None);
+    }
+
+    #[test]
     fn parts_are_kept_once_and_come_back() {
         let mut h = History::default();
         let mut d = drawing();
         let a = user("anna");
-        h.create(&mut d, &a, "t", "", false).ok();
+        h.create(&mut d, &a, "t", "", false, None).ok();
         let n = h.blobs.len();
         d.pages[1].shapes.push(Shape::line(9, (0.0, 0.0), (5.0, 5.0)));
-        h.create(&mut d, &a, "t", "", false).ok();
+        h.create(&mut d, &a, "t", "", false, None).ok();
         // Only the changed page and the document (its revision field) are new.
         assert_eq!(h.blobs.len(), n + 2);
         let first = h.drawing(0).expect("version 0.1");
@@ -594,7 +789,7 @@ mod tests {
         // Restoring keeps the revision list of now and makes the old state the newest version.
         d.meta.props.revisions.push(Revision { version: "x".into(), ..Revision::default() });
         d.pages[0].shapes[0].pin.0 += 1.0;
-        let back = h.restore(&d, 0, &a, "t", "vorher", "zurück").expect("restored");
+        let back = h.restore(&d, 0, &a, "t", "vorher", "zurück", None).expect("restored");
         assert!(back.pages[1].shapes.is_empty());
         assert_eq!(back.meta.props.revisions.len(), 1);
         assert_eq!(h.versions.len(), 4, "the changed state was kept first");

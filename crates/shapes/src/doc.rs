@@ -59,11 +59,14 @@ pub struct Meta {
     /// A version opened to look at ("Version 0.2 Entwurf"): the window holds no file.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub view_only: String,
+    /// The check value of the password that guards protection (1.19), empty for none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub guard: String,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new(), styles: Vec::new(), protect: false, data_sets: Vec::new(), reports: Vec::new(), view_only: String::new() }
+        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new(), styles: Vec::new(), protect: false, data_sets: Vec::new(), reports: Vec::new(), view_only: String::new(), guard: String::new() }
     }
 }
 
@@ -282,12 +285,50 @@ pub fn save_file(path: &Path, bytes: &[u8], backup: &Backup) -> Result<Option<St
 
 /// Read a drawing file.
 pub fn load_file(path: &Path) -> Result<(Drawing, Vec<String>), String> {
+    load_file_with(path, None)
+}
+
+/// The error of [`load_file_with`] when the file is encrypted and no password was given.
+pub const NEEDS_PASSWORD: &str = "encrypted";
+/// … and when the password does not fit.
+pub const WRONG_PASSWORD: &str = "wrong-password";
+
+/// Read a drawing file, encrypted ones with `password`.
+pub fn load_file_with(path: &Path, password: Option<&str>) -> Result<(Drawing, Vec<String>), String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if meta.len() > MAX_PART {
         return Err("Datei zu groß".into());
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    read(&bytes)
+    read_with(&bytes, password)
+}
+
+/// Whether the file at `path` is an encrypted drawing.
+pub fn is_encrypted_file(path: &Path) -> bool {
+    let mut head = [0u8; 16];
+    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && crate::secure::is_encrypted(&head)
+}
+
+/// [`read`], encrypted drawings with `password`.
+pub fn read_with(bytes: &[u8], password: Option<&str>) -> Result<(Drawing, Vec<String>), String> {
+    if !crate::secure::is_encrypted(bytes) {
+        return read(bytes);
+    }
+    let Some(pw) = password else { return Err(NEEDS_PASSWORD.into()) };
+    match crate::secure::decrypt(bytes, pw) {
+        Ok(plain) => read(&plain),
+        Err(crate::secure::Failed::WrongPassword) => Err(WRONG_PASSWORD.into()),
+        Err(_) => Err("verschlüsselte Datei beschädigt".into()),
+    }
+}
+
+/// The file contents of `d`, encrypted with `password` when there is one.
+pub fn write_with(d: &Drawing, password: Option<&str>) -> Result<Vec<u8>, String> {
+    let plain = write(d)?;
+    match password {
+        Some(pw) => crate::secure::encrypt(&plain, pw).map_err(|e| format!("{e:?}")),
+        None => Ok(plain),
+    }
 }
 
 /// Extension of Visio drawings (opened by import).
@@ -360,10 +401,10 @@ mod tests {
         let mut d = sample();
         let u = crate::versions::User { login: "anna".into(), name: "Anna".into() };
         let mut h = crate::versions::History::default();
-        h.create(&mut d, &u, "2026-12-21 10:00", "erste", true).ok();
+        h.create(&mut d, &u, "2026-12-21 10:00", "erste", true, None).ok();
         d.pages[1].name = "Neu".into();
-        h.create(&mut d, &u, "2026-12-21 11:00", "zweite", false).ok();
-        h.check(&mut d, &crate::versions::User { login: "bert".into(), name: "Bert".into() }, "2026-12-21 12:00", "").ok();
+        h.create(&mut d, &u, "2026-12-21 11:00", "zweite", false, None).ok();
+        h.check(&mut d, &crate::versions::User { login: "bert".into(), name: "Bert".into() }, "2026-12-21 12:00", "", None).ok();
         d.history = h;
         let bytes = write(&d).unwrap_or_default();
         let (r, w) = read(&bytes).unwrap_or_default();
@@ -385,6 +426,23 @@ mod tests {
         let (r, w) = read(&bytes).unwrap_or_default();
         assert_eq!(r.history.versions.len(), 1);
         assert_eq!(w, vec!["versions:1".to_string()]);
+    }
+
+    #[test]
+    fn encrypted_files() {
+        let d = sample();
+        let bytes = write_with(&d, Some("auf")).unwrap_or_default();
+        assert_eq!(read_with(&bytes, None).err().as_deref(), Some(NEEDS_PASSWORD));
+        assert_eq!(read_with(&bytes, Some("zu")).err().as_deref(), Some(WRONG_PASSWORD));
+        let (r, _) = read_with(&bytes, Some("auf")).unwrap_or_default();
+        assert_eq!(r.pages, d.pages);
+        let dir = std::env::temp_dir().join(format!("sp-enc-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let f = dir.join("geheim.spdx");
+        let _ = std::fs::write(&f, &bytes);
+        assert!(is_encrypted_file(&f) && load_file(&f).is_err());
+        assert!(load_file_with(&f, Some("auf")).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

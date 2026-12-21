@@ -439,6 +439,7 @@ impl ShapeApp {
             protect: self.protect,
             data_sets: self.data_sets.clone(),
             reports: self.reports.clone(),
+            guard: self.guard.clone(),
             ..Meta::default()
         };
         Drawing { meta, pages, frames: self.frames.clone(), masters: self.doc_masters.clone(), history: Default::default() }
@@ -485,6 +486,10 @@ impl ShapeApp {
         self.files.view_label = None;
         self.versions = std::mem::take(&mut d.history);
         self.versions_win = None;
+        self.guard = std::mem::take(&mut d.meta.guard);
+        self.open_pw = None;
+        self.export_plain_ok = false;
+        self.protect_win = None;
         let mut max_id = 0;
         self.pages = d
             .pages
@@ -633,22 +638,33 @@ impl ShapeApp {
 
     /// Open a file; a template (or `as_template`) becomes a new drawing without a name.
     pub(crate) fn open_path(&mut self, p: &Path, as_template: bool) {
+        self.open_path_pw(p, as_template, None);
+    }
+
+    /// Open a file; an encrypted drawing with `password` (asked for when missing). False only
+    /// when the password does not fit.
+    pub(crate) fn open_path_pw(&mut self, p: &Path, as_template: bool, password: Option<String>) -> bool {
         if self.open_transfer(p) {
-            return;
+            return true;
         }
         if doc::is_visio(p) {
             self.open_visio(p);
-            return;
+            return true;
         }
         if doc::is_drawio(p) {
             self.open_drawio(p);
-            return;
+            return true;
         }
         if !as_template && !doc::is_template(p) && lock_state(p) == LockState::Other {
             self.files.error = Some(self.t("file.already_open").replace("{}", &p.display().to_string()));
-            return;
+            return true;
         }
-        match doc::load_file(p) {
+        match doc::load_file_with(p, password.as_deref()) {
+            Err(e) if e == doc::NEEDS_PASSWORD => {
+                self.ask_pw(crate::protect_ui::PwFor::Open(p.to_path_buf(), as_template));
+                true
+            }
+            Err(e) if e == doc::WRONG_PASSWORD => false,
             Ok((mut d, warnings)) => {
                 // A version opened to look at: no file behind the window.
                 if !d.meta.view_only.is_empty() {
@@ -660,13 +676,16 @@ impl ShapeApp {
                     self.files.view_label = Some(label.clone());
                     self.set_status(self.t("ver.viewing").replace("{}", &label));
                     let _ = std::fs::remove_file(p);
-                    return;
+                    return true;
                 }
                 let template = as_template || doc::is_template(p) || d.meta.template;
                 if template {
                     d.history = Default::default();
                 }
                 self.load_drawing(d, if template { None } else { Some(p.to_path_buf()) });
+                if !template {
+                    self.open_pw = password;
+                }
                 self.remove_recovery();
                 if template {
                     self.release_lock();
@@ -681,9 +700,16 @@ impl ShapeApp {
                     msg = format!("{msg} ({})", self.t("file.partly"));
                 }
                 self.set_status(msg);
+                // Signatures that do not fit any more: the file was changed outside ShapePilot.
+                let bad: Vec<String> = self.versions.invalid().iter().filter_map(|i| self.versions.versions.get(*i)).map(|v| v.label(self.doc.english)).collect();
+                if !bad.is_empty() {
+                    self.files.error = Some(self.t("ver.bad_signatures").replace("{}", &bad.join(", ")));
+                }
+                true
             }
             Err(e) => {
                 self.files.error = Some(format!("{}\n{}\n{e}", self.t("file.open_failed"), p.display()));
+                true
             }
         }
     }
@@ -871,7 +897,9 @@ impl ShapeApp {
         if template && let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let result = doc::write(&d).and_then(|bytes| doc::save_file(path, &bytes, if template { &doc::Backup::None } else { &backup }));
+        // Templates are never encrypted.
+        let pw = if template { None } else { self.open_pw.as_deref() };
+        let result = doc::write_with(&d, pw).and_then(|bytes| doc::save_file(path, &bytes, if template { &doc::Backup::None } else { &backup }));
         match result {
             Ok(warning) => {
                 if template {
@@ -997,7 +1025,7 @@ impl ShapeApp {
             }
             let mut d = self.drawing();
             d.history = self.versions.clone();
-            if let Ok(bytes) = doc::write(&d) {
+            if let Ok(bytes) = doc::write_with(&d, self.open_pw.as_deref()) {
                 let _ = doc::save_file(&doc::with_suffix(&base, ".spdx"), &bytes, &doc::Backup::None);
                 let info = serde_json::json!({ "original": self.files.path });
                 let _ = std::fs::write(doc::with_suffix(&base, ".json"), info.to_string());
@@ -1037,6 +1065,29 @@ impl ShapeApp {
         }
         found.truncate(10);
         self.files.recovery = found;
+    }
+
+    /// Take over a recovery file (encrypted ones with `password`); false when it does not fit.
+    pub(crate) fn recover_with(&mut self, r: &Recovery, password: Option<String>) -> bool {
+        let lang = self.lang;
+        match doc::load_file_with(&r.file, password.as_deref()) {
+            Err(e) if e == doc::WRONG_PASSWORD => return false,
+            Ok((d, _)) => {
+                let original = r.original.clone().filter(|p| lock_state(p) != LockState::Other);
+                self.load_drawing(d, original.clone());
+                self.open_pw = password;
+                if let Some(p) = &original {
+                    self.take_lock(p);
+                }
+                // Restored work is not saved yet.
+                self.files.saved = Some(String::new());
+                self.files.dirty = true;
+                self.set_status(tr(lang, "file.recovered"));
+            }
+            Err(e) => self.files.error = Some(format!("{}\n{e}", tr(lang, "file.open_failed"))),
+        }
+        Self::drop_recovery_file(r);
+        true
     }
 
     fn drop_recovery_file(r: &Recovery) {
@@ -1145,21 +1196,12 @@ impl ShapeApp {
             match choice {
                 Some(true) => {
                     self.files.recovery.remove(0);
-                    match doc::load_file(&r.file) {
-                        Ok((d, _)) => {
-                            let original = r.original.clone().filter(|p| lock_state(p) != LockState::Other);
-                            self.load_drawing(d, original.clone());
-                            if let Some(p) = &original {
-                                self.take_lock(p);
-                            }
-                            // Restored work is not saved yet.
-                            self.files.saved = Some(String::new());
-                            self.files.dirty = true;
-                            self.set_status(tr(lang, "file.recovered"));
-                        }
-                        Err(e) => self.files.error = Some(format!("{}\n{e}", tr(lang, "file.open_failed"))),
+                    if doc::is_encrypted_file(&r.file) {
+                        // Encrypted like the drawing: the password first.
+                        self.ask_pw(crate::protect_ui::PwFor::Recover(r.clone()));
+                    } else {
+                        self.recover_with(&r, None);
                     }
-                    Self::drop_recovery_file(&r);
                 }
                 Some(false) => {
                     self.files.recovery.remove(0);

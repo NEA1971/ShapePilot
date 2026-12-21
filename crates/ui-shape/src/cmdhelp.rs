@@ -17,6 +17,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("file.print", "Druckt die Zeichnung; Drucker, Papier und Seiten werden im Druckdialog gewählt.", "Prints the drawing; printer, paper and pages are chosen in the print dialog."),
     ("file.properties", "Zeigt und ändert die Eigenschaften der Zeichnung (Titel, Autor, Zeichnungsnummer usw.).", "Shows and changes the properties of the drawing (title, author, drawing number and so on)."),
     ("file.versions", "Versionen der Zeichnung anlegen, prüfen, freigeben, ansehen, wiederherstellen und löschen.", "Creates, checks, releases, shows, restores and deletes versions of the drawing."),
+    ("file.protect", "Kennwort zum Öffnen (Verschlüsselung), Kennwort zum Schützen und Rollenprüfung der Zeichnung festlegen.", "Sets the password to open (encryption), the protection password and the role check of the drawing."),
     ("file.exit", "Beendet ShapePilot; ungespeicherte Änderungen werden vorher abgefragt.", "Quits ShapePilot; unsaved changes are asked about first."),
     // Bearbeiten
     ("edit.paste", "Fügt den Inhalt der Zwischenablage ein: Shapes, Text oder ein Bild.", "Pastes the contents of the clipboard: shapes, text or a picture."),
@@ -252,6 +253,11 @@ pub fn describe(lang: crate::Lang, id: &str) -> &'static str {
 
 /// Longer explanations for the commands that need more than one sentence (German, English).
 pub const LONG: &[(&str, &str, &str)] = &[
+    (
+        "file.protect",
+        "Mit dem Kennwort zum Öffnen wird die Zeichnung samt Versionen verschlüsselt gespeichert; ohne Kennwort lässt sie sich nicht öffnen. Das Kennwort zum Schützen braucht es zum Abschalten des Zeichnungsschutzes, zum Ändern des Shape-Schutzes und zum Abschalten der Rollenprüfung. Gespeichert wird nur ein Prüfwert; ein vergessenes Kennwort lässt sich nicht wiederherstellen.",
+        "With the password to open, the drawing and its versions are saved encrypted; without the password it cannot be opened. The protection password is needed to switch the drawing protection off, to change the shape protection and to switch the role check off. Only a check value is kept; a forgotten password cannot be recovered.",
+    ),
     (
         "file.versions",
         "Eine Version ist ein gespeicherter Stand in der Zeichnungsdatei. Entwürfe zählen hinter dem Punkt (0.1, 0.2 …, vor der ersten Freigabe mit „Entwurf“), eine Freigabe bekommt die nächste ganze Zahl (1.0). Freigeben geht nur für eine geprüfte Version, die die Zeichnung noch unverändert zeigt. Wer anlegt, prüft und freigibt, kommt vom Betriebssystem; ist der Prüfer der Autor oder der Freigeber der Prüfer, steht ein Hinweis dabei. Freigaben lassen sich nicht löschen.",

@@ -5,7 +5,8 @@ use egui::{Color32, RichText};
 
 use crate::ShapeApp;
 use crate::i18n::{Lang, tr};
-use crate::versions::{self, Refused, User};
+use crate::secure::Signer;
+use crate::versions::{self, Refused, SigState, User};
 
 /// What the window asks before doing it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +29,8 @@ pub(crate) struct VersionsWin {
     /// Whether the drawing still is the newest version, and when that was last worked out.
     unchanged: bool,
     checked_at: f64,
+    /// The state of the signatures, per version (worked out with `unchanged`).
+    sigs: Vec<SigState>,
 }
 
 impl VersionsWin {
@@ -37,7 +40,8 @@ impl VersionsWin {
 }
 
 /// A button the window pressed.
-enum Act {
+#[derive(Clone, Debug)]
+pub(crate) enum Act {
     Create,
     Check,
     Release,
@@ -107,6 +111,7 @@ impl ShapeApp {
             self.sync_page();
             w.unchanged = self.versions.unchanged(&self.drawing());
             w.checked_at = t.max(0.001);
+            w.sigs = (0..self.versions.versions.len()).map(|i| self.versions.verify(i)).collect();
         }
         let unchanged = w.unchanged;
         let mut open = true;
@@ -123,6 +128,7 @@ impl ShapeApp {
                     return;
                 }
                 let h = &self.versions;
+                let sigs = &w.sigs;
                 // What the drawing is now.
                 let state = match h.newest() {
                     None => tr(lang, "ver.none").to_string(),
@@ -134,8 +140,16 @@ impl ShapeApp {
                 ui.label(RichText::new(state).strong());
                 ui.add_space(4.0);
                 egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
-                    egui::Grid::new("sp_versions_grid").striped(true).num_columns(6).spacing([12.0, 4.0]).show(ui, |ui| {
-                        for id in ["ver.col_version", "ver.col_created", "ver.col_comment", "ver.col_checked", "ver.col_released", "ver.col_notes"] {
+                    egui::Grid::new("sp_versions_grid").striped(true).num_columns(7).spacing([12.0, 4.0]).show(ui, |ui| {
+                        for id in [
+                            "ver.col_version",
+                            "ver.col_created",
+                            "ver.col_comment",
+                            "ver.col_checked",
+                            "ver.col_released",
+                            "ver.col_sig",
+                            "ver.col_notes",
+                        ] {
                             ui.label(RichText::new(tr(lang, id)).strong());
                         }
                         ui.end_row();
@@ -159,6 +173,12 @@ impl ShapeApp {
                             ui.label(RichText::new(comment).small());
                             ui.label(RichText::new(v.checked.as_ref().map(stamp_text).unwrap_or_default()).small());
                             ui.label(RichText::new(v.released.as_ref().map(stamp_text).unwrap_or_default()).small());
+                            let (sig, color) = match sigs.get(i).copied().unwrap_or(SigState::None) {
+                                SigState::Valid => (tr(lang, "ver.sig_valid"), Color32::from_rgb(30, 120, 50)),
+                                SigState::Invalid => (tr(lang, "ver.sig_invalid"), Color32::from_rgb(180, 50, 40)),
+                                SigState::None => (tr(lang, "ver.sig_none"), Color32::from_gray(140)),
+                            };
+                            ui.label(RichText::new(sig).small().color(color));
                             let notes: Vec<String> = v.notes.iter().map(|n| note_text(lang, n)).collect();
                             ui.label(RichText::new(notes.join("\n")).small().color(Color32::from_rgb(190, 110, 20)));
                             ui.end_row();
@@ -258,11 +278,23 @@ impl ShapeApp {
                 }
                 ui.add_space(4.0);
                 let who = if user.login.is_empty() { tr(lang, "ver.no_user").to_string() } else { format!("{} ({})", user.name, user.login) };
+                let key = match self.key_file() {
+                    Some(k) => tr(lang, "ver.key").replace("{}", &format!("{} ({})", k.name, crate::secure::fingerprint(&k.public))),
+                    None => tr(lang, "ver.no_key").to_string(),
+                };
                 ui.label(RichText::new(tr(lang, "ver.user").replace("{}", &who)).small().weak());
-                ui.label(RichText::new(tr(lang, "ver.user_note")).small().weak());
+                ui.label(RichText::new(key).small().weak());
+                ui.label(RichText::new(tr(lang, if self.versions.roles_free { "ver.roles_free" } else { "ver.roles_on" })).small().weak());
+                for e in self.versions.events.iter().rev().take(3) {
+                    let what = tr(lang, if e.what == "roles_off" { "prot.roles_off" } else { "prot.roles_on" });
+                    ui.label(RichText::new(format!("{} – {} ({})", e.at, what, e.name)).small().weak());
+                }
             });
         if let Some(a) = act {
-            self.version_act(a, &mut w, &user);
+            match a {
+                Act::Create | Act::Check | Act::Release => self.begin_signed(a, &w),
+                other => self.version_act(other, &mut w, &user, None),
+            }
             w.checked_at = 0.0;
         }
         if open {
@@ -275,7 +307,7 @@ impl ShapeApp {
         self.files.path.is_some() || self.save_as()
     }
 
-    fn version_act(&mut self, act: Act, w: &mut VersionsWin, user: &User) {
+    pub(crate) fn version_act(&mut self, act: Act, w: &mut VersionsWin, user: &User, signer: Option<&Signer>) {
         let lang = self.lang;
         let at = now();
         let comment = w.comment.clone();
@@ -288,9 +320,11 @@ impl ShapeApp {
                 self.sync_page();
                 let mut d = self.drawing();
                 let result = match act {
-                    Act::Create => self.versions.create(&mut d, user, &at, &comment, w.rev_draft).map(Some),
-                    Act::Check => self.versions.check(&mut d, user, &at, &comment).map(|()| None),
-                    _ => self.versions.release(&mut d, user, &at, &comment, w.rev_release).map(Some),
+                    Act::Create => self.versions.create(&mut d, user, &at, &comment, w.rev_draft, signer).map(Some),
+                    Act::Check if signer.is_none() => Err(Refused::NeedsKey),
+                    Act::Check => self.versions.check(&mut d, user, &at, &comment, signer).map(|()| None),
+                    _ if signer.is_none() => Err(Refused::NeedsKey),
+                    _ => self.versions.release(&mut d, user, &at, &comment, w.rev_release, signer).map(Some),
                 };
                 match result {
                     Ok(made) => {
@@ -329,11 +363,15 @@ impl ShapeApp {
                 let before = tr(lang, "ver.before_restore").replace("{}", &label);
                 let after = tr(lang, "ver.restored_from").replace("{}", &label);
                 let mut history = self.versions.clone();
-                match history.restore(&now_d, i, user, &at, &before, &after) {
+                match history.restore(&now_d, i, user, &at, &before, &after, signer) {
                     Ok(mut back) => {
                         back.history = history;
+                        // The protection of now stays.
+                        back.meta.guard = self.guard.clone();
                         let path = self.files.path.clone();
+                        let pw = self.open_pw.take();
                         self.load_drawing(back, path);
+                        self.open_pw = pw;
                         self.refresh_fields();
                         self.sync_page();
                         let d = self.drawing();
@@ -406,7 +444,7 @@ mod tests {
         a.doc.english = false;
         a.add_shape(Shape::from_drag(0, Kind::Rect, (10.0, 10.0), (40.0, 30.0)), false);
         let mut w = VersionsWin::new();
-        a.version_act(Act::Create, &mut w, &user("anna"));
+        a.version_act(Act::Create, &mut w, &user("anna"), None);
         assert_eq!(a.versions.versions.len(), 1);
         assert_eq!(a.doc.revision, "0.1 Entwurf");
         assert_eq!(a.doc.author, "ANNA");
@@ -414,20 +452,22 @@ mod tests {
         let (d, _) = crate::doc::load_file(&file).expect("saved");
         assert_eq!(d.history.versions.len(), 1);
         assert!(d.history.unchanged(&d));
-        a.version_act(Act::Check, &mut w, &user("bert"));
+        let kb = crate::secure::KeyFile::create("BERT", "t", "b").and_then(|k| k.unlock("b")).expect("key");
+        a.version_act(Act::Check, &mut w, &user("bert"), Some(&kb));
         assert_eq!(a.doc.checker, "BERT");
-        a.version_act(Act::Release, &mut w, &user("carl"));
+        let kc = crate::secure::KeyFile::create("CARL", "t", "c").and_then(|k| k.unlock("c")).expect("key");
+        a.version_act(Act::Release, &mut w, &user("carl"), Some(&kc));
         assert_eq!(a.versions.versions.len(), 2);
         assert_eq!(a.doc.revision, "1.0");
         assert_eq!(a.doc.approved, "CARL");
         assert_eq!(a.doc.revisions.last().map(|r| r.version.as_str()), Some("1.0"));
         // A change after the release: a new draft is needed before the next release.
         a.add_shape(Shape::from_drag(0, Kind::Ellipse, (50.0, 10.0), (70.0, 30.0)), false);
-        a.version_act(Act::Create, &mut w, &user("anna"));
+        a.version_act(Act::Create, &mut w, &user("anna"), None);
         assert_eq!(a.doc.revision, "1.1");
         let shapes_now = a.shapes.len();
         // Back to 0.1: the drawing shows one shape again, 0.1 comes back as 1.2.
-        a.version_act(Act::Restore(0), &mut w, &user("anna"));
+        a.version_act(Act::Restore(0), &mut w, &user("anna"), None);
         assert_eq!(a.shapes.len(), shapes_now - 1);
         assert_eq!(a.versions.newest().map(|v| v.label(false)), Some("1.2".to_string()));
         assert!(a.files.path.as_deref() == Some(file.as_path()));
