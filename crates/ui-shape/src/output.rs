@@ -666,13 +666,25 @@ fn text(s: &mut Surface<'_>, t: &egui::epaint::TextShape, cache: &mut FontCache,
             let run: String = glyphs[i..j].iter().map(|g| g.chr).collect();
             let mut kg = Vec::with_capacity(j - i);
             let mut byte = 0;
-            for k in i..j {
-                let g = &glyphs[k];
-                let gid = f.cmap.glyph(g.chr).unwrap_or(0);
-                let next = if k + 1 < j { glyphs[k + 1].pos.x } else { g.pos.x + g.advance_width };
-                let len = g.chr.len_utf8();
-                kg.push(KrillaGlyph::new(GlyphId::new(u32::from(gid)), (next - g.pos.x) / fs, 0.0, 0.0, 0.0, byte..byte + len, None));
-                byte += len;
+            // egui shapes ligatures (ff, fi, fl): the first character then has the width of the
+            // whole ligature and the others none. Here each character is its own glyph, so the
+            // ligature's width is shared out among them.
+            let mut k = i;
+            while k < j {
+                let start = glyphs[k].pos.x;
+                let mut e = k + 1;
+                while e < j && glyphs[e].advance_width == 0.0 && (glyphs[e].pos.x - start).abs() < 0.01 && !glyphs[e].chr.is_whitespace() {
+                    e += 1;
+                }
+                let end = if e < j { glyphs[e].pos.x } else { glyphs[e - 1].pos.x + glyphs[e - 1].advance_width.max(glyphs[k].advance_width) };
+                let each = (end - start) / (e - k) as f32;
+                for g in &glyphs[k..e] {
+                    let gid = f.cmap.glyph(g.chr).unwrap_or(0);
+                    let len = g.chr.len_utf8();
+                    kg.push(KrillaGlyph::new(GlyphId::new(u32::from(gid)), each / fs, 0.0, 0.0, 0.0, byte..byte + len, None));
+                    byte += len;
+                }
+                k = e;
             }
             let first = &glyphs[i];
             let x = row.pos.x + first.pos.x;

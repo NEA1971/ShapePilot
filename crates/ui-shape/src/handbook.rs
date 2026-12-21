@@ -958,7 +958,31 @@ impl Pager {
                 for x in &mut f {
                     *x /= s;
                 }
-                f.iter().map(|x| x * total).collect()
+                let mut w: Vec<f32> = f.iter().map(|x| x * total).collect();
+                // No column narrower than its longest word (head in bold, a little wider).
+                let min: Vec<f32> = (0..n)
+                    .map(|k| {
+                        std::iter::once(head.get(k))
+                            .chain(rows.iter().map(|r| r.get(k)))
+                            .flatten()
+                            .flat_map(|c| plain(c, self.lang).split_whitespace().map(str::to_string).collect::<Vec<_>>())
+                            .map(|word| self.layout(&[Span::Text(word)], BODY_PT, INK, f32::INFINITY).size().x * 1.06)
+                            .fold(0.0, f32::max)
+                            + 3.2 * Z
+                    })
+                    .collect();
+                for (x, m) in w.iter_mut().zip(&min) {
+                    *x = x.max(*m);
+                }
+                let over: f32 = w.iter().sum::<f32>() - total;
+                let slack: f32 = w.iter().zip(&min).map(|(x, m)| (x - m).max(0.0)).sum();
+                if over > 0.0 && slack > 0.0 {
+                    let k = (over / slack).min(1.0);
+                    for (x, m) in w.iter_mut().zip(&min) {
+                        *x -= (*x - m).max(0.0) * k;
+                    }
+                }
+                w
             }
         };
         let pad = 1.5 * Z;
@@ -1142,11 +1166,11 @@ fn contents(p: &mut Pager, toc: &[(u8, String, usize)], first: usize) {
         p.need(pt(size) * 1.6);
         let num = p.layout(&[Span::Text((first + page).to_string())], size, INK, f32::INFINITY);
         let sp = if *level == 1 { vec![Span::Bold(label.clone())] } else { vec![Span::Text(label.clone())] };
-        let (x, y) = (p.left() + w - num.size().x, p.y);
-        p.page().push(shape(pos2(x, y), &num, INK));
         if *level == 1 {
             p.gap(1.5);
         }
+        let (x, y) = (p.left() + w - num.size().x, p.y);
+        p.page().push(shape(pos2(x, y), &num, INK));
         p.text(&sp, size, INK, indent, w - indent - 15.0 * Z);
         p.gap(if *level == 1 { 0.8 } else { 0.3 });
     }
