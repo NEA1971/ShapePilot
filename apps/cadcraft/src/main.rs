@@ -1032,7 +1032,7 @@ mod tests {
         let nightly = nightly_version_line();
         assert_eq!(nightly, format!("ShapePilot {} (nightly-v1)", super::built_version()));
         assert!(!nightly.contains("Nightly "), "the version line must not rename the app: {nightly}");
-        assert_eq!(version_string(), format!("cadcraft {}", cadcraft_engine::build_version()));
+        assert_eq!(version_string(), format!("shapepilot {}", cadcraft_engine::build_version()));
     }
 
     /// View ▸ Theme ▸ System on Linux: winit reports no theme, so the desktop's answer stands in;
