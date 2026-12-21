@@ -667,16 +667,17 @@ fn text(s: &mut Surface<'_>, t: &egui::epaint::TextShape, cache: &mut FontCache,
             let mut kg = Vec::with_capacity(j - i);
             let mut byte = 0;
             // egui shapes ligatures (ff, fi, fl): the first character then has the width of the
-            // whole ligature and the others none. Here each character is its own glyph, so the
+            // whole ligature and the others none, placed at its end. Here each character is its own glyph, so the
             // ligature's width is shared out among them.
             let mut k = i;
             while k < j {
                 let start = glyphs[k].pos.x;
                 let mut e = k + 1;
-                while e < j && glyphs[e].advance_width == 0.0 && (glyphs[e].pos.x - start).abs() < 0.01 && !glyphs[e].chr.is_whitespace() {
+                let lig_end = start + glyphs[k].advance_width;
+                while e < j && glyphs[e].advance_width == 0.0 && (glyphs[e].pos.x - lig_end).abs() < 1.0 && !glyphs[e].chr.is_whitespace() {
                     e += 1;
                 }
-                let end = if e < j { glyphs[e].pos.x } else { glyphs[e - 1].pos.x + glyphs[e - 1].advance_width.max(glyphs[k].advance_width) };
+                let end = if e < j { glyphs[e].pos.x } else { lig_end };
                 let each = (end - start) / (e - k) as f32;
                 for g in &glyphs[k..e] {
                     let gid = f.cmap.glyph(g.chr).unwrap_or(0);
