@@ -25,6 +25,10 @@ and is used as a separate library via craft-dwg. Its source is available at
 https://github.com/storytold/acadrust/tree/468b9d8e317755209020d5d3f2f1c8a76210c47f. The licence text and
 upstream third-party notices are retained in licenses/dwg/.
 
+ShapePilot: a second small dependency is under the Mozilla Public License 2.0 as well: option-ext 0.2.0
+(through dirs-sys and dirs, used by CADCraft's settings code), unmodified; its source is at
+https://crates.io/crates/option-ext/0.2.0. The licence text is at https://mozilla.org/MPL/2.0/.
+
 acadrust's DWG reader and writer include code ported and adapted from ACadSharp
 (https://github.com/DomCR/ACadSharp), Copyright (c) 2021 Albert Domenech, under the MIT License.
 The Mozilla Public License 2.0 text and the upstream third-party notices follow.
