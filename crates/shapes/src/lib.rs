@@ -23,5 +23,6 @@ pub mod stencil;
 pub mod builtin;
 pub mod style;
 pub mod table;
+pub mod versions;
 pub mod visio;
 pub mod visio_out;

@@ -131,6 +131,8 @@ pub struct Files {
     last_lock: f64,
     /// The Visio drawing this one was opened from (not saved as ShapePilot drawing yet).
     pub imported: Option<PathBuf>,
+    /// A version opened to look at: what the title shows ("Plan – Version 0.2 Entwurf").
+    pub view_label: Option<String>,
 }
 
 /// Who has a drawing open, by its lock file.
@@ -394,6 +396,9 @@ impl ShapeApp {
 
     /// The drawing's name: the file name or "Zeichnung1".
     pub(crate) fn doc_name(&self) -> String {
+        if let Some(l) = &self.files.view_label {
+            return l.clone();
+        }
         match (&self.files.path, &self.files.imported) {
             (Some(p), _) => file_name(p),
             (None, Some(v)) => file_name(v),
@@ -436,7 +441,7 @@ impl ShapeApp {
             reports: self.reports.clone(),
             ..Meta::default()
         };
-        Drawing { meta, pages, frames: self.frames.clone(), masters: self.doc_masters.clone() }
+        Drawing { meta, pages, frames: self.frames.clone(), masters: self.doc_masters.clone(), history: Default::default() }
     }
 
     /// What decides whether the drawing changed: everything but the views.
@@ -474,9 +479,12 @@ impl ShapeApp {
     }
 
     /// Put a drawing into the interface.
-    pub(crate) fn load_drawing(&mut self, d: Drawing, path: Option<PathBuf>) {
+    pub(crate) fn load_drawing(&mut self, mut d: Drawing, path: Option<PathBuf>) {
         self.finish_text_edit();
         self.files.imported = None;
+        self.files.view_label = None;
+        self.versions = std::mem::take(&mut d.history);
+        self.versions_win = None;
         let mut max_id = 0;
         self.pages = d
             .pages
@@ -565,7 +573,7 @@ impl ShapeApp {
     pub(crate) fn new_drawing(&mut self) {
         let page = PageFile { name: format!("{}-1", self.t("page.prefix")), settings: self.default_page.clone(), ..PageFile::default() };
         let props = self.new_props();
-        let d = Drawing { meta: Meta { props, ..Meta::default() }, pages: vec![page], frames: Vec::new(), masters: Vec::new() };
+        let d = Drawing { meta: Meta { props, ..Meta::default() }, pages: vec![page], frames: Vec::new(), masters: Vec::new(), history: Default::default() };
         self.load_drawing(d, None);
         self.remove_recovery();
         self.release_lock();
@@ -641,8 +649,23 @@ impl ShapeApp {
             return;
         }
         match doc::load_file(p) {
-            Ok((d, warnings)) => {
+            Ok((mut d, warnings)) => {
+                // A version opened to look at: no file behind the window.
+                if !d.meta.view_only.is_empty() {
+                    let label = d.meta.view_only.clone();
+                    d.history = Default::default();
+                    d.meta.view_only.clear();
+                    self.load_drawing(d, None);
+                    self.release_lock();
+                    self.files.view_label = Some(label.clone());
+                    self.set_status(self.t("ver.viewing").replace("{}", &label));
+                    let _ = std::fs::remove_file(p);
+                    return;
+                }
                 let template = as_template || doc::is_template(p) || d.meta.template;
+                if template {
+                    d.history = Default::default();
+                }
                 self.load_drawing(d, if template { None } else { Some(p.to_path_buf()) });
                 self.remove_recovery();
                 if template {
@@ -840,6 +863,10 @@ impl ShapeApp {
         self.sync_page();
         let mut d = self.drawing();
         d.meta.template = template;
+        // Versions belong to drawings only.
+        if !template {
+            d.history = self.versions.clone();
+        }
         let backup = self.backup_mode();
         if template && let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -852,6 +879,7 @@ impl ShapeApp {
                 } else {
                     self.files.path = Some(path.to_path_buf());
                     self.files.imported = None;
+                    self.files.view_label = None;
                     self.take_lock(path);
                     self.mark_saved();
                     self.add_recent_file(path);
@@ -967,7 +995,8 @@ impl ShapeApp {
             if let Some(dir) = base.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            let d = self.drawing();
+            let mut d = self.drawing();
+            d.history = self.versions.clone();
             if let Ok(bytes) = doc::write(&d) {
                 let _ = doc::save_file(&doc::with_suffix(&base, ".spdx"), &bytes, &doc::Backup::None);
                 let info = serde_json::json!({ "original": self.files.path });

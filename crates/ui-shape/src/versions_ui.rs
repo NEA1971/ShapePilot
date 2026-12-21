@@ -1,0 +1,444 @@
+//! Datei › Versionen (1.18): the drawing's versions, checking and release in one window.
+//! The model is [`crate::versions`]; who did something is the operating system's user.
+
+use egui::{Color32, RichText};
+
+use crate::ShapeApp;
+use crate::i18n::{Lang, tr};
+use crate::versions::{self, Refused, User};
+
+/// What the window asks before doing it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Confirm {
+    Delete(usize),
+    Older(usize),
+    Restore(usize),
+}
+
+/// The open Versions window.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct VersionsWin {
+    /// The selected version (index into the list).
+    pub sel: Option<usize>,
+    pub comment: String,
+    /// Revision list entries for a new draft (default off) and a release (default on).
+    pub rev_draft: bool,
+    pub rev_release: bool,
+    pub confirm: Option<Confirm>,
+    /// Whether the drawing still is the newest version, and when that was last worked out.
+    unchanged: bool,
+    checked_at: f64,
+}
+
+impl VersionsWin {
+    pub(crate) fn new() -> Self {
+        VersionsWin { rev_release: true, ..VersionsWin::default() }
+    }
+}
+
+/// A button the window pressed.
+enum Act {
+    Create,
+    Check,
+    Release,
+    View(usize),
+    Restore(usize),
+    Delete(usize),
+    Older(usize),
+}
+
+/// The user of the operating system: the login and, where the system knows it, the full name.
+pub(crate) fn os_user() -> User {
+    let var = |k: &str| std::env::var(k).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let login = if cfg!(windows) { var("USERNAME") } else { var("USER").or_else(|| var("LOGNAME")) }.unwrap_or_default();
+    let mut name = String::new();
+    // The full name from the password file (the first part of the comment field).
+    if !cfg!(windows)
+        && !login.is_empty()
+        && let Ok(text) = std::fs::read_to_string("/etc/passwd")
+    {
+        for line in text.lines() {
+            let f: Vec<&str> = line.split(':').collect();
+            if f.first() == Some(&login.as_str()) {
+                name = f.get(4).and_then(|g| g.split(',').next()).unwrap_or_default().trim().to_string();
+                break;
+            }
+        }
+    }
+    if name.is_empty() {
+        name = login.clone();
+    }
+    User { login, name }
+}
+
+/// Local date and time as kept with a version ("2026-12-21 14:05").
+fn now() -> String {
+    crate::frames::today_now(crate::frames::DateFmt::Iso).1
+}
+
+fn stamp_text(s: &versions::Stamp) -> String {
+    format!("{}\n{}", s.who(), s.at)
+}
+
+fn note_text(lang: Lang, n: &str) -> String {
+    match n {
+        versions::NOTE_CHECKED_BY_AUTHOR => tr(lang, "ver.note_checked_by_author").to_string(),
+        versions::NOTE_RELEASED_BY_CHECKER => tr(lang, "ver.note_released_by_checker").to_string(),
+        other => other.to_string(),
+    }
+}
+
+impl ShapeApp {
+    pub(crate) fn open_versions(&mut self) {
+        if self.versions_win.is_none() {
+            self.versions_win = Some(VersionsWin::new());
+        }
+    }
+
+    pub(crate) fn versions_window(&mut self, ctx: &egui::Context) {
+        let Some(mut w) = self.versions_win.take() else { return };
+        let lang = self.lang;
+        let english = self.doc.english;
+        let user = os_user();
+        let viewing = self.files.view_label.is_some();
+        // Whether the drawing still is the newest version (once a second is enough here).
+        let t = ctx.input(|i| i.time);
+        if t - w.checked_at > 1.0 || w.checked_at == 0.0 {
+            self.sync_page();
+            w.unchanged = self.versions.unchanged(&self.drawing());
+            w.checked_at = t.max(0.001);
+        }
+        let unchanged = w.unchanged;
+        let mut open = true;
+        let mut act: Option<Act> = None;
+        egui::Window::new(tr(lang, "file.versions").trim_end_matches('…'))
+            .id(egui::Id::new("sp_versions"))
+            .open(&mut open)
+            .collapsible(false)
+            .default_size([760.0, 460.0])
+            .resizable(true)
+            .show(ctx, |ui| {
+                if viewing {
+                    ui.label(tr(lang, "ver.viewing_note"));
+                    return;
+                }
+                let h = &self.versions;
+                // What the drawing is now.
+                let state = match h.newest() {
+                    None => tr(lang, "ver.none").to_string(),
+                    Some(v) => {
+                        let base = tr(lang, "ver.current").replace("{}", &v.label(english));
+                        if unchanged { base } else { format!("{base} – {}", tr(lang, "ver.changed_since")) }
+                    }
+                };
+                ui.label(RichText::new(state).strong());
+                ui.add_space(4.0);
+                egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
+                    egui::Grid::new("sp_versions_grid").striped(true).num_columns(6).spacing([12.0, 4.0]).show(ui, |ui| {
+                        for id in ["ver.col_version", "ver.col_created", "ver.col_comment", "ver.col_checked", "ver.col_released", "ver.col_notes"] {
+                            ui.label(RichText::new(tr(lang, id)).strong());
+                        }
+                        ui.end_row();
+                        // Newest at the top.
+                        for (i, v) in h.versions.iter().enumerate().rev() {
+                            let mut label = RichText::new(v.label(english));
+                            if v.released.is_some() {
+                                label = label.strong();
+                            }
+                            if ui.selectable_label(w.sel == Some(i), label).clicked() {
+                                w.sel = Some(i);
+                            }
+                            ui.label(RichText::new(stamp_text(&v.created)).small());
+                            let comment = [Some(&v.created), v.checked.as_ref(), v.released.as_ref()]
+                                .into_iter()
+                                .flatten()
+                                .map(|s| s.comment.as_str())
+                                .filter(|c| !c.is_empty())
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            ui.label(RichText::new(comment).small());
+                            ui.label(RichText::new(v.checked.as_ref().map(stamp_text).unwrap_or_default()).small());
+                            ui.label(RichText::new(v.released.as_ref().map(stamp_text).unwrap_or_default()).small());
+                            let notes: Vec<String> = v.notes.iter().map(|n| note_text(lang, n)).collect();
+                            ui.label(RichText::new(notes.join("\n")).small().color(Color32::from_rgb(190, 110, 20)));
+                            ui.end_row();
+                        }
+                    });
+                });
+                ui.separator();
+                ui.label(tr(lang, "ver.comment"));
+                ui.add(egui::TextEdit::multiline(&mut w.comment).desired_rows(2).desired_width(f32::INFINITY));
+                let newest = h.newest();
+                let can_check = newest.is_some_and(|v| v.checked.is_none() && v.released.is_none());
+                let can_release = newest.is_some_and(|v| v.checked.is_some() && v.released.is_none()) && unchanged;
+                let why_release = match newest {
+                    None => Refused::NoVersion,
+                    Some(v) if v.released.is_some() => Refused::IsRelease,
+                    Some(v) if v.checked.is_none() => Refused::NotChecked,
+                    _ => Refused::Changed,
+                };
+                ui.horizontal(|ui| {
+                    if ui.button(tr(lang, "ver.create")).on_hover_text(tr(lang, "ver.create_tip")).clicked() {
+                        act = Some(Act::Create);
+                    }
+                    ui.checkbox(&mut w.rev_draft, tr(lang, "ver.in_revisions"));
+                    ui.separator();
+                    let why_check = match newest {
+                        None => Refused::NoVersion,
+                        Some(v) if v.released.is_some() => Refused::IsRelease,
+                        _ => Refused::AlreadyChecked,
+                    };
+                    if ui
+                        .add_enabled(can_check, egui::Button::new(tr(lang, "ver.check")))
+                        .on_hover_text(tr(lang, "ver.check_tip"))
+                        .on_disabled_hover_text(tr(lang, why_check.text_id()))
+                        .clicked()
+                    {
+                        act = Some(Act::Check);
+                    }
+                    ui.separator();
+                    if ui
+                        .add_enabled(can_release, egui::Button::new(tr(lang, "ver.release")))
+                        .on_hover_text(tr(lang, "ver.release_tip"))
+                        .on_disabled_hover_text(tr(lang, why_release.text_id()))
+                        .clicked()
+                    {
+                        act = Some(Act::Release);
+                    }
+                    ui.checkbox(&mut w.rev_release, tr(lang, "ver.in_revisions"));
+                });
+                let sel = w.sel.filter(|i| *i < h.versions.len());
+                let sel_released = sel.and_then(|i| h.versions.get(i)).is_some_and(|v| v.released.is_some());
+                ui.horizontal(|ui| {
+                    let some = sel.is_some();
+                    if ui.add_enabled(some, egui::Button::new(tr(lang, "ver.view"))).on_hover_text(tr(lang, "ver.view_tip")).clicked() {
+                        act = sel.map(Act::View);
+                    }
+                    if ui.add_enabled(some, egui::Button::new(tr(lang, "ver.restore"))).on_hover_text(tr(lang, "ver.restore_tip")).clicked() {
+                        w.confirm = sel.map(Confirm::Restore);
+                    }
+                    if ui
+                        .add_enabled(some && !sel_released, egui::Button::new(tr(lang, "ver.delete")))
+                        .on_disabled_hover_text(tr(lang, if sel_released { "ver.released_kept" } else { "ver.select" }))
+                        .clicked()
+                    {
+                        w.confirm = sel.map(Confirm::Delete);
+                    }
+                    if ui
+                        .add_enabled(sel.is_some_and(|i| i > 0), egui::Button::new(tr(lang, "ver.delete_older")))
+                        .on_hover_text(tr(lang, "ver.delete_older_tip"))
+                        .clicked()
+                    {
+                        w.confirm = sel.map(Confirm::Older);
+                    }
+                });
+                if let Some(c) = w.confirm {
+                    let label = |i: usize| h.versions.get(i).map(|v| v.label(english)).unwrap_or_default();
+                    let q = match c {
+                        Confirm::Delete(i) => tr(lang, "ver.ask_delete").replace("{}", &label(i)),
+                        Confirm::Older(i) => tr(lang, "ver.ask_older").replace("{}", &label(i)),
+                        Confirm::Restore(i) => tr(lang, "ver.ask_restore").replace("{}", &label(i)),
+                    };
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.label(q);
+                        ui.horizontal(|ui| {
+                            if ui.button(tr(lang, "ver.yes")).clicked() {
+                                act = Some(match c {
+                                    Confirm::Delete(i) => Act::Delete(i),
+                                    Confirm::Older(i) => Act::Older(i),
+                                    Confirm::Restore(i) => Act::Restore(i),
+                                });
+                                w.confirm = None;
+                            }
+                            if ui.button(tr(lang, "ver.no")).clicked() {
+                                w.confirm = None;
+                            }
+                        });
+                    });
+                }
+                ui.add_space(4.0);
+                let who = if user.login.is_empty() { tr(lang, "ver.no_user").to_string() } else { format!("{} ({})", user.name, user.login) };
+                ui.label(RichText::new(tr(lang, "ver.user").replace("{}", &who)).small().weak());
+                ui.label(RichText::new(tr(lang, "ver.user_note")).small().weak());
+            });
+        if let Some(a) = act {
+            self.version_act(a, &mut w, &user);
+            w.checked_at = 0.0;
+        }
+        if open {
+            self.versions_win = Some(w);
+        }
+    }
+
+    /// The drawing needs a file before versions go into it.
+    fn version_file(&mut self) -> bool {
+        self.files.path.is_some() || self.save_as()
+    }
+
+    fn version_act(&mut self, act: Act, w: &mut VersionsWin, user: &User) {
+        let lang = self.lang;
+        let at = now();
+        let comment = w.comment.clone();
+        let refused = |app: &mut ShapeApp, r: Refused| app.set_status(tr(lang, r.text_id()).to_string());
+        match act {
+            Act::Create | Act::Check | Act::Release => {
+                if !self.version_file() {
+                    return;
+                }
+                self.sync_page();
+                let mut d = self.drawing();
+                let result = match act {
+                    Act::Create => self.versions.create(&mut d, user, &at, &comment, w.rev_draft).map(Some),
+                    Act::Check => self.versions.check(&mut d, user, &at, &comment).map(|()| None),
+                    _ => self.versions.release(&mut d, user, &at, &comment, w.rev_release).map(Some),
+                };
+                match result {
+                    Ok(made) => {
+                        // The fields of the drawing (title block) show the new values, and the
+                        // version keeps what they show.
+                        self.doc = d.meta.props;
+                        self.refresh_fields();
+                        if let Some(i) = made {
+                            self.sync_page();
+                            let d = self.drawing();
+                            self.versions.retake(i, &d);
+                            w.sel = Some(i);
+                        }
+                        w.comment.clear();
+                        let label = self.versions.newest().map(|v| v.label(self.doc.english)).unwrap_or_default();
+                        let id = match act {
+                            Act::Create => "ver.created",
+                            Act::Check => "ver.checked",
+                            _ => "ver.released",
+                        };
+                        if self.save() {
+                            self.set_status(tr(lang, id).replace("{}", &label));
+                        }
+                    }
+                    Err(r) => refused(self, r),
+                }
+            }
+            Act::View(i) => self.view_version(i),
+            Act::Restore(i) => {
+                if !self.version_file() {
+                    return;
+                }
+                self.sync_page();
+                let now_d = self.drawing();
+                let label = self.versions.versions.get(i).map(|v| v.label(self.doc.english)).unwrap_or_default();
+                let before = tr(lang, "ver.before_restore").replace("{}", &label);
+                let after = tr(lang, "ver.restored_from").replace("{}", &label);
+                let mut history = self.versions.clone();
+                match history.restore(&now_d, i, user, &at, &before, &after) {
+                    Ok(mut back) => {
+                        back.history = history;
+                        let path = self.files.path.clone();
+                        self.load_drawing(back, path);
+                        self.refresh_fields();
+                        self.sync_page();
+                        let d = self.drawing();
+                        let newest = self.versions.versions.len().saturating_sub(1);
+                        self.versions.retake(newest, &d);
+                        self.versions_win = None;
+                        w.sel = Some(newest);
+                        if self.save() {
+                            self.set_status(tr(lang, "ver.restored").replace("{}", &label));
+                        }
+                    }
+                    Err(r) => refused(self, r),
+                }
+            }
+            Act::Delete(i) => match self.versions.delete(i) {
+                Ok(()) => {
+                    w.sel = None;
+                    if self.save() {
+                        self.set_status(tr(lang, "ver.deleted").to_string());
+                    }
+                }
+                Err(r) => refused(self, r),
+            },
+            Act::Older(i) => {
+                let n = self.versions.delete_older(i);
+                w.sel = None;
+                if self.save() {
+                    self.set_status(tr(lang, "ver.deleted_older").replace("{}", &n.to_string()));
+                }
+            }
+        }
+    }
+
+    /// Ansehen: the version in a window of its own, as a copy without a file.
+    fn view_version(&mut self, i: usize) {
+        let lang = self.lang;
+        let Some(mut d) = self.versions.drawing(i) else {
+            self.set_status(tr(lang, "ver.missing").to_string());
+            return;
+        };
+        let label = self.versions.versions.get(i).map(|v| v.label(self.doc.english)).unwrap_or_default();
+        d.meta.view_only = format!("{} – {} {label}", self.doc_name(), tr(lang, "ver.version"));
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("shapepilot-version-{}-{n}.{}", std::process::id(), crate::doc::EXT));
+        match crate::doc::write(&d).map_err(|e| e.to_string()).and_then(|b| std::fs::write(&path, b).map_err(|e| e.to_string())) {
+            Ok(()) => self.requests.spawn.push(Some(path)),
+            Err(e) => self.files.error = Some(format!("{}\n{e}", tr(lang, "ver.view_failed"))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shapes::{Kind, Shape};
+
+    fn user(l: &str) -> User {
+        User { login: l.into(), name: l.to_uppercase() }
+    }
+
+    #[test]
+    fn create_check_release_restore_and_view() {
+        let dir = std::env::temp_dir().join(format!("sp-versions-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("plan.spdx");
+        let mut a = ShapeApp::new("t", Lang::De);
+        a.files.path = Some(file.clone());
+        a.doc.english = false;
+        a.add_shape(Shape::from_drag(0, Kind::Rect, (10.0, 10.0), (40.0, 30.0)), false);
+        let mut w = VersionsWin::new();
+        a.version_act(Act::Create, &mut w, &user("anna"));
+        assert_eq!(a.versions.versions.len(), 1);
+        assert_eq!(a.doc.revision, "0.1 Entwurf");
+        assert_eq!(a.doc.author, "ANNA");
+        // Saved with the version.
+        let (d, _) = crate::doc::load_file(&file).expect("saved");
+        assert_eq!(d.history.versions.len(), 1);
+        assert!(d.history.unchanged(&d));
+        a.version_act(Act::Check, &mut w, &user("bert"));
+        assert_eq!(a.doc.checker, "BERT");
+        a.version_act(Act::Release, &mut w, &user("carl"));
+        assert_eq!(a.versions.versions.len(), 2);
+        assert_eq!(a.doc.revision, "1.0");
+        assert_eq!(a.doc.approved, "CARL");
+        assert_eq!(a.doc.revisions.last().map(|r| r.version.as_str()), Some("1.0"));
+        // A change after the release: a new draft is needed before the next release.
+        a.add_shape(Shape::from_drag(0, Kind::Ellipse, (50.0, 10.0), (70.0, 30.0)), false);
+        a.version_act(Act::Create, &mut w, &user("anna"));
+        assert_eq!(a.doc.revision, "1.1");
+        let shapes_now = a.shapes.len();
+        // Back to 0.1: the drawing shows one shape again, 0.1 comes back as 1.2.
+        a.version_act(Act::Restore(0), &mut w, &user("anna"));
+        assert_eq!(a.shapes.len(), shapes_now - 1);
+        assert_eq!(a.versions.newest().map(|v| v.label(false)), Some("1.2".to_string()));
+        assert!(a.files.path.as_deref() == Some(file.as_path()));
+        // Ansehen: a copy in a new window, without file and without versions.
+        a.view_version(0);
+        let Some(Some(p)) = a.requests.spawn.last().cloned() else { panic!("no window asked for") };
+        let mut b = ShapeApp::new("t", Lang::De);
+        b.open_path(&p, false);
+        assert!(b.files.path.is_none() && b.versions.is_empty());
+        assert!(b.files.view_label.as_deref().is_some_and(|l| l.contains("0.1 Entwurf")), "{:?}", b.files.view_label);
+        assert!(!p.exists(), "the copy is gone once read");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

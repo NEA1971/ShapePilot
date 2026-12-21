@@ -29,6 +29,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("file.page_setup", "file-cog"),
     c("file.print", "printer"),
     c("file.properties", "info"),
+    c("file.versions", "file-clock"),
     c("file.exit", "log-out"),
     // Clipboard and editing
     c("edit.paste", "clipboard-paste"),
@@ -423,6 +424,7 @@ pub fn is_active(id: &str) -> bool {
                 | "draw.line"
                 | "tools.snap"
                 | "file.properties"
+                | "file.versions"
                 | "insert.page"
                 | "insert.picture"
                 | "insert.logo"
@@ -749,6 +751,7 @@ pub const BACKSTAGE: &[Option<&str>] = &[
     Some("view.preview"),
     Some("file.print"),
     Some("file.properties"),
+    Some("file.versions"),
     None,
     Some("tools.options"),
     Some("help.updates"),
@@ -789,6 +792,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("file.print"),
             S,
             M("file.properties"),
+            M("file.versions"),
             S,
             M("file.exit"),
         ],

@@ -170,7 +170,7 @@ fn free_name(base: &str, taken: &[String]) -> String {
 /// others come with a free id; named views get free ids; page names and shape names that are
 /// taken get "(2)".
 pub(crate) fn prepare(have: &Have, inc: Drawing) -> Prepared {
-    let Drawing { meta, mut pages, frames, masters } = inc;
+    let Drawing { meta, mut pages, frames, masters, .. } = inc;
     let mut out = Prepared::default();
     // Styles, by name.
     let mut style_map: Vec<(u32, u32)> = Vec::new();
@@ -542,7 +542,7 @@ impl ShapeApp {
             data_sets: d.meta.data_sets.iter().filter(|s| sets.contains(&s.id)).cloned().collect(),
             ..Meta::default()
         };
-        (Drawing { meta, pages, frames: d.frames.clone(), masters: used_masters }, extra)
+        (Drawing { meta, pages, frames: d.frames.clone(), masters: used_masters, history: Default::default() }, extra)
     }
 
     /// Take pages in: they go before page `at`, the first of them becomes the active page.

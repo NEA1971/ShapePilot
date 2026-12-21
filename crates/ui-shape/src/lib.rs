@@ -43,6 +43,7 @@ mod pageturn;
 mod emfview;
 mod fxhelp;
 mod handbook;
+mod versions_ui;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::emf;
@@ -64,6 +65,7 @@ pub use cadcraft_shapes::shapes;
 pub use cadcraft_shapes::stencil;
 pub use cadcraft_shapes::style;
 pub use cadcraft_shapes::table;
+pub use cadcraft_shapes::versions;
 pub use cadcraft_shapes::visio;
 mod pages;
 mod pictures;
@@ -219,6 +221,9 @@ pub struct ShapeApp {
     bg_drag: Option<background::BgDrag>,
     bg_measure: Option<Vec<shapes::P>>,
     props_dlg: Option<frames::DocProps>,
+    /// The drawing's versions and the Versions window.
+    versions: versions::History,
+    versions_win: Option<versions_ui::VersionsWin>,
     /// Shapes of the active page, its undo history, the selected shape ids.
     shapes: Vec<shapes::Shape>,
     history: shapes::History,
@@ -401,6 +406,8 @@ impl ShapeApp {
             bg_drag: None,
             bg_measure: None,
             props_dlg: None,
+            versions: versions::History::default(),
+            versions_win: None,
             shapes: Vec::new(),
             history: shapes::History::default(),
             sel: Vec::new(),
@@ -717,6 +724,7 @@ impl ShapeApp {
         self.turn_window(ui.ctx());
         self.background_windows(ui.ctx());
         self.props_dialog(ui.ctx());
+        self.versions_window(ui.ctx());
         self.color_dialog(ui.ctx());
         self.file_windows(ui.ctx());
         self.output_windows(ui.ctx());
@@ -1128,6 +1136,7 @@ impl ShapeApp {
             "insert.drawio" => self.insert_drawio(),
             "page.frame" => self.open_setup(false),
             "file.properties" => self.props_dlg = Some(self.doc.clone()),
+            "file.versions" => self.open_versions(),
             "view.zoom_in" => self.zoom_center(1.25),
             "view.zoom_out" => self.zoom_center(0.8),
             "view.zoom_100" => self.canvas.view.zoom = page::ZOOM_100,

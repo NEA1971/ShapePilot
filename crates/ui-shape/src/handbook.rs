@@ -29,6 +29,7 @@ const FILES: &[&str] = &[
     include_str!("../handbook/de/13-drucken-pdf.md"),
     include_str!("../handbook/de/14-visio-drawio.md"),
     include_str!("../handbook/de/15-einstellungen-tasten.md"),
+    include_str!("../handbook/de/16-versionen.md"),
     include_str!("../handbook/de/20-anhang-a.md"),
     include_str!("../handbook/de/21-anhang-b.md"),
     include_str!("../handbook/de/22-anhang-c.md"),
@@ -1197,7 +1198,7 @@ mod tests {
     fn the_manual_reads() {
         let b = book();
         let numbered: Vec<u32> = b.iter().filter_map(|c| c.number).collect();
-        assert_eq!(numbered, (1..=15).collect::<Vec<_>>());
+        assert_eq!(numbered, (1..=16).collect::<Vec<_>>());
         assert!(b.iter().filter(|c| c.number.is_none()).count() >= 5, "foreword and appendices");
         // Sections are numbered under their chapter, appendices not at all.
         let s = sections();

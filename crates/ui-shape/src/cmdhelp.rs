@@ -16,6 +16,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("file.page_setup", "Stellt Papierformat, Ausrichtung, Maßstab und Einheiten der Seite ein.", "Sets the paper size, orientation, scale and units of the page."),
     ("file.print", "Druckt die Zeichnung; Drucker, Papier und Seiten werden im Druckdialog gewählt.", "Prints the drawing; printer, paper and pages are chosen in the print dialog."),
     ("file.properties", "Zeigt und ändert die Eigenschaften der Zeichnung (Titel, Autor, Zeichnungsnummer usw.).", "Shows and changes the properties of the drawing (title, author, drawing number and so on)."),
+    ("file.versions", "Versionen der Zeichnung anlegen, prüfen, freigeben, ansehen, wiederherstellen und löschen.", "Creates, checks, releases, shows, restores and deletes versions of the drawing."),
     ("file.exit", "Beendet ShapePilot; ungespeicherte Änderungen werden vorher abgefragt.", "Quits ShapePilot; unsaved changes are asked about first."),
     // Bearbeiten
     ("edit.paste", "Fügt den Inhalt der Zwischenablage ein: Shapes, Text oder ein Bild.", "Pastes the contents of the clipboard: shapes, text or a picture."),
@@ -251,6 +252,11 @@ pub fn describe(lang: crate::Lang, id: &str) -> &'static str {
 
 /// Longer explanations for the commands that need more than one sentence (German, English).
 pub const LONG: &[(&str, &str, &str)] = &[
+    (
+        "file.versions",
+        "Eine Version ist ein gespeicherter Stand in der Zeichnungsdatei. Entwürfe zählen hinter dem Punkt (0.1, 0.2 …, vor der ersten Freigabe mit „Entwurf“), eine Freigabe bekommt die nächste ganze Zahl (1.0). Freigeben geht nur für eine geprüfte Version, die die Zeichnung noch unverändert zeigt. Wer anlegt, prüft und freigibt, kommt vom Betriebssystem; ist der Prüfer der Autor oder der Freigeber der Prüfer, steht ein Hinweis dabei. Freigaben lassen sich nicht löschen.",
+        "A version is a stored state in the drawing file. Drafts count after the point (0.1, 0.2 …, with “draft” before the first release), a release gets the next whole number (1.0). Only a checked version that the drawing still shows unchanged can be released. Who creates, checks and releases comes from the operating system; when the checker is the author or the releaser the checker, a note is kept. Releases cannot be deleted.",
+    ),
     (
         "edit.series",
         "Für Raster gibst du Zeilen, Spalten und ihre Abstände an, für den Kreis Anzahl, Mittelpunkt und Winkel. Mehr Möglichkeiten (entlang einer Linie, Objekte mitdrehen, Vorschau) bietet „Reihe…“ unter Shape › Ausrichten und Verteilen. Rückgängig nimmt alle Kopien in einem Schritt zurück.",

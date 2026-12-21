@@ -2,13 +2,14 @@
 
 ShapePilot ist ein Zeichenprogramm für technische Schemata, Pläne und Diagramme. Es arbeitet wie Visio mit Shapes, Schablonen und Verbindern und rechnet dabei mit der Genauigkeit eines CAD-Programms: Jede Lage und jede Größe lässt sich in Millimetern eingeben, Linien fangen an Rastern, Ecken und Konstruktionslinien, und eine Zeichnung hat einen echten Maßstab.
 
-Das Handbuch beschreibt den Stand der Version 1.17. Es ist so aufgebaut, dass du es von vorne lesen kannst, eignet sich aber auch zum Nachschlagen:
+Das Handbuch beschreibt den Stand der Version 1.18. Es ist so aufgebaut, dass du es von vorne lesen kannst, eignet sich aber auch zum Nachschlagen:
 
 - **Kapitel 1 und 2** führen in ShapePilot ein: die erste Zeichnung und die Oberfläche.
 - **Kapitel 3 bis 8** behandeln das Zeichnen selbst: Shapes, Schablonen, Gruppen, Verbinder, Text und Formate.
 - **Kapitel 9 und 10** beschreiben, wie eine Zeichnung aus mehreren Seiten aufgebaut wird und wie Rahmen und Schriftfeld entstehen.
 - **Kapitel 11 und 12** zeigen, wie Shapes Daten tragen, mit Formeln rechnen und daraus Berichte und Stücklisten entstehen.
 - **Kapitel 13 bis 15** behandeln Drucken und PDF, den Austausch mit Visio und draw.io sowie die Einstellungen.
+- **Kapitel 16** beschreibt Versionen, Prüfung und Freigabe.
 - **Die Anhänge** enthalten die vollständige Befehlsreferenz, die Formelreferenz, alle Tastenkombinationen und eine Kurzreferenzkarte zum Ausdrucken.
 
 ## Schreibweisen {.unnumbered}

@@ -56,11 +56,14 @@ pub struct Meta {
     /// The drawing's reports.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reports: Vec<crate::table::ReportDef>,
+    /// A version opened to look at ("Version 0.2 Entwurf"): the window holds no file.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub view_only: String,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new(), styles: Vec::new(), protect: false, data_sets: Vec::new(), reports: Vec::new() }
+        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new(), styles: Vec::new(), protect: false, data_sets: Vec::new(), reports: Vec::new(), view_only: String::new() }
     }
 }
 
@@ -83,6 +86,8 @@ pub struct Drawing {
     pub frames: Vec<FrameTemplate>,
     /// The document stencil: masters used in the drawing.
     pub masters: Vec<Master>,
+    /// The drawing's versions ([`crate::versions`]).
+    pub history: crate::versions::History,
 }
 
 fn page_name(i: usize) -> String {
@@ -106,6 +111,26 @@ pub fn write(d: &Drawing) -> Result<Vec<u8>, String> {
     }
     part("frames.json", json(&d.frames)?)?;
     part("masters.json", json(&d.masters)?)?;
+    // The versions: their list and the parts they use.
+    if !d.history.versions.is_empty() || d.history.last != (0, 0) {
+        part("versions.json", json(&d.history)?)?;
+        for k in d.history.used_blobs() {
+            if let Some(text) = d.history.blobs.get(&k)
+                && crate::versions::valid_key(&k)
+            {
+                part(&format!("versions/{k}.json"), text.clone())?;
+            }
+        }
+    }
+    let mut ids = media_ids(d);
+    ids.extend(d.history.media());
+    crate::media::write_zip(&mut z, &ids)?;
+    let cur = z.finish().map_err(|e| e.to_string())?;
+    Ok(cur.into_inner())
+}
+
+/// The pictures the drawing shows: on shapes and masters, behind pages and the logo.
+pub fn media_ids(d: &Drawing) -> std::collections::BTreeSet<String> {
     let mut ids = crate::media::used(d.pages.iter().flat_map(|p| p.shapes.iter()).chain(d.masters.iter().map(|m| &m.shape)));
     // Pictures behind pages.
     for p in &d.pages {
@@ -117,9 +142,7 @@ pub fn write(d: &Drawing) -> Result<Vec<u8>, String> {
     if crate::media::get(&d.meta.props.logo).is_some() {
         ids.insert(d.meta.props.logo.clone());
     }
-    crate::media::write_zip(&mut z, &ids)?;
-    let cur = z.finish().map_err(|e| e.to_string())?;
-    Ok(cur.into_inner())
+    ids
 }
 
 /// Indented JSON.
@@ -182,8 +205,26 @@ pub fn read(bytes: &[u8]) -> Result<(Drawing, Vec<String>), String> {
         m.shape.sanitize();
     }
     meta.current = meta.current.min(pages.len() - 1);
+    // The versions; a version whose parts are missing is dropped with a warning.
+    let mut history: crate::versions::History = text("versions.json").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    history.sanitize();
+    for k in history.used_blobs() {
+        if crate::versions::valid_key(&k)
+            && let Some(t) = text(&format!("versions/{k}.json"))
+        {
+            history.blobs.insert(k, t);
+        }
+    }
+    let before = history.versions.len();
+    let blobs = history.blobs.clone();
+    history.versions.retain(|v| {
+        std::iter::once(&v.parts.meta).chain(&v.parts.pages).chain([&v.parts.frames, &v.parts.masters]).all(|k| blobs.contains_key(k))
+    });
+    if history.versions.len() < before {
+        warnings.push(format!("versions:{}", before - history.versions.len()));
+    }
     crate::media::read_zip(&mut z);
-    Ok((Drawing { meta, pages, frames, masters }, warnings))
+    Ok((Drawing { meta, pages, frames, masters, history }, warnings))
 }
 
 /// Where the copy of the previous version goes when saving.
@@ -297,7 +338,7 @@ mod tests {
         let mut meta = Meta { program: "ShapePilot test".into(), current: 1, ..Meta::default() };
         meta.props.title = "Titel".into();
         let masters = crate::stencil::builtin(false).remove(1).masters.into_iter().take(2).collect();
-        Drawing { meta, pages: vec![p1, p2], frames: FrameTemplate::presets().into_iter().take(2).collect(), masters }
+        Drawing { meta, pages: vec![p1, p2], frames: FrameTemplate::presets().into_iter().take(2).collect(), masters, history: Default::default() }
     }
 
     #[test]
@@ -312,6 +353,38 @@ mod tests {
         assert_eq!(r.meta.props, d.meta.props);
         assert_eq!(r.meta.current, 1);
         assert_eq!(r.meta.pages, vec!["pages/seite-1.json".to_string(), "pages/seite-2.json".to_string()]);
+    }
+
+    #[test]
+    fn versions_are_kept_in_the_file() {
+        let mut d = sample();
+        let u = crate::versions::User { login: "anna".into(), name: "Anna".into() };
+        let mut h = crate::versions::History::default();
+        h.create(&mut d, &u, "2026-12-21 10:00", "erste", true).ok();
+        d.pages[1].name = "Neu".into();
+        h.create(&mut d, &u, "2026-12-21 11:00", "zweite", false).ok();
+        h.check(&mut d, &crate::versions::User { login: "bert".into(), name: "Bert".into() }, "2026-12-21 12:00", "").ok();
+        d.history = h;
+        let bytes = write(&d).unwrap_or_default();
+        let (r, w) = read(&bytes).unwrap_or_default();
+        assert!(w.is_empty(), "{w:?}");
+        assert_eq!(r.history, d.history);
+        assert_eq!(r.history.drawing(0).map(|x| x.pages[1].name.clone()), Some("Seite 2".to_string()));
+        assert!(r.history.unchanged(&r));
+        // A version whose part is gone is dropped with a warning; the drawing still opens.
+        let mut z = zip::ZipArchive::new(Cursor::new(bytes)).expect("zip");
+        let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let gone = format!("versions/{}.json", d.history.versions[0].parts.pages[1]);
+        for i in 0..z.len() {
+            let Ok(f) = z.by_index_raw(i) else { continue };
+            if f.name().ok().as_deref() != Some(gone.as_str()) {
+                let _ = out.raw_copy_file(f);
+            }
+        }
+        let bytes = out.finish().map(Cursor::into_inner).unwrap_or_default();
+        let (r, w) = read(&bytes).unwrap_or_default();
+        assert_eq!(r.history.versions.len(), 1);
+        assert_eq!(w, vec!["versions:1".to_string()]);
     }
 
     #[test]

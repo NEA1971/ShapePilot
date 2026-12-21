@@ -2106,7 +2106,7 @@ pub fn import_vsdx(bytes: &[u8], page: &crate::page::PageSettings, picture: &str
         stencil.iter_mut().for_each(|m| fix(&mut m.shape));
     }
     let meta = crate::doc::Meta { pages: Vec::new(), styles: styles_of(cx.doc), ..crate::doc::Meta::default() };
-    Ok((crate::doc::Drawing { meta, pages: out, frames: Vec::new(), masters: stencil }, rep))
+    Ok((crate::doc::Drawing { meta, pages: out, frames: Vec::new(), masters: stencil, history: Default::default() }, rep))
 }
 
 #[cfg(test)]
