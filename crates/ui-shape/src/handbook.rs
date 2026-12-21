@@ -1264,23 +1264,6 @@ mod tests {
                 crate::output::write_pdf(defs, out, craft_pdf::write::Metadata::default(), crate::output::ColorMode::Color, &[]).unwrap_or_default();
         });
         assert!(n > 40, "{n} pages");
-        // TEMP: the PDF into the CI log for a look.
-        {
-            use std::io::Write;
-            const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-            let mut out = String::from("\nSPPDF-BEGIN\n");
-            for (k, c) in bytes.chunks(3).enumerate() {
-                let v = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
-                for i in 0..4 {
-                    out.push(if i <= c.len() { char::from(T[((v >> (18 - 6 * i)) & 63) as usize]) } else { '=' });
-                }
-                if k % 19 == 18 {
-                    out.push('\n');
-                }
-            }
-            out.push_str("\nSPPDF-END\n");
-            let _ = std::io::stdout().write_all(out.as_bytes());
-        }
         assert!(bytes.starts_with(b"%PDF") && bytes.len() > 50_000, "{}", bytes.len());
     }
 }
