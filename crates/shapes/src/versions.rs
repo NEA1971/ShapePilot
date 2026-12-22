@@ -719,6 +719,8 @@ fn normal_text(d: &Drawing) -> String {
     p.revision.clear();
     p.revisions.clear();
     p.oldest_top = false;
+    // What the spell check takes as right is no change of the drawing.
+    p.words.clear();
     // Field values (a title block showing the revision, the date …) follow the drawing; only
     // the fields themselves count.
     let mut pages: Vec<PageFile> = d.pages.iter().map(|p| PageFile { view: None, ..p.clone() }).collect();
@@ -733,6 +735,7 @@ fn normal_text(d: &Drawing) -> String {
 
 /// Field values of `s` and its members as one placeholder each.
 fn blank_fields(s: &mut crate::shapes::Shape, depth: usize) {
+    s.spell.clear();
     if s.rich.has_fields() {
         let mut text = s.text.clone();
         s.rich.refresh_fields(&mut text, &|_| "\u{1}".to_string());

@@ -87,6 +87,7 @@ impl ShapeApp {
                     self.menu_cmd(ui, "insert.hyperlink", &mut chosen);
                 });
             }
+            self.spell_language_menu(ui);
             ui.separator();
             for c in ["format.behavior", "format.double_click", "format.protection", "format.special"] {
                 self.menu_cmd(ui, c, &mut chosen);

@@ -101,6 +101,69 @@ Was ein Doppelklick auf ein Shape bewirkt, legt **Objekteigenschaften › Doppel
 
 **Ersetzen…** ([Strg]+[Alt]+[F]) ersetzt den gefundenen Text – einzeln oder mit **Alle ersetzen**, auf der Seite, auf allen Seiten oder in der **Auswahl**. Suchen und Ersetzen erfassen auch die Eigenschaften der Zeichnung (Zeichnungskopf); Treffer dort werden mit dem Namen des Felds gemeldet.
 
+## Rechtschreibung
+
+ShapePilot prüft die Rechtschreibung, während du arbeitest. Ein falsch geschriebenes Wort bekommt eine rote Wellenlinie, im Textfeld beim Schreiben und auf dem Blatt. Die Wellenlinien gibt es nur auf dem Bildschirm, nie im Druck, im PDF oder in einem Export. Automatisch geändert wird nichts.
+
+### So geht's: ein einzelnes Wort berichtigen
+
+1. Klicke mit der rechten Maustaste auf das unterstrichene Wort, auf dem Blatt oder im geöffneten Text.
+2. Oben im Menü stehen die Vorschläge. Ein Klick setzt das Wort ein; auf dem Blatt nimmt [Strg]+[Z] die Änderung zurück.
+3. Ist das Wort richtig, hilft einer der Einträge darunter:
+    - **Ignorieren:** diese eine Stelle nicht mehr melden.
+    - **Alle ignorieren:** das Wort nicht mehr melden, bis du ShapePilot beendest.
+    - **Zum Wörterbuch hinzufügen:** das Wort ist ab jetzt in allen deinen Zeichnungen richtig.
+    - **Als Projektwort in die Zeichnung:** das Wort ist in dieser Zeichnung richtig, auch bei Kollegen, die sie öffnen.
+
+### So geht's: die ganze Zeichnung prüfen
+
+1. Wähle **Start › Prüfen › Rechtschreibung…** ([Umschalt]+[F7]), im klassischen Menü **Extras › Rechtschreibung…**.
+2. Das Fenster springt zum ersten Fehler, zeigt die Seite, markiert das Shape und nennt darunter Vorschläge.
+3. Wähle einen Vorschlag oder schreibe die richtige Fassung in das Feld **Ändern in**. **Ändern** berichtigt diese Stelle, **Alle ändern** dasselbe falsche Wort in der ganzen Zeichnung.
+4. So geht es durch alle Seiten und zum Schluss durch den Zeichnungskopf, bis das Fenster meldet, dass die Prüfung abgeschlossen ist.
+
+Du kannst dabei weiterzeichnen; das Fenster bleibt offen und sucht danach neu.
+
+### Was geprüft wird
+
+| Geprüft | Nicht geprüft |
+|---|---|
+| Texte von Shapes, Verbindern und Gruppen, Textfelder, Tabellen | Werte von Textfeldern (Einfügen › Feld), Formeln, Shape-Daten |
+| Zeichnungskopf: Titel, Untertitel, Dokumentenart, rechtlicher Hinweis, Beschreibungen der Revisionsliste | Namen, Nummern und Daten im Zeichnungskopf sowie die festen Beschriftungen des Schriftfelds |
+| | Shapes auf ausgeblendeten Ebenen, Webadressen, E-Mail-Adressen, Dateinamen |
+| | Wörter in Großbuchstaben (SCADA) und Wörter mit Ziffern (S7-1500) – beides lässt sich in den Einstellungen ändern |
+
+Texte, die gegen Änderungen geschützt sind, bekommen auf dem Blatt eine Wellenlinie, das Fenster bietet sie aber nicht an und nennt am Ende ihre Zahl.
+
+Im Deutschen gelten zusammengesetzte Wörter als richtig, wenn ihre Teile im Wörterbuch stehen: „Leittechnikraum“ oder „Weichenheizungssteuerung“. Liegt ein bekanntes Wort nur einen Buchstaben daneben, meldet ShapePilot trotzdem einen Fehler. Eine seltene Zusammensetzung kann deshalb einmal zu Unrecht markiert sein; nimm sie dann ins Wörterbuch auf.
+
+### Sprache
+
+Geprüft wird in der Sprache der Zeichnung (**Datei › Eigenschaften…**): Deutsch oder Englisch. Ob britisches oder amerikanisches Englisch gilt, steht in **Extras › Einstellungen… › Rechtschreibung**.
+
+Für einzelne Shapes wählst du die Sprache im Kontextmenü unter **Objekteigenschaften › Rechtschreibung**: **Wie die Zeichnung**, **Deutsch**, **Englisch (britisch)**, **Englisch (amerikanisch)** oder **Nicht prüfen**. Bei einer Gruppe gilt die Wahl für alle Mitglieder.
+
+### Eigene Wörter
+
+Die Listen stehen in **Extras › Einstellungen… › Rechtschreibung › Eigene Wörter**:
+
+- **Mein Wörterbuch** gilt für alle Zeichnungen auf diesem Rechner. **Wörterbuch exportieren…** schreibt es in eine Textdatei mit einem Wort je Zeile, **Wörterbuch importieren…** übernimmt die Wörter einer solchen Datei zu den eigenen dazu – so geht es an Kollegen.
+- **Wörter dieser Zeichnung** werden in der Zeichnung gespeichert und reisen mit ihr.
+
+### LanguageTool
+
+Das eingebaute Wörterbuch arbeitet ohne Netz und prüft nur die Rechtschreibung. Wer auch Grammatik prüfen möchte, trägt unter **Extras › Einstellungen… › Rechtschreibung › LanguageTool** einen LanguageTool-Dienst ein: einen selbst betriebenen Server oder einen Clouddienst. Grammatikfehler bekommen eine blaue Wellenlinie.
+
+> **Wichtig:** Die Texte der Zeichnung werden an diesen Dienst gesendet. Ob das bei deinen Zeichnungen erlaubt ist, entscheidest du nach den Regeln deiner Firma. Gesendet werden nur die Texte und ihre Sprache – keine Dateinamen, keine Shape-Daten und keine Feldwerte.
+
+1. Trage die **Adresse des Servers** ein, zum Beispiel http://192.168.1.10:8010. **Benutzername** und **API-Schlüssel** braucht nur, wer ein Premium-Konto bei LanguageTool hat; der Schlüssel liegt unverschlüsselt in den Einstellungen auf diesem Rechner.
+2. **Verbindung testen** zeigt, ob der Dienst antwortet und welche Version dort läuft.
+3. **OK** oder **Übernehmen** schaltet um: Ab jetzt prüft dieser Dienst statt des eingebauten Wörterbuchs.
+
+Ist der Dienst nicht erreichbar, prüft das eingebaute Wörterbuch und die Statuszeile meldet es; nach einer Minute versucht ShapePilot es wieder. Deine eigenen Wörter gelten in jedem Fall.
+
+Der kostenlose öffentliche Dienst (https://api.languagetool.org, siehe languagetool.org) erlaubt keine laufende Prüfung. Mit dieser Adresse fragt ShapePilot nur, wenn du das Fenster **Rechtschreibung** öffnest; vorher gibt es keine Wellenlinien. Große Zeichnungen brauchen dort etwas Zeit, weil der Dienst nur eine begrenzte Menge Text je Minute annimmt.
+
 ## Text schützen
 
 Soll ein Text nicht versehentlich geändert werden, schaltest du in **Objekteigenschaften › Schutz** den Schutz für **Text** ein. Ein Doppelklick öffnet den Text dann nicht mehr; die Statuszeile meldet den Schutz.

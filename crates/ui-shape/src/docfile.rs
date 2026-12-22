@@ -313,6 +313,7 @@ impl ShapeApp {
     pub fn set_data_dir(&mut self, dir: Option<PathBuf>) {
         self.files.data_dir = dir;
         self.load_recent();
+        self.load_own_words();
     }
 
     fn recent_file(&self) -> Option<PathBuf> {

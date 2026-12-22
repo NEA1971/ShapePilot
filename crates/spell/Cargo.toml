@@ -1,0 +1,17 @@
+[package]
+name = "shapepilot-spell"
+description = "ShapePilot: spell checking with built-in dictionaries and through a LanguageTool server (no egui)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The packed word lists (Unlicense OR MIT).
+fst = "0.4"
+serde = { workspace = true }
+serde_json = { workspace = true }

@@ -174,6 +174,7 @@ impl ShapeApp {
                 self.paint_grid(&painter, canvas, center);
             }
             self.paint_shapes(&painter, center);
+            self.paint_spelling(&painter, center);
             let (pw, ph) = size;
             let a = self.canvas.view.to_screen(center, (0.0, ph));
             let b = self.canvas.view.to_screen(center, (pw, 0.0));
@@ -395,6 +396,7 @@ impl ShapeApp {
             let stack: Vec<u64> = all.iter().copied().filter(|id| self.shapes.iter().any(|s| s.id == *id && self.pickable(s))).collect();
             self.tsheet.menu_locked = if stack.is_empty() { all.iter().copied().find(|id| self.shapes.iter().any(|s| s.id == *id && s.lock.select && self.page.layers.visible(&s.layers))) } else { None };
             self.canvas.menu_obj = !stack.is_empty();
+            self.spell_at(ui, center, if free { pointer } else { None });
             // Form bearbeiten: the menu of a point or an edge of the edited shape.
             self.pt_menu = None;
             if self.pts_tool
@@ -417,6 +419,7 @@ impl ShapeApp {
             if self.pts_tool && self.edit_point_menu(ui) {
                 return;
             }
+            self.spell_menu(ui);
             if self.canvas.menu_obj && !self.sel.is_empty() {
                 self.object_menu(ui);
                 return;

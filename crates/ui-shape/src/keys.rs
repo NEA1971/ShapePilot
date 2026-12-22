@@ -159,6 +159,7 @@ pub fn default_key(id: &str) -> Option<&'static str> {
         "page.next" => "Ctrl+PageDown",
         "snap.enabled" => "F3",
         "view.grid" => "F7",
+        "tools.spell" => "Shift+F7",
         "draw.ortho" => "F8",
         "snap.to_grid" => "F9",
         "draw.polar" => "F10",

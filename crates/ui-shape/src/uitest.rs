@@ -749,3 +749,79 @@ fn esc_ends_the_stamp_and_clears_its_hint() {
     assert!(h.app.opsui.tool.is_none(), "Esc ends the stamp");
     assert!(h.app.status.is_none(), "and its hint goes");
 }
+
+/// Wait until the page is checked in the background.
+fn checked(h: &mut H) {
+    for _ in 0..400 {
+        h.t += 0.5;
+        h.frame(vec![]);
+        if h.app.spell_marks(&h.ctx.clone()) > 0 {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_right_click_on_a_misspelled_word_offers_better_ones() {
+    let mut h = H::new();
+    h.app.doc.english = false;
+    let mut s = Shape::from_drag(0, Kind::Rect, (20.0, 20.0), (100.0, 60.0));
+    s.text = "Schaltschrnak".into();
+    s.style.text.size_pt = 24.0;
+    let id = h.add(s);
+    checked(&mut h);
+    assert_eq!(h.app.spell_marks(&h.ctx.clone()), 1);
+    h.right_click(h.at((60.0, 40.0)));
+    assert!(h.menu_open());
+    assert_eq!(h.app.spell_offer(), Some("Schaltschrank".to_string()));
+    h.esc();
+    // Beside the word the menu has no suggestions.
+    h.right_click(h.at((25.0, 25.0)));
+    assert_eq!(h.app.spell_offer(), None);
+    h.esc();
+    // The same while the text is being edited.
+    h.app.start_text_edit(id);
+    for _ in 0..6 {
+        h.t += 0.5;
+        h.frame(vec![]);
+    }
+    h.right_click(h.at((60.0, 40.0)));
+    assert!(h.menu_open(), "the menu over the editor");
+    assert_eq!(h.app.spell_offer(), Some("Schaltschrank".to_string()));
+    h.esc();
+    assert!(!h.menu_open());
+    // Undo and the marks: a corrected word is not marked any more.
+    h.app.finish_text_edit();
+    if let Some(s) = h.app.shapes.iter_mut().find(|s| s.id == id) {
+        s.text = "Schaltschrank".into();
+    }
+    for _ in 0..40 {
+        h.t += 0.5;
+        h.frame(vec![]);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(h.app.spell_marks(&h.ctx.clone()), 0);
+}
+
+#[test]
+fn shift_f7_opens_the_spelling_window() {
+    let mut h = H::new();
+    h.app.doc.english = false;
+    let mut s = Shape::from_drag(0, Kind::Rect, (20.0, 20.0), (100.0, 60.0));
+    s.text = "Fehlre".into();
+    h.add(s);
+    let grid = h.app.toggles.contains("view.grid");
+    let m = Modifiers::SHIFT;
+    h.frame(vec![Event::ModifiersChanged(m), Event::Key { key: egui::Key::F7, physical_key: None, pressed: true, repeat: false, modifiers: m }]);
+    h.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    assert_eq!(h.app.toggles.contains("view.grid"), grid, "F7 alone is the grid");
+    for _ in 0..200 {
+        h.frame(vec![]);
+        if h.app.spell_window_word().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(h.app.spell_window_word().as_deref(), Some("Fehlre"));
+}

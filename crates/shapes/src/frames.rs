@@ -442,6 +442,9 @@ pub struct DocProps {
     /// Language of the printed texts (title block labels).
     pub english: bool,
     pub date_fmt: DateFmt,
+    /// Words of the project that the spell check takes as right (1.20).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<String>,
 }
 
 /// One entry of the revision list.

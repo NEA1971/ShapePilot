@@ -28,6 +28,14 @@ Diese Einstellungen gehören zur offenen Zeichnung. **Als Vorgabe speichern** ma
 - **Zeichnungsschutz:** Formatvorlagen und Ebenen schützen (Kapitel 8); mit Kennwort zum Schützen braucht das Abschalten das Kennwort (Kapitel 18).
 - **Zeichnungssprache und Datum:** Sprache und Datumsformat für neue Zeichnungen; für die offene Zeichnung unter **Datei › Eigenschaften…** (Kapitel 10).
 
+## Rechtschreibung
+
+- **Prüfung:** die Prüfung während der Eingabe und die Wellenlinien an- oder abschalten, Wörter in Großbuchstaben und mit Ziffern auslassen, britisches oder amerikanisches Englisch.
+- **LanguageTool:** Adresse, Benutzername und API-Schlüssel eines LanguageTool-Dienstes, **Verbindung testen**. Ohne Adresse prüft das eingebaute Wörterbuch.
+- **Eigene Wörter:** das eigene Wörterbuch und die Wörter der Zeichnung ansehen, ergänzen, löschen, exportieren und importieren. Diese Änderungen gelten sofort, auch bei **Abbrechen**.
+
+Kapitel 7 beschreibt die Rechtschreibprüfung im Ganzen.
+
 ## Speichern und Ordner
 
 - **Speichern:** **Sicherungskopie der vorherigen Fassung beim Speichern** – neben der Datei (Name.spdx.bak) oder im Programmordner – und **Automatisch sichern alle … Min.**
@@ -48,7 +56,7 @@ Buchstaben und Ziffern brauchen [Strg] oder [Alt]. Fest und nicht umbelegbar sin
 
 Die belegten Tasten erscheinen in den Menüs und in den Hinweisen der Knöpfe. Anhang C listet alle Standardtasten, Anhang D ist eine Kurzreferenzkarte zum Ausdrucken.
 
-> **Für Visio-Umsteiger:** Viele Standardtasten sind wie in Visio: [Strg]+[1] bis [Strg]+[9] für die Werkzeuge, [Strg]+[G] zum Gruppieren, [Strg]+[R] und [Strg]+[L] zum Drehen, [Strg]+[H] und [Strg]+[J] zum Spiegeln, [Strg]+[Umschalt]+[F] für In den Vordergrund, [Strg]+[Umschalt]+[W] für Ganze Seite, [Strg]+[Bild auf] und [Strg]+[Bild ab] zum Blättern. Anders sind: Gruppierung aufheben [Strg]+[U] (Visio: [Strg]+[Umschalt]+[U]), In den Hintergrund [Strg]+[Umschalt]+[H] (Visio: [Strg]+[Umschalt]+[B]), Fett, Kursiv und Unterstrichen mit zusätzlichem [Umschalt] (Visio: [Strg]+[B], [Strg]+[I], [Strg]+[U]) sowie die Funktionstasten: In ShapePilot schalten [F3] und [F7] bis [F10] die Zeichenhilfen, in Visio öffnet [F3] das Fenster Shape formatieren und [F8] das Ausrichten.
+> **Für Visio-Umsteiger:** Viele Standardtasten sind wie in Visio: [Strg]+[1] bis [Strg]+[9] für die Werkzeuge, [Strg]+[G] zum Gruppieren, [Strg]+[R] und [Strg]+[L] zum Drehen, [Strg]+[H] und [Strg]+[J] zum Spiegeln, [Strg]+[Umschalt]+[F] für In den Vordergrund, [Strg]+[Umschalt]+[W] für Ganze Seite, [Strg]+[Bild auf] und [Strg]+[Bild ab] zum Blättern. Anders sind: Gruppierung aufheben [Strg]+[U] (Visio: [Strg]+[Umschalt]+[U]), In den Hintergrund [Strg]+[Umschalt]+[H] (Visio: [Strg]+[Umschalt]+[B]), Fett, Kursiv und Unterstrichen mit zusätzlichem [Umschalt] (Visio: [Strg]+[B], [Strg]+[I], [Strg]+[U]) sowie die Funktionstasten: In ShapePilot schalten [F3] und [F7] bis [F10] die Zeichenhilfen und [Umschalt]+[F7] öffnet die Rechtschreibung; in Visio startet [F7] die Rechtschreibung, [F3] öffnet das Fenster Shape formatieren und [F8] das Ausrichten.
 
 ### Weitere feste Tasten
 

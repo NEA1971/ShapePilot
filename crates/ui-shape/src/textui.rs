@@ -48,18 +48,20 @@ enum Scope {
     Selection,
 }
 
-/// Where a match is: a shape (page, id, path of member indices in groups) or a title block field.
-#[derive(Clone, PartialEq, Debug)]
-enum Where {
+/// Where a match is: a shape (page, id, path of member indices in groups), a title block field or
+/// the description of a revision (the spell check only).
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Where {
     Shape(usize, u64, Vec<usize>),
     Prop(usize),
+    Rev(usize),
 }
 
 #[derive(Clone, PartialEq, Debug)]
-struct Hit {
-    at: Where,
-    a: usize,
-    b: usize,
+pub(crate) struct Hit {
+    pub at: Where,
+    pub a: usize,
+    pub b: usize,
 }
 
 /// The Find and Replace window.
@@ -82,8 +84,28 @@ struct PathDlg {
     pt: PathText,
 }
 
+/// The names of the fields of [`props_mut`], in its order.
+pub(crate) const PROP_NAMES: [&str; 16] = [
+    "prop.title",
+    "prop.subtitle",
+    "prop.number",
+    "prop.project",
+    "prop.author",
+    "prop.approved",
+    "prop.department",
+    "prop.techref",
+    "prop.doctype",
+    "prop.status",
+    "prop.revision",
+    "prop.date",
+    "prop.language",
+    "prop.owner",
+    "prop.classification",
+    "prop.notice",
+];
+
 /// The editable title block fields (drawing properties).
-fn props_mut(d: &mut crate::frames::DocProps) -> [&mut String; 16] {
+pub(crate) fn props_mut(d: &mut crate::frames::DocProps) -> [&mut String; 16] {
     [
         &mut d.title,
         &mut d.subtitle,
@@ -349,6 +371,7 @@ impl ShapeApp {
                 self.tui.path = Some(PathDlg { on: true, pt });
             }
             "insert.textbox" => self.run("tool.text"),
+            "tools.spell" => self.open_spelling(),
             _ => return false,
         }
         true
@@ -387,7 +410,7 @@ impl ShapeApp {
         let flat = f.h <= 1e-9 && s.tb.is_none();
         let wrap = if t.wrap && !flat { (((f.w - 2.0 * m) as f32) * mm).max(60.0) } else { f32::INFINITY };
         let c = self.canvas.view.to_screen(center, (f.c.0 as f32, f.c.1 as f32));
-        let prev = text.clone();
+        let mut prev = text.clone();
         let rich0 = self.tui.rich.clone();
         let typing = self.tui.typing.clone();
         let fonts = self.fonts.clone();
@@ -428,6 +451,17 @@ impl ShapeApp {
             let laid = crate::richtext::lay_out(ui.painter(), &fonts, &t, &text, &r, mm, wrap);
             for (at, b) in &laid.bullets {
                 ui.painter().galley(out.galley_pos + *at, b.clone(), egui::Color32::BLACK);
+            }
+            // Misspelled words underlined; a right click on one offers better ones.
+            let menu = self.spell_in_editor(ui, &s, &text, &r, &out);
+            if let Some((a, b, with)) = menu {
+                self.tui.rich = r.clone();
+                self.tui.rich.replace(&mut text, a, b, &with);
+                prev.clone_from(&text);
+                let at = a + with.chars().count();
+                sel = (at, at);
+                self.tui.caret = Some((at, at));
+                self.tui.refocus = true;
             }
             if ui.input(|i| i.key_pressed(Key::Escape)) {
                 done = true;
@@ -717,7 +751,7 @@ impl ShapeApp {
     }
 
     /// Show a match: its page, the shape selected and in view.
-    fn show_hit(&mut self, h: &Hit) {
+    pub(crate) fn show_hit(&mut self, h: &Hit) {
         match &h.at {
             Where::Shape(p, id, _) => {
                 self.finish_text_edit();
@@ -728,14 +762,15 @@ impl ShapeApp {
                 }
             }
             Where::Prop(k) => {
-                let name = crate::frames::PROP_FIELDS.get(*k).map(|(_, t)| self.t(t)).unwrap_or_default();
+                let name = PROP_NAMES.get(*k).map(|t| self.t(t)).unwrap_or_default();
                 self.set_status(format!("{}: {name}", self.t("find.in_props")));
             }
+            Where::Rev(_) => {}
         }
     }
 
     /// Replace characters `a..b` of the text at `w` (one undo step for the page).
-    fn replace_at(&mut self, w: &Where, a: usize, b: usize, with: &str) {
+    pub(crate) fn replace_at(&mut self, w: &Where, a: usize, b: usize, with: &str) {
         match w {
             Where::Shape(p, id, path) => {
                 let page = *p;
@@ -760,6 +795,11 @@ impl ShapeApp {
                 if let Some(f) = props_mut(&mut self.doc).into_iter().nth(*k) {
                     let mut r = Rich::default();
                     r.replace(f, a, b, with);
+                }
+            }
+            Where::Rev(k) => {
+                if let Some(rev) = self.doc.revisions.get_mut(*k) {
+                    Rich::default().replace(&mut rev.description, a, b, with);
                 }
             }
         }

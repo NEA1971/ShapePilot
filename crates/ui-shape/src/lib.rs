@@ -46,6 +46,7 @@ mod handbook;
 mod versions_ui;
 mod viewer;
 mod protect_ui;
+mod spellui;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::emf;
@@ -235,6 +236,8 @@ pub struct ShapeApp {
     /// of the password that guards protection, and the protection windows (1.19).
     open_pw: Option<String>,
     guard: String,
+    /// The spell check (1.20): settings, own words, results.
+    pub(crate) spell: spellui::Spell,
     protect_win: Option<protect_ui::ProtectWin>,
     key_win: Option<protect_ui::KeyWin>,
     pw_ask: Option<protect_ui::PwAsk>,
@@ -427,6 +430,7 @@ impl ShapeApp {
             versions_win: None,
             open_pw: None,
             guard: String::new(),
+            spell: spellui::Spell::default(),
             protect_win: None,
             key_win: None,
             pw_ask: None,
@@ -592,6 +596,8 @@ impl ShapeApp {
             + &self.default_logo.replace('%', "%25").replace(';', "%3B")
             + ";"
             + &self.sys.settings()
+            + ";"
+            + &self.spell.opts.settings()
     }
 
     /// Apply stored [`Self::settings`]; unknown parts and commands are ignored.
@@ -649,7 +655,9 @@ impl ShapeApp {
                     }
                 }
                 other => {
-                    self.sys.apply(other, v.trim());
+                    if !self.sys.apply(other, v.trim()) {
+                        self.spell.opts.apply(other, v);
+                    }
                 }
             }
         }
@@ -756,6 +764,7 @@ impl ShapeApp {
         self.dialogs(ui.ctx());
         self.ops_frame(ui.ctx());
         self.text_windows(ui.ctx());
+        self.spell_frame(ui.ctx());
         self.sheet_windows(ui.ctx());
         self.data_windows(ui.ctx());
         self.datax_windows(ui.ctx());
@@ -809,7 +818,7 @@ impl ShapeApp {
         // The shortcuts (the user's own or the defaults); the file ones work while typing too.
         let typing = ctx.egui_wants_keyboard_input();
         for (id, c) in keys::bindings() {
-            if typing && !matches!(id, "file.save" | "file.save_as" | "file.new" | "file.open" | "file.print") {
+            if typing && !matches!(id, "file.save" | "file.save_as" | "file.new" | "file.open" | "file.print" | "tools.spell") {
                 continue;
             }
             if commands::is_active(id) && ctx.input_mut(|i| keys::take(i, c)) {

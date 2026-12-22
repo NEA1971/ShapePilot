@@ -333,6 +333,60 @@ pub(crate) fn word_links(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes
     place(painter, s, to, zoom, fonts).map(|p| p.link_quads()).unwrap_or_default()
 }
 
+/// Characters `a..b` of a galley as boxes, one for each row they are on.
+pub(crate) fn char_boxes(galley: &Galley, a: usize, b: usize) -> Vec<Rect> {
+    let mut v: Vec<Rect> = Vec::new();
+    let mut c = 0;
+    for r in &galley.rows {
+        let mut row: Option<Rect> = None;
+        for gl in &r.row.glyphs {
+            if a <= c && c < b {
+                let q = Rect::from_min_size(pos2(r.pos.x + gl.pos.x, r.pos.y), vec2(gl.advance_width, r.row.size.y));
+                row = Some(row.map_or(q, |x| x.union(q)));
+            }
+            c += 1;
+        }
+        v.extend(row);
+        if r.ends_with_newline {
+            c += 1;
+        }
+        if c >= b {
+            break;
+        }
+    }
+    v
+}
+
+/// Where characters `ranges` of a shape's text are on screen: the range's number and corners.
+pub(crate) fn range_quads(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore, ranges: &[(usize, usize)]) -> Vec<(usize, [Pos2; 4])> {
+    // Very large text is laid out smaller, as when it is painted.
+    let k = (s.style.text.size_mm() as f32 * zoom / BIG_TEXT_PX).max(1.0);
+    let small = |p: shapes::P| {
+        let q = to(p);
+        pos2(q.x / k, q.y / k)
+    };
+    let mut v = Vec::new();
+    if s.rich.path.is_some() {
+        for (i, q) in along_quads(painter, s, &small, zoom / k, fonts) {
+            if let Some(n) = ranges.iter().position(|(a, b)| *a <= i && i < *b) {
+                v.push((n, q));
+            }
+        }
+    } else if let Some(pl) = place(painter, s, &small, zoom / k, fonts) {
+        for (n, (a, b)) in ranges.iter().enumerate() {
+            for r in char_boxes(&pl.laid.galley, *a, *b) {
+                v.push((n, [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].map(|p| pl.pos + pl.rot.call(p.to_vec2()))));
+            }
+        }
+    }
+    for (_, q) in &mut v {
+        for p in q.iter_mut() {
+            *p = pos2(p.x * k, p.y * k);
+        }
+    }
+    v
+}
+
 /// Each placed character of text along an outline: its number and its corners on screen.
 fn along_quads(painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2, zoom: f32, fonts: &FontStore) -> Vec<(usize, [Pos2; 4])> {
     let Some(pt) = s.rich.path else { return Vec::new() };

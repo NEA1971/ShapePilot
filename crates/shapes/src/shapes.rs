@@ -137,6 +137,10 @@ pub struct Shape {
     /// what scaling to the base size refers to; `None`: the current size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_size: Option<P>,
+    /// The language its texts are checked in (1.20): empty as the drawing, `off` not at all,
+    /// or a code ("de-DE").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub spell: String,
 }
 
 /// How a control handle may be dragged.
@@ -468,6 +472,7 @@ impl Shape {
                 hidden: false,
                 controls: Vec::new(),
                 base_size: None,
+                spell: String::new(),
             },
         }
     }
@@ -513,6 +518,7 @@ impl Shape {
                 hidden: false,
                 controls: Vec::new(),
                 base_size: None,
+                spell: String::new(),
         }
     }
 

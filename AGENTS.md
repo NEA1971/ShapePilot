@@ -32,5 +32,11 @@ and order; requirements per version live outside this repository.
   decides, `apps/cadcraft/src/main.rs` `is_viewer`; `ShapeApp::standalone`, `crates/ui-shape/src/viewer.rs`).
   CI packs it as its own AppImage, setup (`packaging/windows/shapepilot-viewer.iss`) and portable ZIP;
   a release has seven files.
+- The spell check (1.20) is `crates/spell` (`shapepilot-spell`, no interface, no network: word lists, rules
+  for German compounds, LanguageTool's request and answer) and `crates/ui-shape/src/spellui.rs` (wavy
+  lines, menu, window, settings, background thread, requests). The packed lists in `crates/spell/dict/*.fst`
+  are made by `examples/build_dict.rs` from the sources named in ATTRIBUTION.md plus `dict/extra_*.txt`.
+  Only texts and their language go to a LanguageTool server, never field values, names or shape data;
+  the free public address is asked on request only (its rules).
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

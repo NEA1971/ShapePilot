@@ -46,6 +46,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("edit.select", "square-dashed-mouse-pointer"),
     c("edit.find", "search"),
     c("edit.replace", "replace"),
+    c("tools.spell", "spell-check"),
     c("edit.layers", "layers"),
     c("edit.text", "type"),
     c("edit.paste_here", "clipboard-paste"),
@@ -316,6 +317,7 @@ pub fn is_active(id: &str) -> bool {
                 | "edit.series"
                 | "edit.find"
                 | "edit.replace"
+                | "tools.spell"
                 | "insert.textbox"
                 | "insert.hyperlink"
                 | "font.superscript"
@@ -629,6 +631,7 @@ pub const TABS: &[Tab] = &[
             },
             Group { title: "grp.colors", items: &[Small(&["format.fill_color", "format.line_color"])] },
             Group { title: "grp.editing", items: &[Small(&["edit.find", "edit.replace", "edit.select"])] },
+            Group { title: "grp.proof", items: &[Large("tools.spell")] },
         ],
     },
     Tab {
@@ -910,6 +913,8 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
     (
         "menu.tools",
         &[
+            M("tools.spell"),
+            S,
             Sub(
                 "grp.tools",
                 &[M("tool.pointer"), M("tool.text"), M("tool.text_block"), M("tool.connector"), M("tool.jump_connector"), M("tool.connection_point"), M("tool.stamp"), M("tool.rotate")],

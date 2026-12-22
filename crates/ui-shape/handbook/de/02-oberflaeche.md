@@ -18,7 +18,7 @@ Das ShapePilot-Fenster ist von oben nach unten so aufgebaut:
 | Reiter | Inhalt |
 |---|---|
 | Datei | Neu, Öffnen, Speichern, Exportieren, Drucken, Eigenschaften, Einstellungen |
-| Start | Zwischenablage, Werkzeuge, Zeichnen, Konstruktionslinien, Schriftart, Absatz, Farben, Suchen |
+| Start | Zwischenablage, Werkzeuge, Zeichnen, Konstruktionslinien, Schriftart, Absatz, Farben, Suchen, Rechtschreibung |
 | Einfügen | Seiten, Bilder, Ansichtsfenster, Textfelder, Felder, Hyperlinks |
 | Format | Text, Linie, Füllung, Ecken, Schatten, Formatvorlagen, Seite einrichten, Hintergrund und Rahmen |
 | Shape | Reihenfolge, Gruppieren, Ebenen, Objekteigenschaften, Drehen und Kippen, Ausrichten und Verteilen, Operationen, Verbinden |

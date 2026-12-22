@@ -24,18 +24,20 @@ pub enum Tab {
     General,
     Tools,
     Drawing,
+    Spelling,
     Saving,
     Keys,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [Tab::General, Tab::Tools, Tab::Drawing, Tab::Saving, Tab::Keys];
+    pub const ALL: [Tab; 6] = [Tab::General, Tab::Tools, Tab::Drawing, Tab::Spelling, Tab::Saving, Tab::Keys];
 
     fn text_id(self) -> &'static str {
         match self {
             Tab::General => "set.tab_general",
             Tab::Tools => "set.tab_tools",
             Tab::Drawing => "set.tab_drawing",
+            Tab::Spelling => "spell.title",
             Tab::Saving => "set.tab_saving",
             Tab::Keys => "set.tab_keys",
         }
@@ -65,6 +67,7 @@ pub struct Settings {
     pub protect: bool,
     pub date: crate::frames::DateFmt,
     pub save: crate::docfile::SaveOpts,
+    pub spell: crate::spellui::Opts,
     /// The own keyboard shortcuts (command → key, "" for none).
     pub keys: std::collections::BTreeMap<String, String>,
     /// The command waiting for a new key.
@@ -96,6 +99,7 @@ impl Tab {
             Tab::General => &["ui", "mouse", "files", "updates", "sign"],
             Tab::Tools => &["turn", "sizepos", "snap", "glue", "ext"],
             Tab::Drawing => &["page", "grid", "rulers", "guides", "clines", "routing", "protect", "lang"],
+            Tab::Spelling => &["spell", "spell_lt", "spell_own"],
             Tab::Saving => &["save", "folders"],
             Tab::Keys => &["k_file", "k_edit", "k_tools", "k_shape", "k_text", "k_view", "k_other"],
         }
@@ -123,6 +127,9 @@ fn section_title(lang: Lang, id: &str) -> String {
         "lang" => "set.sec_lang",
         "routing" => "set.sec_routing",
         "protect" => "set.sec_protect",
+        "spell" => "spell.sec_check",
+        "spell_lt" => "spell.sec_lt",
+        "spell_own" => "spell.sec_words",
         "save" => "opt.save",
         "k_file" => "keys.g_file",
         "k_edit" => "keys.g_edit",
@@ -563,6 +570,7 @@ impl ShapeApp {
             protect: self.protect,
             date: self.doc.date_fmt,
             save: self.files.opts.clone(),
+            spell: self.spell.opts.clone(),
             keys: crate::keys::overrides(),
             recording: None,
             conflict: None,
@@ -817,6 +825,7 @@ impl ShapeApp {
                             Self::keys_group_ui(ui, lang, st, g);
                         }
                     }
+                    Tab::Spelling => self.spell_settings_ui(ui, &mut st.spell, &mut head),
                     Tab::Saving => {
                         let so = &mut st.save;
                         head(ui, "save");
@@ -887,6 +896,7 @@ impl ShapeApp {
             self.files.dirty = true;
         }
         self.files.opts = st.save.clone();
+        self.set_spelling(&st.spell);
         crate::keys::set_overrides(&st.keys);
         self.sys.upd_mode = st.upd_mode;
         self.sys.upd_old = st.upd_old;
