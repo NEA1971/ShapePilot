@@ -630,8 +630,7 @@ pub const TABS: &[Tab] = &[
                 items: &[IconRows(&[&["para.left", "para.center", "para.right", "para.bullets"], &["para.top", "para.middle", "para.bottom", "format.text_path"]])],
             },
             Group { title: "grp.colors", items: &[Small(&["format.fill_color", "format.line_color"])] },
-            Group { title: "grp.editing", items: &[Small(&["edit.find", "edit.replace", "edit.select"])] },
-            Group { title: "grp.proof", items: &[Large("tools.spell")] },
+            Group { title: "grp.editing", items: &[Small(&["edit.find", "edit.replace", "edit.select"]), Small(&["tools.spell"])] },
         ],
     },
     Tab {

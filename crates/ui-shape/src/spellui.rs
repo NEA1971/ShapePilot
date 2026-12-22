@@ -271,6 +271,11 @@ impl Spell {
         (self.opts.server.is_set() && self.down.is_none_or(|t| Instant::now() >= t)).then_some(&self.opts.server)
     }
 
+    /// Whether the menu over the text editor is open.
+    pub(crate) fn edit_menu(&self) -> bool {
+        self.edit_menu.is_some()
+    }
+
     fn forget(&mut self) {
         self.known.clear();
         self.job = None;
@@ -855,7 +860,7 @@ impl ShapeApp {
         egui::Window::new(tr(lang, "spell.title")).id(egui::Id::new("sp_spelling")).collapsible(false).resizable(false).open(&mut open).show(
             ctx,
             |ui| {
-                ui.set_width(460.0);
+                ui.set_width(510.0);
                 if let Some(m) = &w.at {
                     ui.label(RichText::new(self.place_name(&m.hit.at, m.lang)).small().weak());
                     ui.add_space(4.0);
@@ -892,7 +897,7 @@ impl ShapeApp {
                         });
                         ui.vertical(|ui| {
                             let b = |ui: &mut Ui, id: &str, on: bool| {
-                                ui.add_enabled(on, egui::Button::new(tr(lang, id)).min_size(egui::vec2(170.0, 0.0))).clicked()
+                                ui.add_enabled(on, egui::Button::new(tr(lang, id)).min_size(egui::vec2(215.0, 0.0))).clicked()
                             };
                             if b(ui, "spell.change", w.with != m.word) {
                                 pick = Some(Pick::With(w.with.clone()));
@@ -966,7 +971,7 @@ impl ShapeApp {
     /// Where a mistake is, for the window.
     fn place_name(&self, at: &Where, lang: Language) -> String {
         let place = match at {
-            Where::Shape(p, ..) => format!("{} {}", self.t("spell.on_page"), self.pages.get(*p).map_or("", |e| e.name.as_str())),
+            Where::Shape(p, ..) => self.pages.get(*p).map(|e| e.name.clone()).unwrap_or_default(),
             Where::Prop(k) => {
                 format!("{}: {}", self.t("spell.in_head"), crate::textui::PROP_NAMES.get(*k).map(|t| self.t(t)).unwrap_or_default())
             }
@@ -1071,7 +1076,7 @@ impl ShapeApp {
                 self.spell.test = None;
             }
         });
-        ui.label(RichText::new(tr(lang, "spell.lt_privacy")).small().color(Color32::from_rgb(170, 90, 0)));
+        ui.label(RichText::new(tr(lang, "spell.lt_privacy")).color(Color32::from_rgb(170, 90, 0)));
         if o.server.is_set() && o.server.is_public() {
             small(ui, "spell.lt_public");
         } else if !o.server.address.trim().is_empty() && !o.server.is_set() {

@@ -453,6 +453,7 @@ impl ShapeApp {
                 ui.painter().galley(out.galley_pos + *at, b.clone(), egui::Color32::BLACK);
             }
             // Misspelled words underlined; a right click on one offers better ones.
+            let menu_open = self.spell.edit_menu();
             let menu = self.spell_in_editor(ui, &s, &text, &r, &out);
             if let Some((a, b, with)) = menu {
                 self.tui.rich = r.clone();
@@ -463,7 +464,8 @@ impl ShapeApp {
                 self.tui.caret = Some((at, at));
                 self.tui.refocus = true;
             }
-            if ui.input(|i| i.key_pressed(Key::Escape)) {
+            // Esc closes an open menu first.
+            if !menu_open && ui.input(|i| i.key_pressed(Key::Escape)) {
                 done = true;
             }
         });

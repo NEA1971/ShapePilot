@@ -117,7 +117,7 @@ ShapePilot prüft die Rechtschreibung, während du arbeitest. Ein falsch geschri
 
 ### So geht's: die ganze Zeichnung prüfen
 
-1. Wähle **Start › Prüfen › Rechtschreibung…** ([Umschalt]+[F7]), im klassischen Menü **Extras › Rechtschreibung…**.
+1. Wähle **Start › Bearbeiten › Rechtschreibung…** ([Umschalt]+[F7]), im klassischen Menü **Extras › Rechtschreibung…**.
 2. Das Fenster springt zum ersten Fehler, zeigt die Seite, markiert das Shape und nennt darunter Vorschläge.
 3. Wähle einen Vorschlag oder schreibe die richtige Fassung in das Feld **Ändern in**. **Ändern** berichtigt diese Stelle, **Alle ändern** dasselbe falsche Wort in der ganzen Zeichnung.
 4. So geht es durch alle Seiten und zum Schluss durch den Zeichnungskopf, bis das Fenster meldet, dass die Prüfung abgeschlossen ist.

@@ -791,6 +791,7 @@ fn a_right_click_on_a_misspelled_word_offers_better_ones() {
     assert_eq!(h.app.spell_offer(), Some("Schaltschrank".to_string()));
     h.esc();
     assert!(!h.menu_open());
+    assert!(h.app.text_edit.is_some(), "Esc closed the menu, not the text");
     // Undo and the marks: a corrected word is not marked any more.
     h.app.finish_text_edit();
     if let Some(s) = h.app.shapes.iter_mut().find(|s| s.id == id) {
