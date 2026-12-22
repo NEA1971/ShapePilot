@@ -544,13 +544,8 @@ impl History {
     /// The signed stamps of version `i` with their roles and whether each fits (the content must
     /// still be what the version said). For the details of the signatures (1.19.1).
     pub fn signatures(&self, i: usize) -> Vec<(&'static str, Stamp, bool)> {
-        let Some(v) = self.versions.get(i) else { return Vec::new() };
-        let stamps = [(ROLE_CREATED, Some(&v.created)), (ROLE_CHECKED, v.checked.as_ref()), (ROLE_RELEASED, v.released.as_ref())];
-        let digest = self.drawing(i).map(|d| content_digest(&d)).filter(|d| *d == v.digest);
-        stamps
-            .into_iter()
-            .filter_map(|(r, s)| s.filter(|s| !s.sig.is_empty()).map(|s| (r, s.clone(), digest.as_deref().is_some_and(|d| s.valid(r, d)))))
-            .collect()
+        let (Some(v), Some(d)) = (self.versions.get(i), self.drawing(i)) else { return Vec::new() };
+        stamps_of(v, &d)
     }
 
     /// Whether version `i` has a stamp signed with a company ID card.
@@ -586,6 +581,17 @@ impl History {
             }
         }
     }
+}
+
+/// The stamps of version `v` (created, checked, released, those there are) with their roles and
+/// whether each signature fits; `d` is the drawing the version holds. Unsigned stamps show as
+/// not fitting only when signed; their `sig` is empty (1.19.2: also for the viewer's band).
+pub fn stamps_of(v: &Version, d: &Drawing) -> Vec<(&'static str, Stamp, bool)> {
+    let digest = Some(content_digest(d)).filter(|x| *x == v.digest);
+    [(ROLE_CREATED, Some(&v.created)), (ROLE_CHECKED, v.checked.as_ref()), (ROLE_RELEASED, v.released.as_ref())]
+        .into_iter()
+        .filter_map(|(r, s)| s.map(|s| (r, s.clone(), !s.sig.is_empty() && digest.as_deref().is_some_and(|d| s.valid(r, d)))))
+        .collect()
 }
 
 fn newest_created(h: &History) -> Stamp {
@@ -649,6 +655,7 @@ fn normal_text(d: &Drawing) -> String {
     meta.program.clear();
     meta.template = false;
     meta.view_only.clear();
+    meta.view_version = None;
     meta.pages.clear();
     meta.format = 0;
     let p = &mut meta.props;

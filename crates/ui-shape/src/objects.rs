@@ -1331,6 +1331,18 @@ impl ShapeApp {
             pos2(s.0, s.1)
         };
         let blue = Color32::from_rgb(30, 120, 230);
+        // The viewer: only an orange box round what was clicked, no handles (1.19.2).
+        if self.viewing() {
+            for s in self.shapes.iter().filter(|s| self.sel.contains(&s.id)) {
+                let (x0, y0, x1, y1) = s.bounds();
+                if ![x0, y0, x1, y1].iter().all(|v| v.is_finite()) {
+                    continue;
+                }
+                let r = egui::Rect::from_two_pos(to((x0, y0)), to((x1, y1))).expand(3.0);
+                painter.rect_stroke(r, 2.0, Stroke::new(2.0, crate::viewer::ORANGE), egui::StrokeKind::Outside);
+            }
+            return;
+        }
         // Control handles of the selected shape: yellow diamonds.
         if let Some(s) = self.selected_shape().filter(|s| !s.controls.is_empty() && !s.hidden) {
             for i in 0..s.controls.len() {

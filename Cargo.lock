@@ -787,7 +787,7 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
 name = "cadcraft"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "cadcraft-engine",
  "cadcraft-io",
@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-cli"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "cadcraft-engine",
  "cadcraft-io",
@@ -842,14 +842,14 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-color"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "cadcraft-constraints"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "cadcraft-doc",
  "cadcraft-geom",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-doc"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "cadcraft-color",
  "cadcraft-geom",
@@ -871,7 +871,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-engine"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "cadcraft-color",
  "cadcraft-constraints",
@@ -896,7 +896,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-fonts"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "cadcraft-geom",
  "craft-dxf",
@@ -911,14 +911,14 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-geom"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "cadcraft-io"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "acadrust",
  "cadcraft-color",
@@ -944,7 +944,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-mcp"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "cadcraft-engine",
  "cadcraft-io",
@@ -963,7 +963,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-render"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "cadcraft-color",
  "cadcraft-doc",
@@ -978,7 +978,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-shapes"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -999,7 +999,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-ui-egui"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "cadcraft-color",
  "cadcraft-doc",
@@ -1034,7 +1034,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-web"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "cadcraft-engine",
  "cadcraft-fonts",
@@ -6905,7 +6905,7 @@ dependencies = [
 
 [[package]]
 name = "shapepilot-ui"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "base64 0.22.1",
  "cadcraft-shapes",
@@ -6925,14 +6925,14 @@ dependencies = [
 
 [[package]]
 name = "shapepilot-winprint"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "shapepilot-winsign"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "windows-sys 0.61.2",
 ]
@@ -9047,7 +9047,7 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "xtask"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "chrono",
  "serde_json",

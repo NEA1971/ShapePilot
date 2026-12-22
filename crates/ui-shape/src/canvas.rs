@@ -235,6 +235,12 @@ impl ShapeApp {
             self.canvas.view.pan(d.x, d.y);
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         }
+        // The viewer only moves the view and picks shapes to read (1.19.2).
+        if self.viewing() {
+            self.canvas.cursor = None;
+            self.viewer_pointer(ui, resp, center);
+            return;
+        }
 
         // Pointer position, snapped.
         self.canvas.cursor = None;

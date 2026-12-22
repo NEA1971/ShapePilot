@@ -108,7 +108,7 @@ Markiere die Shapes und wähle **Shape › Ebenen › Ebene zuweisen…**. Im Fe
 
 Unter **Extras › Einstellungen… › Zeichnung › Zeichnungsschutz** (auch über **Seite einrichten…**) schützt **Formatvorlagen und Ebenen schützen** die ganze Zeichnung: Vorlagen und Ebenen lassen sich dann nicht ändern, bis der Schutz wieder aufgehoben wird. Das ist nützlich für Vorlagen, die viele Leute benutzen. Der Schutz einzelner Shapes in **Objekteigenschaften › Schutz** gilt unabhängig davon immer.
 
-Ist unter **Datei › Schützen…** ein **Kennwort zum Schützen** gesetzt, braucht das Abschalten des Zeichnungsschutzes dieses Kennwort (Kapitel 17).
+Ist unter **Datei › Schützen…** ein **Kennwort zum Schützen** gesetzt, braucht das Abschalten des Zeichnungsschutzes dieses Kennwort (Kapitel 18).
 
 ## Shapes schützen
 

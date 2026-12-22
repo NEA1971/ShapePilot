@@ -27,7 +27,7 @@ Dazu kommen die **Zeichnungssprache** – in ihr erscheinen Beschriftungen von S
 
 ### Die Revisionsliste
 
-Unter **Revisionsliste** führst du die Änderungsstände der Zeichnung: je Zeile **Version**, **Beschreibung**, **Datum** und **Name**. **Revision hinzufügen** legt eine neue Zeile an. Die **Reihenfolge in Revisionstabellen** – **Neueste oben** oder **Neueste unten** – bestimmt, wie Zeichnungsköpfe die Liste zeigen. Hat ein Zeichnungskopf weniger Zeilen als die Liste Einträge, zeigt er die Initialversion und die neuesten.
+Unter **Revisionsliste** führst du die Änderungsstände der Zeichnung: je Zeile **Version**, **Beschreibung**, **Datum** und **Name**. **Revision hinzufügen** legt eine neue Zeile an. Arbeitest du mit Versionen, trägt ShapePilot beim Anlegen, Prüfen und Freigeben Änderung, Erstellt durch, Geprüft von, Genehmigt von und die Revisionsliste selbst ein (Kapitel 17, „So geht's: Versionsangaben im Zeichnungskopf“). Die **Reihenfolge in Revisionstabellen** – **Neueste oben** oder **Neueste unten** – bestimmt, wie Zeichnungsköpfe die Liste zeigen. Hat ein Zeichnungskopf weniger Zeilen als die Liste Einträge, zeigt er die Initialversion und die neuesten.
 
 ### Das Logo
 
@@ -61,7 +61,7 @@ Den Rahmen-Manager öffnest du mit einem Doppelklick auf den Rand des Rahmens, �
 
 Die Felder der Feldeinteilung verteilt ShapePilot gleichmäßig, in gerader Anzahl und symmetrisch nach ISO 5457; die Buchstaben I und O werden ausgelassen.
 
-In Kopf- und Fußzeile setzt du Felder in geschweiften Klammern ein: {title}, {subtitle}, {number}, {project}, {author}, {revision}, {date}, {today}, {now}, {page}, {pageno}, {pages}, {sheet}, {scale} und {format}. „Blatt {sheet} – {title}“ ergibt etwa „Blatt 2/5 – Übersichtsplan“.
+In Kopf- und Fußzeile setzt du Felder in geschweiften Klammern ein: {title}, {subtitle}, {number}, {project}, {author}, {checker}, {approved}, {revision}, {date}, {today}, {now}, {page}, {pageno}, {pages}, {sheet}, {scale} und {format}. „Blatt {sheet} – {title}“ ergibt etwa „Blatt 2/5 – Übersichtsplan“.
 
 ### Rahmen-Vorlagen
 

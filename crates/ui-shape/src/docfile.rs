@@ -133,6 +133,9 @@ pub struct Files {
     pub imported: Option<PathBuf>,
     /// A version opened to look at: what the title shows ("Plan – Version 0.2 Entwurf").
     pub view_label: Option<String>,
+    /// 1.19.2: who created, checked and released the version looked at, and whether each
+    /// signature fits (for the viewer's band).
+    pub view_sigs: Vec<(&'static str, crate::versions::Stamp, bool)>,
 }
 
 /// Who has a drawing open, by its lock file.
@@ -484,6 +487,7 @@ impl ShapeApp {
         self.finish_text_edit();
         self.files.imported = None;
         self.files.view_label = None;
+        self.files.view_sigs.clear();
         self.versions = std::mem::take(&mut d.history);
         self.versions_win = None;
         self.guard = std::mem::take(&mut d.meta.guard);
@@ -670,10 +674,13 @@ impl ShapeApp {
                 if !d.meta.view_only.is_empty() {
                     let label = d.meta.view_only.clone();
                     d.history = Default::default();
+                    let sigs = d.meta.view_version.take().map(|v| crate::versions::stamps_of(&v, &d)).unwrap_or_default();
                     d.meta.view_only.clear();
                     self.load_drawing(d, None);
                     self.release_lock();
                     self.files.view_label = Some(label.clone());
+                    self.files.view_sigs = sigs;
+                    self.viewer_start();
                     self.set_status(self.t("ver.viewing").replace("{}", &label));
                     let _ = std::fs::remove_file(p);
                     return true;
@@ -907,8 +914,10 @@ impl ShapeApp {
                 } else {
                     self.files.path = Some(path.to_path_buf());
                     self.files.imported = None;
-                    self.files.view_label = None;
-                    self.take_lock(path);
+                    // The viewer stays a viewer after Speichern unter (1.19.2).
+                    if self.files.view_label.is_none() {
+                        self.take_lock(path);
+                    }
                     self.mark_saved();
                     self.add_recent_file(path);
                     self.remove_recovery();

@@ -19,13 +19,13 @@ Das **Kennwort zum Schützen** braucht es, um
 
 - den Zeichnungsschutz abzuschalten (Kapitel 8),
 - den Schutz von Shapes zu ändern (**Objekteigenschaften › Schutz**) und
-- die Rollenprüfung abzuschalten (Kapitel 16).
+- die Rollenprüfung abzuschalten (Kapitel 17).
 
 Zum Ändern oder Entfernen gibst du unter **Aktuelles Kennwort** das bisherige ein.
 
 ### Rollenprüfung
 
-Der Haken **Prüfer und Freigeber müssen andere Personen sein** schaltet die Rollenprüfung (Kapitel 16) ein und aus. Abschalten braucht das aktuelle Kennwort zum Schützen, wenn eins gesetzt ist.
+Der Haken **Prüfer und Freigeber müssen andere Personen sein** schaltet die Rollenprüfung (Kapitel 17) ein und aus. Abschalten braucht das aktuelle Kennwort zum Schützen, wenn eins gesetzt ist.
 
 > **Tipp:** ShapePilot speichert nie ein Kennwort, nur einen Prüfwert. Ein vergessenes Kennwort lässt sich deshalb nicht wiederherstellen – auch nicht von ShapePilot.
 
@@ -63,6 +63,6 @@ Steckt ein Kollege seinen Ausweis bei dir ein, erscheint auch sein Zertifikat zu
 
 Das Zertifikat wird mit der Unterschrift in der Zeichnung gespeichert. Ausweis-Unterschriften lassen sich deshalb überall prüfen, auch unter Linux und ohne Ausweis; nur unterschreiben geht mit dem Ausweis bisher nur unter Windows. Als Name steht bei der Unterschrift der Name aus dem Zertifikat.
 
-> **Tipp:** Was eine Unterschrift enthält, zeigt im Versionsfenster **Details…** (Kapitel 16).
+> **Tipp:** Was eine Unterschrift enthält, zeigt im Versionsfenster **Details…** (Kapitel 17).
 
 > **Hinweis:** Ein Firmenausweis ist meist auf die Firma ausgestellt. Nutze ihn nur so, wie es die Regeln deiner Firma erlauben – für private Zeichnungen gibt es den persönlichen Schlüssel oder gar keine Unterschrift.

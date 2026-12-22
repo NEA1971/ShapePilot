@@ -361,7 +361,9 @@ impl ShapeApp {
                             _ => "sigd.role_created",
                         };
                         ui.label(RichText::new(format!("{} – {}", tr(lang, role_id), s.who())).strong());
-                        let (text, color) = if *ok {
+                        let (text, color) = if s.sig.is_empty() {
+                            (tr(lang, "sigd.unsigned"), Color32::from_gray(130))
+                        } else if *ok {
                             (tr(lang, "sigd.valid"), Color32::from_rgb(30, 120, 50))
                         } else {
                             (tr(lang, "sigd.invalid"), Color32::from_rgb(180, 50, 40))
@@ -377,7 +379,9 @@ impl ShapeApp {
                             if !s.login.is_empty() {
                                 row("sigd.login", RichText::new(&s.login).small());
                             }
-                            if let Some(c) = s.by_card().then(|| s.cert_info()).flatten() {
+                            if s.sig.is_empty() {
+                                // Nothing more to show for an unsigned stamp.
+                            } else if let Some(c) = s.by_card().then(|| s.cert_info()).flatten() {
                                 row("sigd.kind", RichText::new(tr(lang, "sigd.card")).small());
                                 row("sigd.subject", RichText::new(&c.subject).small());
                                 row("sigd.issuer", RichText::new(&c.issuer).small());
@@ -535,6 +539,7 @@ impl ShapeApp {
         };
         let label = self.versions.versions.get(i).map(|v| v.label(self.doc.english)).unwrap_or_default();
         d.meta.view_only = format!("{} – {} {label}", self.doc_name(), tr(lang, "ver.version"));
+        d.meta.view_version = self.versions.versions.get(i).map(|v| Box::new(v.clone()));
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!("shapepilot-version-{}-{n}.{}", std::process::id(), crate::doc::EXT));
@@ -600,6 +605,26 @@ mod tests {
         assert!(b.files.path.is_none() && b.versions.is_empty());
         assert!(b.files.view_label.as_deref().is_some_and(|l| l.contains("0.1 Entwurf")), "{:?}", b.files.view_label);
         assert!(!p.exists(), "the copy is gone once read");
+        // 1.19.2: the copy is a viewer: it knows who did what, and it only looks.
+        assert!(b.viewing());
+        assert_eq!(b.files.view_sigs.iter().map(|(r, s, _)| (*r, s.name.clone())).collect::<Vec<_>>(), vec![(versions::ROLE_CREATED, "ANNA".to_string()), (versions::ROLE_CHECKED, "BERT".to_string())]);
+        assert!(b.files.view_sigs[1].2, "the checker's signature fits the version shown");
+        let n = b.shapes.len();
+        b.run("edit.select_all");
+        b.run("edit.delete");
+        assert_eq!(b.shapes.len(), n, "nothing changes in the viewer");
+        assert_eq!(b.status.as_deref(), Some(tr(Lang::De, "viewer.not_here")));
+        assert!(crate::viewer::allowed("file.print") && crate::viewer::allowed("file.save_as") && !crate::viewer::allowed("file.save"));
+        let ctx = egui::Context::default();
+        for _ in 0..2 {
+            ctx.run_ui(egui::RawInput::default(), |ui| b.ui(ui)).textures_delta.clear();
+        }
+        // Speichern unter keeps the viewer.
+        let copy = dir.join("kopie.spdx");
+        b.save_to(&copy, false);
+        assert!(copy.exists() && b.viewing());
+        b.run("viewer.close");
+        assert!(b.requests.quit);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

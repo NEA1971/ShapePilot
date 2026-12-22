@@ -44,6 +44,7 @@ mod emfview;
 mod fxhelp;
 mod handbook;
 mod versions_ui;
+mod viewer;
 mod protect_ui;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
@@ -703,6 +704,24 @@ impl ShapeApp {
             self.output_windows(ui.ctx());
             return;
         }
+        if self.viewing() {
+            // A version to look at: the viewer instead of menus, ribbon, side panels and editing.
+            self.viewer_screen(ui, &mut clicked);
+            self.about(ui.ctx());
+            self.dialogs(ui.ctx());
+            self.file_windows(ui.ctx());
+            self.output_windows(ui.ctx());
+            self.pw_window(ui.ctx());
+            if let Some(id) = clicked {
+                self.run(&id);
+            }
+            if !self.editing_master() {
+                frames::fit_layout(&mut self.shapes, self.page.size_mm());
+            }
+            self.refresh_formulas();
+            self.refresh_fields();
+            return;
+        }
         self.keys(ui.ctx());
         if self.mode == Mode::ClassicMenu {
             self.classic_menu(ui, &mut clicked);
@@ -912,6 +931,17 @@ impl ShapeApp {
         self.status = None;
         if self.blocked_by_master_edit(id) {
             return;
+        }
+        // The viewer only looks (1.19.2).
+        if self.viewing() {
+            if id == "viewer.close" {
+                self.requests.quit = true;
+                return;
+            }
+            if !viewer::allowed(id) {
+                self.set_status(self.t("viewer.not_here"));
+                return;
+            }
         }
         // An encrypted drawing leaves unencrypted: ask once.
         if self.open_pw.is_some() && !self.export_plain_ok && matches!(id, "file.export" | "file.export_visio" | "file.export_drawio" | "file.save_template") {
