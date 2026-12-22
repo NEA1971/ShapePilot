@@ -156,6 +156,9 @@ impl Mode {
 pub struct ShapeApp {
     /// Interface language.
     pub lang: Lang,
+    /// 1.19.3: this window is the ShapePilot Viewer (own program): it only looks, checks, rejects
+    /// and releases.
+    pub standalone: bool,
     /// Requests for the host; the host clears them after acting.
     pub requests: Requests,
     /// Ribbon, simplified ribbon or classic menu.
@@ -379,6 +382,7 @@ impl ShapeApp {
     pub fn new(version: impl Into<String>, lang: Lang) -> Self {
         Self {
             lang,
+            standalone: false,
             requests: Requests::default(),
             mode: Mode::default(),
             collapsed: false,
@@ -708,6 +712,8 @@ impl ShapeApp {
             // A version to look at: the viewer instead of menus, ribbon, side panels and editing.
             self.viewer_screen(ui, &mut clicked);
             self.about(ui.ctx());
+            self.system_frame(ui.ctx());
+            self.key_window(ui.ctx());
             self.dialogs(ui.ctx());
             self.file_windows(ui.ctx());
             self.output_windows(ui.ctx());
@@ -938,7 +944,8 @@ impl ShapeApp {
                 self.requests.quit = true;
                 return;
             }
-            if !viewer::allowed(id) {
+            let ok = if self.viewer_main() { viewer::allowed_standalone(id) } else { viewer::allowed(id) };
+            if !ok {
                 self.set_status(self.t("viewer.not_here"));
                 return;
             }

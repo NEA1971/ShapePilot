@@ -584,6 +584,11 @@ impl ShapeApp {
     /// A version action that signs: asks for the key's password first. Without a key, a new
     /// version is made unsigned; checking and releasing need a key.
     pub(crate) fn begin_signed(&mut self, act: Act, w: &VersionsWin) {
+        // Rejecting needs a reason before any password or PIN is asked.
+        if matches!(act, Act::Reject) && w.comment.trim().is_empty() {
+            self.set_status(tr(self.lang, "ver.needs_comment").to_string());
+            return;
+        }
         let mut choices = Vec::new();
         if let Some(k) = self.key_file() {
             choices.push((SignWith::Key, tr(self.lang, "sign.key_item").replace("{}", &format!("{} ({})", k.name, secure::fingerprint(&k.public)))));

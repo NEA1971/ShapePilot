@@ -54,6 +54,17 @@ ShapePilot speichert die Zeichnung und hält den Stand als neue Version fest. Ha
 
 Wurde nach der Prüfung noch etwas geändert, legst du eine neue Version an und lässt sie prüfen. Auch Freigeben braucht den persönlichen Schlüssel oder den Firmenausweis und unterschreibt die Freigabe. Die Freigabe wird eine eigene Version mit der nächsten ganzen Nummer; sie enthält genau den geprüften Stand. Das Feld **Freigabe** der Zeichnung bekommt deinen Namen, und – solange **in die Revisionsliste** neben **Freigeben** angehakt ist – die Revisionsliste eine Zeile mit Nummer, Kommentar, Datum und Name.
 
+## Zurückweisen
+
+Passt eine Version nicht, gibst du sie mit **Zurückweisen** zurück, statt sie zu prüfen oder freizugeben:
+
+- **Vor der Prüfung** weist der Prüfer zurück: die Version hat Fehler.
+- **Nach der Prüfung** weist der Freigeber zurück: er verweigert die Freigabe.
+
+Zurückweisen braucht eine **Begründung** im Kommentarfeld – ohne Kommentar fragt ShapePilot gar nicht erst nach Kennwort oder PIN. Es wird wie das Prüfen mit Schlüssel oder Ausweis unterschrieben. Die Rollenprüfung gilt auch hier: Der Autor weist seine eigene Version nicht zurück, der Prüfer verweigert nicht selbst die Freigabe.
+
+Eine Zurückweisung ist für diese Version **endgültig**: Sie lässt sich danach weder prüfen noch freigeben. Im Versionsfenster steht rot „zurückgewiesen: Name, Zeitpunkt“ – vor der Prüfung in der Spalte **Geprüft**, danach in der Spalte **Freigegeben** –, die Begründung steht in der Spalte **Kommentar**. In den Zeichnungskopf und die Revisionsliste kommt nichts. Der Autor ändert die Zeichnung, legt eine neue Version an, und der Ablauf beginnt von vorn.
+
 ## Wer was getan hat
 
 Wer prüft und freigibt, steht mit dem Namen seines **persönlichen Schlüssels** bzw. dem Namen aus dem Zertifikat seines **Firmenausweises** bei der Version (Kapitel 18). ShapePilot erkennt die Personen am Schlüssel und am Namen, nicht am Anmeldenamen des Rechners; der Anmeldename wird zusätzlich festgehalten. Beim Namen zählen die Wörter, nicht ihre Reihenfolge: „Kiesel Dieter“ auf dem Ausweis und „Dieter Kiesel“ beim persönlichen Schlüssel sind dieselbe Person, ebenso zwei Ausweise derselben Person (etwa ein Ausweis und ein virtueller Ausweis). Unten im Versionsfenster steht, unter welchem Namen und mit welchem Schlüssel du gerade arbeitest.
@@ -93,6 +104,8 @@ Passt beim Öffnen einer Zeichnung eine Unterschrift nicht mehr, warnt ShapePilo
 Ein inzwischen abgelaufenes Zertifikat macht die Unterschrift nicht ungültig, wenn es beim Unterschreiben gültig war. Ob ein Zertifikat gesperrt wurde, fragt ShapePilot nicht online ab.
 
 ## Ansehen, wiederherstellen, löschen
+
+Wer Zeichnungen nur prüfen und freigeben soll, braucht dafür nicht das ganze Programm: Kapitel 19 beschreibt den ShapePilot Viewer.
 
 Für die in der Liste gewählte Version:
 

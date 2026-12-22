@@ -428,6 +428,16 @@ impl ShapeApp {
         if files.is_empty() {
             return;
         }
+        // The viewer: a view of a version takes nothing; the ShapePilot Viewer opens a drawing.
+        if self.viewing() {
+            if self.standalone
+                && self.files.view_label.is_none()
+                && let Some(p) = files.first().map(|f| f.path().to_path_buf())
+            {
+                self.open_path(&p, false);
+            }
+            return;
+        }
         let mut at = self.canvas.cursor.map(|(x, y)| (f64::from(x), f64::from(y)));
         for f in files.iter().take(50) {
             let path = f.path().to_path_buf();

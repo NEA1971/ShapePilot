@@ -576,6 +576,12 @@ impl ShapeApp {
         // Text fields show today's values before the drawing counts as saved.
         self.refresh_fields();
         self.mark_saved();
+        // The ShapePilot Viewer starts each drawing on the whole page, with fresh versions.
+        if self.standalone {
+            self.versions_win = None;
+            self.files.view_sigs.clear();
+            self.viewer_start();
+        }
     }
 
     /// A new, empty drawing.
@@ -648,6 +654,11 @@ impl ShapeApp {
     /// Open a file; an encrypted drawing with `password` (asked for when missing). False only
     /// when the password does not fit.
     pub(crate) fn open_path_pw(&mut self, p: &Path, as_template: bool, password: Option<String>) -> bool {
+        // The ShapePilot Viewer opens drawings only (1.19.3).
+        if self.standalone && self.files.view_label.is_none() && !crate::viewer::is_drawing(p) {
+            self.files.error = Some(format!("{}\n{}", self.t("viewer.only_drawings"), p.display()));
+            return true;
+        }
         if self.open_transfer(p) {
             return true;
         }
@@ -987,6 +998,10 @@ impl ShapeApp {
 
     /// Open a drawing or template given at start.
     pub fn open_file(&mut self, p: &Path) {
+        if self.standalone {
+            self.open_path(p, false);
+            return;
+        }
         // A stencil (double-click in the file manager) opens in the Shapes window.
         let ext = p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
         let r = match ext.as_deref() {
@@ -1118,7 +1133,8 @@ impl ShapeApp {
             self.files.last_lock = now;
             let _ = std::fs::write(lock_path(&p), format!("{}\nShapePilot\n", std::process::id()));
         }
-        let title = format!("{}{} – ShapePilot", self.doc_name(), if self.files.dirty { "*" } else { "" });
+        let program = if self.standalone { "ShapePilot Viewer" } else { "ShapePilot" };
+        let title = format!("{}{} – {program}", self.doc_name(), if self.files.dirty { "*" } else { "" });
         if title != self.files.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.files.title = title;

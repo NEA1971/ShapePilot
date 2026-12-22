@@ -27,7 +27,7 @@ pub(crate) struct VersionsWin {
     pub rev_release: bool,
     pub confirm: Option<Confirm>,
     /// Whether the drawing still is the newest version, and when that was last worked out.
-    unchanged: bool,
+    pub(crate) unchanged: bool,
     checked_at: f64,
     /// The state of the signatures, per version (worked out with `unchanged`).
     sigs: Vec<SigState>,
@@ -49,6 +49,8 @@ pub(crate) enum Act {
     Create,
     Check,
     Release,
+    /// 1.19.3: send the newest version back with a reason.
+    Reject,
     View(usize),
     Restore(usize),
     Delete(usize),
@@ -92,6 +94,8 @@ fn note_text(lang: Lang, n: &str) -> String {
     match n {
         versions::NOTE_CHECKED_BY_AUTHOR => tr(lang, "ver.note_checked_by_author").to_string(),
         versions::NOTE_RELEASED_BY_CHECKER => tr(lang, "ver.note_released_by_checker").to_string(),
+        versions::NOTE_REJECTED_BY_AUTHOR => tr(lang, "ver.note_rejected_by_author").to_string(),
+        versions::NOTE_REJECTED_BY_CHECKER => tr(lang, "ver.note_rejected_by_checker").to_string(),
         other => other.to_string(),
     }
 }
@@ -103,21 +107,26 @@ impl ShapeApp {
         }
     }
 
-    pub(crate) fn versions_window(&mut self, ctx: &egui::Context) {
-        let Some(mut w) = self.versions_win.take() else { return };
-        let lang = self.lang;
-        let english = self.doc.english;
-        let user = os_user();
-        let viewing = self.files.view_label.is_some();
-        // Whether the drawing still is the newest version (once a second is enough here).
+    /// Whether the drawing still is the newest version, and the signatures (once a second).
+    fn versions_refresh(&mut self, ctx: &egui::Context, w: &mut VersionsWin) {
         let t = ctx.input(|i| i.time);
         if t - w.checked_at > 1.0 || w.checked_at == 0.0 {
             self.sync_page();
             w.unchanged = self.versions.unchanged(&self.drawing());
             w.checked_at = t.max(0.001);
             w.sigs = (0..self.versions.versions.len()).map(|i| self.versions.verify(i)).collect();
+            // The Viewer's band shows who did what for the newest version.
+            if self.standalone && self.files.view_label.is_none() {
+                self.files.view_sigs = self.versions.versions.len().checked_sub(1).map(|i| self.versions.signatures(i)).unwrap_or_default();
+            }
         }
-        let unchanged = w.unchanged;
+    }
+
+    pub(crate) fn versions_window(&mut self, ctx: &egui::Context) {
+        let Some(mut w) = self.versions_win.take() else { return };
+        let lang = self.lang;
+        let viewing = self.files.view_label.is_some();
+        self.versions_refresh(ctx, &mut w);
         let mut open = true;
         let mut act: Option<Act> = None;
         egui::Window::new(tr(lang, "file.versions").trim_end_matches('…'))
@@ -131,194 +140,269 @@ impl ShapeApp {
                     ui.label(tr(lang, "ver.viewing_note"));
                     return;
                 }
-                let h = &self.versions;
-                let sigs = &w.sigs;
-                // What the drawing is now.
-                let state = match h.newest() {
-                    None => tr(lang, "ver.none").to_string(),
-                    Some(v) => {
-                        let base = tr(lang, "ver.current").replace("{}", &v.label(english));
-                        if unchanged { base } else { format!("{base} – {}", tr(lang, "ver.changed_since")) }
-                    }
-                };
-                ui.label(RichText::new(state).strong());
-                ui.add_space(4.0);
-                egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
-                    egui::Grid::new("sp_versions_grid").striped(true).num_columns(7).spacing([12.0, 4.0]).show(ui, |ui| {
-                        for id in [
-                            "ver.col_version",
-                            "ver.col_created",
-                            "ver.col_comment",
-                            "ver.col_checked",
-                            "ver.col_released",
-                            "ver.col_sig",
-                            "ver.col_notes",
-                        ] {
-                            ui.label(RichText::new(tr(lang, id)).strong());
-                        }
-                        ui.end_row();
-                        // Newest at the top.
-                        for (i, v) in h.versions.iter().enumerate().rev() {
-                            let mut label = RichText::new(v.label(english));
-                            if v.released.is_some() {
-                                label = label.strong();
-                            }
-                            if ui.selectable_label(w.sel == Some(i), label).clicked() {
-                                w.sel = Some(i);
-                            }
-                            ui.label(RichText::new(stamp_text(&v.created)).small());
-                            let comment = [Some(&v.created), v.checked.as_ref(), v.released.as_ref()]
-                                .into_iter()
-                                .flatten()
-                                .map(|s| s.comment.as_str())
-                                .filter(|c| !c.is_empty())
-                                .collect::<Vec<_>>()
-                                .join("\n");
-                            ui.label(RichText::new(comment).small());
-                            ui.label(RichText::new(v.checked.as_ref().map(stamp_text).unwrap_or_default()).small());
-                            ui.label(RichText::new(v.released.as_ref().map(stamp_text).unwrap_or_default()).small());
-                            let (sig, color) = match sigs.get(i).copied().unwrap_or(SigState::None) {
-                                SigState::Valid => (tr(lang, "ver.sig_valid"), Color32::from_rgb(30, 120, 50)),
-                                SigState::Invalid => (tr(lang, "ver.sig_invalid"), Color32::from_rgb(180, 50, 40)),
-                                SigState::None => (tr(lang, "ver.sig_none"), Color32::from_gray(140)),
-                            };
-                            let state = sigs.get(i).copied().unwrap_or(SigState::None);
-                            let sig = if state != SigState::None && h.by_card(i) { format!("{sig} {}", tr(lang, "ver.sig_card")) } else { sig.to_string() };
-                            let r = ui.add(egui::Label::new(RichText::new(sig).small().color(color)).sense(egui::Sense::click()));
-                            if state != SigState::None {
-                                let r = r.on_hover_text(tr(lang, "ver.details_tip"));
-                                if r.double_clicked() || r.clicked() {
-                                    w.sel = Some(i);
-                                    if r.double_clicked() {
-                                        w.details = Some(i);
-                                    }
-                                }
-                            }
-                            let notes: Vec<String> = v.notes.iter().map(|n| note_text(lang, n)).collect();
-                            ui.label(RichText::new(notes.join("\n")).small().color(Color32::from_rgb(190, 110, 20)));
-                            ui.end_row();
-                        }
-                    });
-                });
-                ui.separator();
-                ui.label(tr(lang, "ver.comment"));
-                ui.add(egui::TextEdit::multiline(&mut w.comment).desired_rows(2).desired_width(f32::INFINITY));
-                let newest = h.newest();
-                let can_check = newest.is_some_and(|v| v.checked.is_none() && v.released.is_none());
-                let can_release = newest.is_some_and(|v| v.checked.is_some() && v.released.is_none()) && unchanged;
-                let why_release = match newest {
-                    None => Refused::NoVersion,
-                    Some(v) if v.released.is_some() => Refused::IsRelease,
-                    Some(v) if v.checked.is_none() => Refused::NotChecked,
-                    _ => Refused::Changed,
-                };
-                ui.horizontal(|ui| {
-                    if ui.button(tr(lang, "ver.create")).on_hover_text(tr(lang, "ver.create_tip")).clicked() {
-                        act = Some(Act::Create);
-                    }
-                    ui.checkbox(&mut w.rev_draft, tr(lang, "ver.in_revisions"));
-                    ui.separator();
-                    let why_check = match newest {
-                        None => Refused::NoVersion,
-                        Some(v) if v.released.is_some() => Refused::IsRelease,
-                        _ => Refused::AlreadyChecked,
-                    };
-                    if ui
-                        .add_enabled(can_check, egui::Button::new(tr(lang, "ver.check")))
-                        .on_hover_text(tr(lang, "ver.check_tip"))
-                        .on_disabled_hover_text(tr(lang, why_check.text_id()))
-                        .clicked()
-                    {
-                        act = Some(Act::Check);
-                    }
-                    ui.separator();
-                    if ui
-                        .add_enabled(can_release, egui::Button::new(tr(lang, "ver.release")))
-                        .on_hover_text(tr(lang, "ver.release_tip"))
-                        .on_disabled_hover_text(tr(lang, why_release.text_id()))
-                        .clicked()
-                    {
-                        act = Some(Act::Release);
-                    }
-                    ui.checkbox(&mut w.rev_release, tr(lang, "ver.in_revisions"));
-                });
-                let sel = w.sel.filter(|i| *i < h.versions.len());
-                let sel_released = sel.and_then(|i| h.versions.get(i)).is_some_and(|v| v.released.is_some());
-                ui.horizontal(|ui| {
-                    let some = sel.is_some();
-                    if ui.add_enabled(some, egui::Button::new(tr(lang, "ver.view"))).on_hover_text(tr(lang, "ver.view_tip")).clicked() {
-                        act = sel.map(Act::View);
-                    }
-                    if ui.add_enabled(some, egui::Button::new(tr(lang, "ver.restore"))).on_hover_text(tr(lang, "ver.restore_tip")).clicked() {
-                        w.confirm = sel.map(Confirm::Restore);
-                    }
-                    if ui
-                        .add_enabled(some && !sel_released, egui::Button::new(tr(lang, "ver.delete")))
-                        .on_disabled_hover_text(tr(lang, if sel_released { "ver.released_kept" } else { "ver.select" }))
-                        .clicked()
-                    {
-                        w.confirm = sel.map(Confirm::Delete);
-                    }
-                    let signed = sel.is_some_and(|i| sigs.get(i).copied().unwrap_or(SigState::None) != SigState::None);
-                    if ui.add_enabled(signed, egui::Button::new(tr(lang, "ver.details"))).on_hover_text(tr(lang, "ver.details_tip")).clicked() {
-                        w.details = sel;
-                    }
-                    if ui
-                        .add_enabled(sel.is_some_and(|i| i > 0), egui::Button::new(tr(lang, "ver.delete_older")))
-                        .on_hover_text(tr(lang, "ver.delete_older_tip"))
-                        .clicked()
-                    {
-                        w.confirm = sel.map(Confirm::Older);
-                    }
-                });
-                if let Some(c) = w.confirm {
-                    let label = |i: usize| h.versions.get(i).map(|v| v.label(english)).unwrap_or_default();
-                    let q = match c {
-                        Confirm::Delete(i) => tr(lang, "ver.ask_delete").replace("{}", &label(i)),
-                        Confirm::Older(i) => tr(lang, "ver.ask_older").replace("{}", &label(i)),
-                        Confirm::Restore(i) => tr(lang, "ver.ask_restore").replace("{}", &label(i)),
-                    };
-                    egui::Frame::group(ui.style()).show(ui, |ui| {
-                        ui.label(q);
-                        ui.horizontal(|ui| {
-                            if ui.button(tr(lang, "ver.yes")).clicked() {
-                                act = Some(match c {
-                                    Confirm::Delete(i) => Act::Delete(i),
-                                    Confirm::Older(i) => Act::Older(i),
-                                    Confirm::Restore(i) => Act::Restore(i),
-                                });
-                                w.confirm = None;
-                            }
-                            if ui.button(tr(lang, "ver.no")).clicked() {
-                                w.confirm = None;
-                            }
-                        });
-                    });
-                }
-                ui.add_space(4.0);
-                let who = if user.login.is_empty() { tr(lang, "ver.no_user").to_string() } else { format!("{} ({})", user.name, user.login) };
-                let key = match self.key_file() {
-                    Some(k) => tr(lang, "ver.key").replace("{}", &format!("{} ({})", k.name, crate::secure::fingerprint(&k.public))),
-                    None => tr(lang, "ver.no_key").to_string(),
-                };
-                ui.label(RichText::new(tr(lang, "ver.user").replace("{}", &who)).small().weak());
-                ui.label(RichText::new(key).small().weak());
-                ui.label(RichText::new(tr(lang, if self.versions.roles_free { "ver.roles_free" } else { "ver.roles_on" })).small().weak());
-                for e in self.versions.events.iter().rev().take(3) {
-                    let what = tr(lang, if e.what == "roles_off" { "prot.roles_off" } else { "prot.roles_on" });
-                    ui.label(RichText::new(format!("{} – {} ({})", e.at, what, e.name)).small().weak());
-                }
+                self.versions_body(ui, &mut w, &mut act, false, 220.0);
             });
+        self.versions_finish(ctx, w, act, open);
+    }
+
+    /// 1.19.3, the ShapePilot Viewer: the versions as a panel on the left, only to view, check,
+    /// reject and release.
+    pub(crate) fn versions_panel(&mut self, ui: &mut egui::Ui) {
+        let mut w = self.versions_win.take().unwrap_or_else(VersionsWin::new);
+        let ctx = ui.ctx().clone();
+        self.versions_refresh(&ctx, &mut w);
+        let mut act: Option<Act> = None;
+        let lang = self.lang;
+        egui::Panel::left("sp_viewer_versions").default_size(480.0).resizable(true).show(ui, |ui| {
+            ui.add_space(4.0);
+            ui.label(RichText::new(tr(lang, "file.versions").trim_end_matches('…')).strong());
+            ui.separator();
+            if self.files.path.is_none() {
+                ui.label(RichText::new(tr(lang, "viewer.no_file")).weak());
+                return;
+            }
+            egui::ScrollArea::vertical().id_salt("sp_viewer_versions_scroll").show(ui, |ui| {
+                self.versions_body(ui, &mut w, &mut act, true, 320.0);
+            });
+        });
+        self.versions_finish(&ctx, w, act, true);
+    }
+
+    /// After the window or panel: the details, and what was clicked.
+    fn versions_finish(&mut self, ctx: &egui::Context, mut w: VersionsWin, act: Option<Act>, open: bool) {
+        let user = os_user();
         self.sig_details_window(ctx, &mut w);
         if let Some(a) = act {
             match a {
-                Act::Create | Act::Check | Act::Release => self.begin_signed(a, &w),
+                Act::Create | Act::Check | Act::Release | Act::Reject => self.begin_signed(a, &w),
                 other => self.version_act(other, &mut w, &user, None),
             }
             w.checked_at = 0.0;
         }
         if open {
             self.versions_win = Some(w);
+        }
+    }
+
+    /// The list of versions and the buttons; `limited` (the Viewer): no creating, restoring or
+    /// deleting, and signing only when the drawing is the newest version.
+    fn versions_body(&self, ui: &mut egui::Ui, w: &mut VersionsWin, act: &mut Option<Act>, limited: bool, grid_h: f32) {
+        let lang = self.lang;
+        let english = self.doc.english;
+        let user = os_user();
+        let unchanged = w.unchanged;
+        let h = &self.versions;
+        let sigs = &w.sigs;
+        // What the drawing is now.
+        let state = match h.newest() {
+            None => tr(lang, "ver.none").to_string(),
+            Some(v) => {
+                let base = tr(lang, "ver.current").replace("{}", &v.label(english));
+                if unchanged { base } else { format!("{base} – {}", tr(lang, "ver.changed_since")) }
+            }
+        };
+        ui.label(RichText::new(state).strong());
+        ui.add_space(4.0);
+        egui::ScrollArea::both().max_height(grid_h).auto_shrink([false, true]).show(ui, |ui| {
+            egui::Grid::new("sp_versions_grid").striped(true).num_columns(7).spacing([12.0, 4.0]).show(ui, |ui| {
+                for id in [
+                    "ver.col_version",
+                    "ver.col_created",
+                    "ver.col_comment",
+                    "ver.col_checked",
+                    "ver.col_released",
+                    "ver.col_sig",
+                    "ver.col_notes",
+                ] {
+                    ui.label(RichText::new(tr(lang, id)).strong());
+                }
+                ui.end_row();
+                // Newest at the top.
+                for (i, v) in h.versions.iter().enumerate().rev() {
+                    let mut label = RichText::new(v.label(english));
+                    if v.released.is_some() {
+                        label = label.strong();
+                    }
+                    if ui.selectable_label(w.sel == Some(i), label).clicked() {
+                        w.sel = Some(i);
+                    }
+                    ui.label(RichText::new(stamp_text(&v.created)).small());
+                    let comment = [Some(&v.created), v.checked.as_ref(), v.released.as_ref(), v.rejected.as_ref()]
+                        .into_iter()
+                        .flatten()
+                        .map(|s| s.comment.as_str())
+                        .filter(|c| !c.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    ui.label(RichText::new(comment).small());
+                    // A rejection shows in red where the step would have been: before the check in
+                    // Geprüft, after it in Freigegeben (1.19.3).
+                    let red = Color32::from_rgb(180, 50, 40);
+                    let rejected = v.rejected.as_ref().map(|r| tr(lang, "ver.rejected_by").replace("{}", &stamp_text(r)));
+                    match (&v.checked, &rejected) {
+                        (None, Some(r)) => ui.label(RichText::new(r).small().color(red)),
+                        (c, _) => ui.label(RichText::new(c.as_ref().map(stamp_text).unwrap_or_default()).small()),
+                    };
+                    match (&v.checked, &rejected) {
+                        (Some(_), Some(r)) => ui.label(RichText::new(r).small().color(red)),
+                        _ => ui.label(RichText::new(v.released.as_ref().map(stamp_text).unwrap_or_default()).small()),
+                    };
+                    let (sig, color) = match sigs.get(i).copied().unwrap_or(SigState::None) {
+                        SigState::Valid => (tr(lang, "ver.sig_valid"), Color32::from_rgb(30, 120, 50)),
+                        SigState::Invalid => (tr(lang, "ver.sig_invalid"), Color32::from_rgb(180, 50, 40)),
+                        SigState::None => (tr(lang, "ver.sig_none"), Color32::from_gray(140)),
+                    };
+                    let state = sigs.get(i).copied().unwrap_or(SigState::None);
+                    let sig = if state != SigState::None && h.by_card(i) { format!("{sig} {}", tr(lang, "ver.sig_card")) } else { sig.to_string() };
+                    let r = ui.add(egui::Label::new(RichText::new(sig).small().color(color)).sense(egui::Sense::click()));
+                    if state != SigState::None {
+                        let r = r.on_hover_text(tr(lang, "ver.details_tip"));
+                        if r.double_clicked() || r.clicked() {
+                            w.sel = Some(i);
+                            if r.double_clicked() {
+                                w.details = Some(i);
+                            }
+                        }
+                    }
+                    let notes: Vec<String> = v.notes.iter().map(|n| note_text(lang, n)).collect();
+                    ui.label(RichText::new(notes.join("\n")).small().color(Color32::from_rgb(190, 110, 20)));
+                    ui.end_row();
+                }
+            });
+        });
+        ui.separator();
+        ui.label(tr(lang, "ver.comment"));
+        ui.add(egui::TextEdit::multiline(&mut w.comment).desired_rows(2).desired_width(f32::INFINITY));
+        let newest = h.newest();
+        // In the viewer only what is shown can be signed: the drawing must be the newest version.
+        let seen = !limited || unchanged;
+        let open_v = newest.is_some_and(|v| v.released.is_none() && v.rejected.is_none());
+        let can_check = open_v && newest.is_some_and(|v| v.checked.is_none()) && seen;
+        let can_release = open_v && newest.is_some_and(|v| v.checked.is_some()) && unchanged;
+        let can_reject = open_v && seen;
+        let why_release = match newest {
+            None => Refused::NoVersion,
+            Some(v) if v.released.is_some() => Refused::IsRelease,
+            Some(v) if v.rejected.is_some() => Refused::Rejected,
+            Some(v) if v.checked.is_none() => Refused::NotChecked,
+            _ => Refused::Changed,
+        };
+        ui.horizontal(|ui| {
+            if !limited {
+                if ui.button(tr(lang, "ver.create")).on_hover_text(tr(lang, "ver.create_tip")).clicked() {
+                    *act = Some(Act::Create);
+                }
+                ui.checkbox(&mut w.rev_draft, tr(lang, "ver.in_revisions"));
+                ui.separator();
+            }
+            let why_check = match newest {
+                None => Refused::NoVersion,
+                Some(v) if v.released.is_some() => Refused::IsRelease,
+                Some(v) if v.rejected.is_some() => Refused::Rejected,
+                Some(v) if v.checked.is_none() && !seen => Refused::Changed,
+                _ => Refused::AlreadyChecked,
+            };
+            if ui
+                .add_enabled(can_check, egui::Button::new(tr(lang, "ver.check")))
+                .on_hover_text(tr(lang, "ver.check_tip"))
+                .on_disabled_hover_text(tr(lang, why_check.text_id()))
+                .clicked()
+            {
+                *act = Some(Act::Check);
+            }
+            let why_reject = match newest {
+                None => Refused::NoVersion,
+                Some(v) if v.released.is_some() => Refused::IsRelease,
+                Some(v) if v.rejected.is_some() => Refused::Rejected,
+                _ => Refused::Changed,
+            };
+            if ui
+                .add_enabled(can_reject, egui::Button::new(tr(lang, "ver.reject")))
+                .on_hover_text(tr(lang, "ver.reject_tip"))
+                .on_disabled_hover_text(tr(lang, why_reject.text_id()))
+                .clicked()
+            {
+                *act = Some(Act::Reject);
+            }
+            ui.separator();
+            if ui
+                .add_enabled(can_release, egui::Button::new(tr(lang, "ver.release")))
+                .on_hover_text(tr(lang, "ver.release_tip"))
+                .on_disabled_hover_text(tr(lang, why_release.text_id()))
+                .clicked()
+            {
+                *act = Some(Act::Release);
+            }
+            ui.checkbox(&mut w.rev_release, tr(lang, "ver.in_revisions"));
+        });
+        let sel = w.sel.filter(|i| *i < h.versions.len());
+        let sel_released = sel.and_then(|i| h.versions.get(i)).is_some_and(|v| v.released.is_some());
+        ui.horizontal(|ui| {
+            let some = sel.is_some();
+            if ui.add_enabled(some, egui::Button::new(tr(lang, "ver.view"))).on_hover_text(tr(lang, "ver.view_tip")).clicked() {
+                *act = sel.map(Act::View);
+            }
+            if !limited {
+                if ui.add_enabled(some, egui::Button::new(tr(lang, "ver.restore"))).on_hover_text(tr(lang, "ver.restore_tip")).clicked() {
+                    w.confirm = sel.map(Confirm::Restore);
+                }
+                if ui
+                    .add_enabled(some && !sel_released, egui::Button::new(tr(lang, "ver.delete")))
+                    .on_disabled_hover_text(tr(lang, if sel_released { "ver.released_kept" } else { "ver.select" }))
+                    .clicked()
+                {
+                    w.confirm = sel.map(Confirm::Delete);
+                }
+            }
+            let signed = sel.is_some_and(|i| sigs.get(i).copied().unwrap_or(SigState::None) != SigState::None);
+            if ui.add_enabled(signed, egui::Button::new(tr(lang, "ver.details"))).on_hover_text(tr(lang, "ver.details_tip")).clicked() {
+                w.details = sel;
+            }
+            if !limited
+                && ui
+                    .add_enabled(sel.is_some_and(|i| i > 0), egui::Button::new(tr(lang, "ver.delete_older")))
+                .on_hover_text(tr(lang, "ver.delete_older_tip"))
+                .clicked()
+            {
+                w.confirm = sel.map(Confirm::Older);
+            }
+        });
+        if let Some(c) = w.confirm {
+            let label = |i: usize| h.versions.get(i).map(|v| v.label(english)).unwrap_or_default();
+            let q = match c {
+                Confirm::Delete(i) => tr(lang, "ver.ask_delete").replace("{}", &label(i)),
+                Confirm::Older(i) => tr(lang, "ver.ask_older").replace("{}", &label(i)),
+                Confirm::Restore(i) => tr(lang, "ver.ask_restore").replace("{}", &label(i)),
+            };
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.label(q);
+                ui.horizontal(|ui| {
+                    if ui.button(tr(lang, "ver.yes")).clicked() {
+                        *act = Some(match c {
+                            Confirm::Delete(i) => Act::Delete(i),
+                            Confirm::Older(i) => Act::Older(i),
+                            Confirm::Restore(i) => Act::Restore(i),
+                        });
+                        w.confirm = None;
+                    }
+                    if ui.button(tr(lang, "ver.no")).clicked() {
+                        w.confirm = None;
+                    }
+                });
+            });
+        }
+        ui.add_space(4.0);
+        let who = if user.login.is_empty() { tr(lang, "ver.no_user").to_string() } else { format!("{} ({})", user.name, user.login) };
+        let key = match self.key_file() {
+            Some(k) => tr(lang, "ver.key").replace("{}", &format!("{} ({})", k.name, crate::secure::fingerprint(&k.public))),
+            None => tr(lang, "ver.no_key").to_string(),
+        };
+        ui.label(RichText::new(tr(lang, "ver.user").replace("{}", &who)).small().weak());
+        ui.label(RichText::new(key).small().weak());
+        ui.label(RichText::new(tr(lang, if self.versions.roles_free { "ver.roles_free" } else { "ver.roles_on" })).small().weak());
+        for e in self.versions.events.iter().rev().take(3) {
+            let what = tr(lang, if e.what == "roles_off" { "prot.roles_off" } else { "prot.roles_on" });
+            ui.label(RichText::new(format!("{} – {} ({})", e.at, what, e.name)).small().weak());
         }
     }
 
@@ -358,6 +442,7 @@ impl ShapeApp {
                         let role_id = match *role {
                             versions::ROLE_CHECKED => "sigd.role_checked",
                             versions::ROLE_RELEASED => "sigd.role_released",
+                            versions::ROLE_REJECTED => "sigd.role_rejected",
                             _ => "sigd.role_created",
                         };
                         ui.label(RichText::new(format!("{} – {}", tr(lang, role_id), s.who())).strong());
@@ -472,6 +557,24 @@ impl ShapeApp {
                         };
                         if self.save() {
                             self.set_status(tr(lang, id).replace("{}", &label));
+                        }
+                    }
+                    Err(r) => refused(self, r),
+                }
+            }
+            Act::Reject => {
+                if !self.version_file() {
+                    return;
+                }
+                self.sync_page();
+                let d = self.drawing();
+                let result = if signer.is_none() { Err(Refused::NeedsKey) } else { self.versions.reject(&d, user, &at, &comment, signer) };
+                match result {
+                    Ok(()) => {
+                        w.comment.clear();
+                        let label = self.versions.newest().map(|v| v.label(self.doc.english)).unwrap_or_default();
+                        if self.save() {
+                            self.set_status(tr(lang, "ver.rejected").replace("{}", &label));
                         }
                     }
                     Err(r) => refused(self, r),
@@ -659,5 +762,61 @@ mod tests {
         }
         assert!(a.versions_win.as_ref().is_some_and(|w| w.details == Some(0)));
         let _ = a.files.path.take().map(std::fs::remove_file);
+    }
+
+    #[test]
+    fn reject_and_the_shapepilot_viewer() {
+        let dir = std::env::temp_dir().join(format!("sp-viewer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("plan.spdx");
+        let mut a = ShapeApp::new("t", Lang::De);
+        a.files.path = Some(file.clone());
+        a.doc.english = false;
+        a.add_shape(Shape::from_drag(0, Kind::Rect, (10.0, 10.0), (40.0, 30.0)), false);
+        let mut w = VersionsWin::new();
+        a.version_act(Act::Create, &mut w, &user("anna"), None);
+        a.release_lock();
+        // The Viewer opens the drawing, shows its versions and changes nothing in it.
+        let mut v = ShapeApp::new("t", Lang::De);
+        v.standalone = true;
+        v.open_file(&file);
+        assert!(v.viewing() && v.viewer_main());
+        assert_eq!(v.versions.versions.len(), 1);
+        let n = v.shapes.len();
+        v.run("edit.select_all");
+        v.run("edit.delete");
+        assert_eq!(v.shapes.len(), n);
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            ctx.run_ui(egui::RawInput::default(), |ui| v.ui(ui)).textures_delta.clear();
+        }
+        assert!(v.versions_win.as_ref().is_some_and(|w| w.unchanged), "the drawing is its newest version");
+        assert_eq!(v.files.view_sigs.first().map(|(_, s, _)| s.name.clone()), Some("ANNA".to_string()), "the band knows the author");
+        // Rejecting needs a reason, then it is signed and saved.
+        let kb = crate::secure::KeyFile::create("BERT", "t", "b").and_then(|k| k.unlock("b")).expect("key");
+        let mut vw = v.versions_win.clone().unwrap_or_else(VersionsWin::new);
+        v.version_act(Act::Reject, &mut vw, &user("bert"), Some(&kb));
+        assert_eq!(v.status.as_deref(), Some(tr(Lang::De, "ver.needs_comment")));
+        vw.comment = "Bemaßung fehlt".into();
+        v.version_act(Act::Reject, &mut vw, &user("bert"), Some(&kb));
+        assert_eq!(v.versions.versions[0].rejected.as_ref().map(|s| s.name.as_str()), Some("BERT"));
+        let (d, _) = crate::doc::load_file(&file).expect("saved");
+        assert!(d.history.versions[0].rejected.is_some(), "the Viewer saved the rejection");
+        assert_eq!(d.history.verify(0), versions::SigState::Valid);
+        v.version_act(Act::Check, &mut vw, &user("bert"), Some(&kb));
+        assert_eq!(v.status.as_deref(), Some(tr(Lang::De, "ver.is_rejected")));
+        for _ in 0..2 {
+            ctx.run_ui(egui::RawInput::default(), |ui| v.ui(ui)).textures_delta.clear();
+        }
+        // Only drawings open in the Viewer.
+        let other = dir.join("vorlage.sptx");
+        let _ = std::fs::write(&other, "x");
+        let mut v2 = ShapeApp::new("t", Lang::De);
+        v2.standalone = true;
+        v2.open_file(&other);
+        assert!(v2.files.error.as_deref().is_some_and(|e| e.starts_with(tr(Lang::De, "viewer.only_drawings"))));
+        v.release_lock();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

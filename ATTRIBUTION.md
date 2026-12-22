@@ -59,6 +59,7 @@ Generated-in-code assets are original and have no file to list:
 | `assets/app-icon/shapepilot-512.png` | NEA1971 | generated from `assets/app-icon/shapepilot.svg` | MIT OR Apache-2.0 | |
 | `assets/app-icon/shapepilot-1024.png` | NEA1971 | generated from `assets/app-icon/shapepilot.svg` | MIT OR Apache-2.0 | |
 | `assets/app-icon/shapepilot.ico` | NEA1971 | generated from `assets/app-icon/shapepilot.svg` | MIT OR Apache-2.0 | |
+| `assets/app-icon/shapepilot-viewer-256.png`, `-512.png`, `-1024.png`, `shapepilot-viewer.ico`, `hicolor/256x256/apps/io.github.nea1971.ShapePilotViewer.png` | NEA1971 | original work for the ShapePilot Viewer (2026-12-22): the ShapePilot icon with an orange eye badge, made with Pillow | MIT OR Apache-2.0 | ShapePilot Viewer icon |
 | `assets/app-icon/hicolor/16x16/apps/io.github.nea1971.ShapePilot.png` | NEA1971 | generated from `assets/app-icon/shapepilot.svg` | MIT OR Apache-2.0 | |
 | `assets/app-icon/hicolor/24x24/apps/io.github.nea1971.ShapePilot.png` | NEA1971 | generated from `assets/app-icon/shapepilot.svg` | MIT OR Apache-2.0 | |
 | `assets/app-icon/hicolor/32x32/apps/io.github.nea1971.ShapePilot.png` | NEA1971 | generated from `assets/app-icon/shapepilot.svg` | MIT OR Apache-2.0 | |

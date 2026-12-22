@@ -10,14 +10,30 @@ use shapepilot_ui::{FILES_KEY, FRAMES_KEY, LANG_KEY, Lang, PAGE_KEY, STYLE_KEY, 
 
 pub(crate) struct ShapeHost {
     app: ShapeApp,
+    /// 1.19.3: the ShapePilot Viewer (keeps only its language and recent files).
+    viewer: bool,
 }
 
 impl ShapeHost {
     /// `file`: a drawing or template to open; `data_dir`: folder for recovery files and backups.
-    pub(crate) fn new(cc: &eframe::CreationContext<'_>, file: Option<PathBuf>, data_dir: Option<PathBuf>) -> Self {
+    /// `viewer`: the ShapePilot Viewer (1.19.3).
+    pub(crate) fn new(cc: &eframe::CreationContext<'_>, file: Option<PathBuf>, data_dir: Option<PathBuf>, viewer: bool) -> Self {
         ShapeApp::setup(&cc.egui_ctx);
         let lang = cc.storage.and_then(|s| s.get_string(LANG_KEY)).map(|c| Lang::from_code(&c)).unwrap_or_default();
         let mut app = ShapeApp::new(cadcraft_engine::build_version(), lang);
+        if viewer {
+            app.standalone = true;
+            if let Some(files) = cc.storage.and_then(|s| s.get_string(FILES_KEY)) {
+                app.apply_files_json(&files);
+            }
+            app.file_dialog = Some(Box::new(file_dialog));
+            app.set_data_dir(data_dir);
+            if let Some(f) = file {
+                app.open_file(&f);
+            }
+            app.start_fonts();
+            return Self { app, viewer };
+        }
         if let Some(settings) = cc.storage.and_then(|s| s.get_string(UI_KEY)) {
             app.apply_settings(&settings);
         }
@@ -42,7 +58,7 @@ impl ShapeHost {
         app.start_fonts();
         // File types (question at the first start, a moved AppImage) and the update check.
         app.start_system();
-        Self { app }
+        Self { app, viewer }
     }
 }
 
@@ -85,6 +101,10 @@ impl eframe::App for ShapeHost {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string(LANG_KEY, self.app.lang.code().to_string());
+        if self.viewer {
+            storage.set_string(FILES_KEY, self.app.files_json());
+            return;
+        }
         storage.set_string(UI_KEY, self.app.settings());
         storage.set_string(PAGE_KEY, self.app.default_page_json());
         storage.set_string(FRAMES_KEY, self.app.library_json());

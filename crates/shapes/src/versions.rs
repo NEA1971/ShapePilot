@@ -30,6 +30,8 @@ fn message(role: &str, digest: &str, s: &Stamp) -> Vec<u8> {
 pub const ROLE_CREATED: &str = "created";
 pub const ROLE_CHECKED: &str = "checked";
 pub const ROLE_RELEASED: &str = "released";
+/// 1.19.3: a version sent back by the checker (not checked yet) or by the releaser (checked).
+pub const ROLE_REJECTED: &str = "rejected";
 
 /// The state of the signatures of a version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,6 +155,9 @@ pub struct Parts {
 /// A note kept with a version.
 pub const NOTE_CHECKED_BY_AUTHOR: &str = "checked_by_author";
 pub const NOTE_RELEASED_BY_CHECKER: &str = "released_by_checker";
+/// 1.19.3: rejected by its author (before the check) or by its checker (role check off).
+pub const NOTE_REJECTED_BY_AUTHOR: &str = "rejected_by_author";
+pub const NOTE_REJECTED_BY_CHECKER: &str = "rejected_by_checker";
 
 /// One version.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +168,10 @@ pub struct Version {
     pub created: Stamp,
     pub checked: Option<Stamp>,
     pub released: Option<Stamp>,
+    /// 1.19.3: sent back with a reason – by the checker when `checked` is empty, else by the
+    /// releaser. Final for this version: it can no longer be checked or released.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejected: Option<Stamp>,
     /// [`NOTE_CHECKED_BY_AUTHOR`], [`NOTE_RELEASED_BY_CHECKER`].
     pub notes: Vec<String>,
     /// It has an entry in the revision list.
@@ -232,6 +241,10 @@ pub enum Refused {
     Missing,
     /// The key or card did not sign (cancelled, card missing, wrong PIN).
     SignFailed,
+    /// The newest version was rejected; a new version is needed.
+    Rejected,
+    /// Rejecting needs a reason in the comment.
+    NeedsComment,
 }
 
 impl Refused {
@@ -248,6 +261,8 @@ impl Refused {
             Refused::Released => "ver.released_kept",
             Refused::Missing => "ver.missing",
             Refused::SignFailed => "ver.sign_failed",
+            Refused::Rejected => "ver.is_rejected",
+            Refused::NeedsComment => "ver.needs_comment",
         }
     }
 }
@@ -398,6 +413,9 @@ impl History {
         if v.released.is_some() {
             return Err(Refused::IsRelease);
         }
+        if v.rejected.is_some() {
+            return Err(Refused::Rejected);
+        }
         if v.checked.is_some() {
             return Err(Refused::AlreadyChecked);
         }
@@ -419,6 +437,39 @@ impl History {
     /// Freigeben: the newest version, checked and still what the drawing shows, is released as
     /// the next whole number. The drawing's releaser is filled in; with `in_revisions` the revision
     /// list gets an entry. Returns the index of the release.
+    /// Send the newest version back with a reason (1.19.3): the checker before it is checked, the
+    /// releaser after. Signed like a check; the version then can no longer be checked or
+    /// released, a new version is needed. Nothing goes into the title block.
+    pub fn reject(&mut self, d: &Drawing, user: &User, at: &str, comment: &str, signer: Option<&Signer>) -> Result<(), Refused> {
+        let free = self.roles_free;
+        let v = self.versions.last_mut().ok_or(Refused::NoVersion)?;
+        if v.released.is_some() {
+            return Err(Refused::IsRelease);
+        }
+        if v.rejected.is_some() {
+            return Err(Refused::Rejected);
+        }
+        if comment.trim().is_empty() {
+            return Err(Refused::NeedsComment);
+        }
+        let mut stamp = Stamp::new(user, at, comment, signer);
+        let (other, note) = match &v.checked {
+            Some(c) => (c, NOTE_REJECTED_BY_CHECKER),
+            None => (&v.created, NOTE_REJECTED_BY_AUTHOR),
+        };
+        let same = same_person(&stamp, other, signer);
+        if same && !free {
+            return Err(Refused::SamePerson);
+        }
+        let digest = if v.digest.is_empty() { content_digest(d) } else { v.digest.clone() };
+        stamp.sign(ROLE_REJECTED, &digest, signer)?;
+        if same {
+            v.notes.push(note.into());
+        }
+        v.rejected = Some(stamp);
+        Ok(())
+    }
+
     pub fn release(
         &mut self,
         d: &mut Drawing,
@@ -431,6 +482,9 @@ impl History {
         let newest = self.newest().ok_or(Refused::NoVersion)?;
         if newest.released.is_some() {
             return Err(Refused::IsRelease);
+        }
+        if newest.rejected.is_some() {
+            return Err(Refused::Rejected);
         }
         let Some(checked) = newest.checked.clone() else { return Err(Refused::NotChecked) };
         if !self.unchanged(d) {
@@ -527,7 +581,7 @@ impl History {
     /// Check the signatures of version `i` against what it holds.
     pub fn verify(&self, i: usize) -> SigState {
         let Some(v) = self.versions.get(i) else { return SigState::Invalid };
-        let stamps = [(ROLE_CREATED, Some(&v.created)), (ROLE_CHECKED, v.checked.as_ref()), (ROLE_RELEASED, v.released.as_ref())];
+        let stamps = [(ROLE_CREATED, Some(&v.created)), (ROLE_CHECKED, v.checked.as_ref()), (ROLE_RELEASED, v.released.as_ref()), (ROLE_REJECTED, v.rejected.as_ref())];
         let signed: Vec<(&str, &Stamp)> = stamps.into_iter().filter_map(|(r, s)| s.filter(|s| !s.sig.is_empty()).map(|s| (r, s))).collect();
         if signed.is_empty() {
             return SigState::None;
@@ -550,7 +604,7 @@ impl History {
 
     /// Whether version `i` has a stamp signed with a company ID card.
     pub fn by_card(&self, i: usize) -> bool {
-        self.versions.get(i).is_some_and(|v| [Some(&v.created), v.checked.as_ref(), v.released.as_ref()].into_iter().flatten().any(Stamp::by_card))
+        self.versions.get(i).is_some_and(|v| [Some(&v.created), v.checked.as_ref(), v.released.as_ref(), v.rejected.as_ref()].into_iter().flatten().any(Stamp::by_card))
     }
 
     /// The versions whose signatures do not fit.
@@ -562,7 +616,7 @@ impl History {
     pub fn sanitize(&mut self) {
         self.versions.truncate(MAX_VERSIONS);
         for v in &mut self.versions {
-            for s in [Some(&mut v.created), v.checked.as_mut(), v.released.as_mut()].into_iter().flatten() {
+            for s in [Some(&mut v.created), v.checked.as_mut(), v.released.as_mut(), v.rejected.as_mut()].into_iter().flatten() {
                 truncate(&mut s.comment, MAX_COMMENT);
                 truncate(&mut s.name, 200);
                 truncate(&mut s.login, 200);
@@ -588,7 +642,7 @@ impl History {
 /// not fitting only when signed; their `sig` is empty (1.19.2: also for the viewer's band).
 pub fn stamps_of(v: &Version, d: &Drawing) -> Vec<(&'static str, Stamp, bool)> {
     let digest = Some(content_digest(d)).filter(|x| *x == v.digest);
-    [(ROLE_CREATED, Some(&v.created)), (ROLE_CHECKED, v.checked.as_ref()), (ROLE_RELEASED, v.released.as_ref())]
+    [(ROLE_CREATED, Some(&v.created)), (ROLE_CHECKED, v.checked.as_ref()), (ROLE_RELEASED, v.released.as_ref()), (ROLE_REJECTED, v.rejected.as_ref())]
         .into_iter()
         .filter_map(|(r, s)| s.map(|s| (r, s.clone(), !s.sig.is_empty() && digest.as_deref().is_some_and(|d| s.valid(r, d)))))
         .collect()
@@ -837,6 +891,47 @@ mod tests {
         // Unsigned versions are just that.
         h.create(&mut d, &a, "t", "", false, None).ok();
         assert_eq!(h.verify(2), SigState::None);
+    }
+
+    #[test]
+    fn versions_can_be_rejected() {
+        use crate::certs::testdata::{RSA, card};
+        let mut h = History::default();
+        let mut d = drawing();
+        let (a, b, c) = (user("anna"), user("bert"), user("carl"));
+        let ka = crate::secure::KeyFile::create("Anna A.", "t", "1").expect("key").unlock("1").expect("unlocked");
+        let kb = crate::secure::KeyFile::create("Bert B.", "t", "2").expect("key").unlock("2").expect("unlocked");
+        h.create(&mut d, &a, "t", "", false, Some(&ka)).ok();
+        // A reason is needed, and the author may not send back his own version.
+        assert_eq!(h.reject(&d, &b, "t", "  ", Some(&kb)), Err(Refused::NeedsComment));
+        assert_eq!(h.reject(&d, &a, "t", "falsch", Some(&ka)), Err(Refused::SamePerson));
+        // The checker sends it back: final for this version.
+        assert_eq!(h.reject(&d, &b, "t", "Maße fehlen", Some(&kb)), Ok(()));
+        assert_eq!(h.versions[0].rejected.as_ref().map(|s| s.comment.as_str()), Some("Maße fehlen"));
+        assert_eq!(h.verify(0), SigState::Valid);
+        assert_eq!(h.check(&mut d, &b, "t", "", Some(&kb)), Err(Refused::Rejected));
+        assert_eq!(h.reject(&d, &b, "t", "nochmal", Some(&kb)), Err(Refused::Rejected));
+        assert_eq!(d.meta.props.checker, "", "nothing in the title block");
+        // A new version goes on as usual; the releaser can send a checked version back.
+        h.create(&mut d, &a, "t", "", false, Some(&ka)).ok();
+        assert_eq!(h.check(&mut d, &b, "t", "", Some(&kb)), Ok(()));
+        assert_eq!(h.reject(&d, &b, "t", "selbst", Some(&kb)), Err(Refused::SamePerson), "the checker may not refuse the release");
+        let kc = card(RSA);
+        assert_eq!(h.reject(&d, &c, "t", "Freigabe verweigert", Some(&kc)), Ok(()));
+        assert_eq!(h.release(&mut d, &c, "t", "", true, Some(&kc)), Err(Refused::Rejected));
+        assert_eq!(h.verify(1), SigState::Valid);
+        assert_eq!(h.signatures(1).iter().map(|(r, _, ok)| (*r, *ok)).collect::<Vec<_>>(), vec![(ROLE_CREATED, true), (ROLE_CHECKED, true), (ROLE_REJECTED, true)]);
+        // A changed reason breaks the signature.
+        let mut forged = h.clone();
+        if let Some(r) = forged.versions[1].rejected.as_mut() {
+            r.comment = "passt doch".into();
+        }
+        assert_eq!(forged.verify(1), SigState::Invalid);
+        // With the role check off, the author may send back, with a note.
+        h.create(&mut d, &a, "t", "", false, Some(&ka)).ok();
+        h.set_roles_free(true, &a, "t", None);
+        assert_eq!(h.reject(&d, &a, "t", "zurück", Some(&ka)), Ok(()));
+        assert_eq!(h.versions[2].notes, vec![NOTE_REJECTED_BY_AUTHOR.to_string()]);
     }
 
     #[test]

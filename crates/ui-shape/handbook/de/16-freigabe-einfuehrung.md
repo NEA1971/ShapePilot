@@ -48,6 +48,8 @@ Anna zeichnet einen Übersichtsplan, Bert prüft ihn, Carl ist Projektleiter und
 4. **Carl gibt frei.** Er öffnet die Datei und klickt **Freigeben**. Das geht nur, weil 0.2 geprüft ist und seitdem nichts geändert wurde. Es entsteht die Version **1.0**; im Zeichnungskopf steht bei **Änderung** „1.0“ und bei **Genehmigt von** „Carl“. Ist **in die Revisionsliste** angehakt, bekommt die Revisionstabelle eine Zeile mit „1.0“, Carls Kommentar, dem Datum und seinem Namen.
 5. **Später ändert Anna etwas.** Sie legt eine neue Version an: **1.1**. Damit ist klar: Es gibt Änderungen nach der Freigabe 1.0, die noch nicht geprüft sind. Für die nächste Freigabe (2.0) braucht es wieder Prüfen und Freigeben.
 
+Findet Bert Fehler, prüft er nicht, sondern klickt **Zurückweisen** und schreibt als Kommentar, was fehlt – etwa „Bemaßung im Feld C3 fehlt“. Version 0.2 ist damit erledigt; Anna korrigiert, legt **0.3 Entwurf** an, und Bert prüft diese. Genauso kann Carl eine geprüfte Version zurückweisen, wenn er die Freigabe verweigert.
+
 Ändert Anna nach Berts Prüfung noch etwas, ohne eine neue Version anzulegen, lässt ShapePilot keine Freigabe zu: Freigegeben wird immer genau der geprüfte Stand. Anna legt dann eine neue Version an, und Bert prüft noch einmal.
 
 ## Unterschriften – kurz erklärt
@@ -64,6 +66,10 @@ Die Unterschrift deckt den Inhalt der Version und die Angaben dazu ab. Ändert j
 **Ich arbeite allein. Brauche ich das?** Nein. Du kannst trotzdem Versionen anlegen, um ältere Stände aufzuheben und wiederherzustellen – ohne Prüfung und ohne Unterschrift. Willst du selbst prüfen und freigeben, schaltest du die Rollenprüfung unter **Datei › Schützen…** ab; ShapePilot vermerkt das dann bei der Version.
 
 **Ich habe nach der Prüfung noch etwas geändert.** Lege eine neue Version an und lass sie noch einmal prüfen. Eine Freigabe geht nur für den Stand, der geprüft wurde.
+
+**Der Prüfer findet Fehler – was nun?** Er weist die Version mit Begründung zurück (Kapitel 17, „Zurückweisen“). Der Autor korrigiert und legt eine neue Version an.
+
+**Wer prüfen soll, hat ShapePilot nicht.** Für Prüfer und Freigeber außerhalb des Teams gibt es den kostenlosen **ShapePilot Viewer** (Kapitel 19): ansehen, prüfen, zurückweisen, freigeben – ohne zeichnen zu lernen.
 
 **Der Prüfer ist im Urlaub.** Jede andere Person mit Schlüssel oder Firmenausweis kann prüfen – nur eben nicht der Autor selbst.
 
@@ -84,6 +90,7 @@ Die Unterschrift deckt den Inhalt der Version und die Angaben dazu ab. Ändert j
 | Prüfung | eine andere Person bestätigt den Stand fachlich |
 | Freigabe | der geprüfte Stand wird zur Verwendung freigegeben (1.0, 2.0 …) |
 | Revision | Änderungsstand; die Revisionsliste zählt die Stände im Zeichnungskopf auf |
+| Zurückweisen | eine Version mit Begründung zurückgeben, statt sie zu prüfen oder freizugeben |
 | Rollenprüfung | ShapePilot verhindert, dass der Autor prüft oder der Prüfer freigibt |
 | Digitale Unterschrift | macht nachweisbar, wer unterschrieben hat und dass seitdem nichts verändert wurde |
 | Persönlicher Schlüssel | deine Unterschrift als Datei, geschützt mit deinem Kennwort |

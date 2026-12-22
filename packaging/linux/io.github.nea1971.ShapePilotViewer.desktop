@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=ShapePilot Viewer
+GenericName=Drawing Viewer
+GenericName[de]=Zeichnungsbetrachter
+Comment=View, check and release ShapePilot drawings
+Comment[de]=ShapePilot-Zeichnungen ansehen, prüfen und freigeben
+Exec=shapepilot-viewer %f
+TryExec=shapepilot-viewer
+Icon=io.github.nea1971.ShapePilotViewer
+Terminal=false
+StartupNotify=true
+StartupWMClass=io.github.nea1971.ShapePilotViewer
+Categories=Graphics;Viewer;Engineering;
+MimeType=application/x-shapepilot-drawing;
+Keywords=viewer;drawing;check;release;shapepilot;

@@ -28,5 +28,9 @@ and order; requirements per version live outside this repository.
   company ID card certificates in `crates/shapes/src/certs.rs`); never hand-written cryptography.
   Real certificates or card data of the owner never go into the repository; tests use the invented
   test certificates in `crates/shapes/src/testdata/`.
+- The ShapePilot Viewer (1.19.3) is the same program started as `shapepilot-viewer` (the file name
+  decides, `apps/cadcraft/src/main.rs` `is_viewer`; `ShapeApp::standalone`, `crates/ui-shape/src/viewer.rs`).
+  CI packs it as its own AppImage, setup (`packaging/windows/shapepilot-viewer.iss`) and portable ZIP;
+  a release has seven files.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

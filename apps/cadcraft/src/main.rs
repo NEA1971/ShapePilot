@@ -399,6 +399,20 @@ const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/shapepilot-
 #[cfg(not(target_os = "macos"))]
 const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/shapepilot-256.png");
 
+/// The ShapePilot Viewer (1.19.3): name, window id and icon.
+const VIEWER_NAME: &str = "ShapePilot Viewer";
+const VIEWER_APP_ID: &str = "io.github.nea1971.ShapePilotViewer";
+const VIEWER_ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/shapepilot-viewer-256.png");
+
+/// Started as the ShapePilot Viewer: the program file is called `shapepilot-viewer` (the Viewer's
+/// packages carry this program under that name).
+fn is_viewer() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()))
+        .is_some_and(|s| s.contains("viewer"))
+}
+
 fn app_icon() -> Option<egui::IconData> {
     eframe::icon_data::from_png_bytes(APP_ICON_PNG).map_err(|e| log::warn!("app icon: {e}")).ok()
 }
@@ -622,8 +636,11 @@ fn main() -> eframe::Result {
     // what only it can do yet: files to open, the sample drawing and the control port.
     // ShapePilot drawings, templates and stencils, and Visio files open in the ShapePilot interface.
     let drawing_files = !files.is_empty() && files.iter().all(|f| shapepilot_ui::filetypes::opens_here(f));
-    let cad_interface = launch.cad || sample || control_port.is_some() || (!files.is_empty() && !drawing_files);
-    let shape_file = if drawing_files { files.first().cloned() } else { None };
+    // 1.19.3: started as the ShapePilot Viewer (the program file's name says so), it is always the
+    // viewer; it opens its file itself and says when that is not a drawing.
+    let viewer = is_viewer();
+    let cad_interface = !viewer && (launch.cad || sample || control_port.is_some() || (!files.is_empty() && !drawing_files));
+    let shape_file = if drawing_files || viewer { files.first().cloned() } else { None };
     // The log file lives under the settings directory; opened after the arguments, so `--version`
     // leaves no file behind. Records logged until now are written to it first.
     if let Some(logger) = logger {
@@ -709,6 +726,21 @@ fn main() -> eframe::Result {
     if let Some(icon) = app_icon() {
         options.viewport = options.viewport.with_icon(icon);
     }
+    // The ShapePilot Viewer: its own name, icon, window id and settings file.
+    if viewer {
+        options.viewport = options.viewport.with_title(VIEWER_NAME).with_app_id(VIEWER_APP_ID);
+        if let Ok(icon) = eframe::icon_data::from_png_bytes(VIEWER_ICON_PNG) {
+            options.viewport = options.viewport.with_icon(icon);
+        }
+        options.persistence_path = persistence_path.as_ref().map(|p| p.with_file_name("viewer.ron"));
+        let restoring = options
+            .persistence_path
+            .clone()
+            .or_else(|| eframe::storage_dir(VIEWER_APP_ID).map(|d| d.join("app.ron")))
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .is_some_and(|ron| saved_window(&ron));
+        options.centered = !restoring;
+    }
     // Before eframe creates the wgpu instance: default Windows to DirectX 12 with FXC (see graphics.rs).
     #[cfg(target_os = "windows")]
     graphics::configure(&mut options, eframe::wgpu::Backends::from_env(), eframe::wgpu::Dx12Compiler::from_env());
@@ -742,7 +774,8 @@ fn main() -> eframe::Result {
     // ShapePilot: the ShapePilot interface in its own window (no CAD framework title bar).
     if !cad_interface {
         let data_dir = vars.config_dir.as_ref().map(|d| d.join("shapepilot"));
-        return eframe::run_native(os_window::name_for(os_window::identity()), options, Box::new(move |cc| Ok(Box::new(shape_host::ShapeHost::new(cc, shape_file, data_dir)))));
+        let name = if viewer { VIEWER_NAME } else { os_window::name_for(os_window::identity()) };
+        return eframe::run_native(name, options, Box::new(move |cc| Ok(Box::new(shape_host::ShapeHost::new(cc, shape_file, data_dir, viewer)))));
     }
     // The exit hook's own handle: the app creator is a `move` closure, so the watch is cloned before it.
     let exit_watch = std::sync::Arc::clone(&nightly_watch);

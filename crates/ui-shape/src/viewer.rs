@@ -3,6 +3,10 @@
 //! and released it. No ribbon, menus or side panels: a slim bar to zoom, print, export, save a
 //! copy and close; the page tabs and the zoom stay. Shapes can be clicked to read their data, but
 //! nothing can be changed.
+//!
+//! 1.19.3: the ShapePilot Viewer is this program started as a viewer of its own (`standalone`):
+//! the same look, plus a small menu (open, print, export, language, key, manual) and the versions
+//! on the left, to view, check, reject and release – for people who only review drawings.
 
 use egui::{Color32, RichText, Stroke, StrokeKind};
 
@@ -36,10 +40,25 @@ pub(crate) fn allowed(id: &str) -> bool {
     BAR.iter().flatten().any(|b| *b == id) || matches!(id, "view.zoom_100" | "help.about" | "viewer.close")
 }
 
+/// What else the ShapePilot Viewer offers (its menu).
+pub(crate) fn allowed_standalone(id: &str) -> bool {
+    allowed(id) || matches!(id, "file.open" | "help.manual")
+}
+
+/// A ShapePilot drawing (the Viewer opens nothing else).
+pub(crate) fn is_drawing(p: &std::path::Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("spdx"))
+}
+
 impl ShapeApp {
     /// The window shows a version to look at.
     pub(crate) fn viewing(&self) -> bool {
-        self.files.view_label.is_some()
+        self.standalone || self.files.view_label.is_some()
+    }
+
+    /// The ShapePilot Viewer with a drawing of its own (not a view of a version).
+    pub(crate) fn viewer_main(&self) -> bool {
+        self.standalone && self.files.view_label.is_none()
     }
 
     /// A viewer starts on the whole first page, nothing selected, no tool.
@@ -53,9 +72,15 @@ impl ShapeApp {
     /// The whole viewer window (instead of menus, ribbon, side panels and editing).
     pub(crate) fn viewer_screen(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
         self.viewer_keys(ui.ctx());
+        if self.viewer_main() {
+            self.viewer_menu(ui, clicked);
+        }
         self.viewer_band(ui, clicked);
         self.viewer_status(ui, clicked);
         self.viewer_tabs(ui);
+        if self.viewer_main() {
+            self.versions_panel(ui);
+        }
         self.viewer_data(ui);
         self.drawing_area(ui);
         // The frame round the window, over everything.
@@ -76,6 +101,9 @@ impl ShapeApp {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::P)) {
             self.run("file.print");
         }
+        if self.viewer_main() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
+            self.run("file.open");
+        }
         for (key, id) in [(egui::Key::Plus, "view.zoom_in"), (egui::Key::Equals, "view.zoom_in"), (egui::Key::Minus, "view.zoom_out")] {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key)) {
                 self.run(id);
@@ -86,13 +114,26 @@ impl ShapeApp {
     /// The band: what is shown, who did what, and the bar.
     fn viewer_band(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
         let lang = self.lang;
-        let label = self.files.view_label.clone().unwrap_or_default();
+        let main = self.viewer_main();
+        let label = match &self.files.view_label {
+            Some(l) => l.clone(),
+            None if self.files.path.is_none() => tr(lang, "viewer.no_file").to_string(),
+            None => {
+                let state = match (self.versions.newest(), self.versions_win.as_ref().map(|w| w.unchanged)) {
+                    (None, _) => tr(lang, "viewer.no_versions").to_string(),
+                    (Some(v), Some(false)) => tr(lang, "viewer.changed_since").replace("{}", &v.label(self.doc.english)),
+                    (Some(v), _) => tr(lang, "viewer.is_version").replace("{}", &v.label(self.doc.english)),
+                };
+                format!("{} – {state}", self.doc_name())
+            }
+        };
         let sigs = self.files.view_sigs.clone();
         egui::Panel::top("sp_viewer_band")
             .frame(egui::Frame::NONE.fill(Color32::from_rgb(253, 236, 214)).inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 6 }))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(tr(lang, "viewer.title")).strong().color(Color32::WHITE).background_color(ORANGE));
+                    let title = if main { tr(lang, "viewer.program") } else { tr(lang, "viewer.title") };
+                    ui.label(RichText::new(title).strong().color(Color32::WHITE).background_color(ORANGE));
                     ui.label(RichText::new(&label).strong());
                     ui.label(RichText::new(tr(lang, "viewer.read_only")).color(Color32::from_rgb(150, 70, 0)));
                 });
@@ -102,6 +143,7 @@ impl ShapeApp {
                             let role_id = match *role {
                                 versions::ROLE_CHECKED => "sigd.role_checked",
                                 versions::ROLE_RELEASED => "sigd.role_released",
+                                versions::ROLE_REJECTED => "sigd.role_rejected",
                                 _ => "sigd.role_created",
                             };
                             let (mark, color) = if s.sig.is_empty() {
@@ -140,6 +182,80 @@ impl ShapeApp {
                     });
                 });
             });
+    }
+
+    /// The ShapePilot Viewer's menu: Datei, Extras, Hilfe.
+    fn viewer_menu(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
+        let lang = self.lang;
+        let recent: Vec<std::path::PathBuf> = self.files.recent.iter().map(|r| r.path.clone()).filter(|p| is_drawing(p)).take(10).collect();
+        let mut open: Option<std::path::PathBuf> = None;
+        let mut set_lang: Option<crate::i18n::Lang> = None;
+        let mut keys = false;
+        egui::Panel::top("sp_viewer_menu").show(ui, |ui| {
+            egui::MenuBar::new().ui(ui, |ui| {
+                ui.menu_button(tr(lang, "menu.file"), |ui| {
+                    let mut item = |ui: &mut egui::Ui, id: &str| {
+                        if ui.button(tr(lang, id)).clicked() {
+                            *clicked = Some(id.to_string());
+                            ui.close();
+                        }
+                    };
+                    item(ui, "file.open");
+                    ui.menu_button(tr(lang, "viewer.recent"), |ui| {
+                        if recent.is_empty() {
+                            ui.label(RichText::new(tr(lang, "viewer.recent_none")).weak());
+                        }
+                        for p in &recent {
+                            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                            if ui.button(name).on_hover_text(p.display().to_string()).clicked() {
+                                open = Some(p.clone());
+                                ui.close();
+                            }
+                        }
+                    });
+                    ui.separator();
+                    for id in ["file.print", "file.export", "file.export_visio", "file.export_drawio", "file.save_as"] {
+                        item(ui, id);
+                    }
+                    ui.separator();
+                    if ui.button(tr(lang, "viewer.quit")).clicked() {
+                        *clicked = Some("viewer.close".into());
+                        ui.close();
+                    }
+                });
+                ui.menu_button(tr(lang, "menu.tools"), |ui| {
+                    ui.menu_button(tr(lang, "viewer.language"), |ui| {
+                        for l in [crate::i18n::Lang::De, crate::i18n::Lang::En] {
+                            if ui.radio(lang == l, if l == crate::i18n::Lang::De { "Deutsch" } else { "English" }).clicked() {
+                                set_lang = Some(l);
+                                ui.close();
+                            }
+                        }
+                    });
+                    if ui.button(tr(lang, "key.manage")).clicked() {
+                        keys = true;
+                        ui.close();
+                    }
+                });
+                ui.menu_button(tr(lang, "menu.help"), |ui| {
+                    for id in ["help.manual", "help.about"] {
+                        if ui.button(tr(lang, id)).clicked() {
+                            *clicked = Some(id.to_string());
+                            ui.close();
+                        }
+                    }
+                });
+            });
+        });
+        if let Some(p) = open {
+            self.open_path(&p, false);
+        }
+        if let Some(l) = set_lang {
+            self.lang = l;
+        }
+        if keys {
+            self.open_key_window();
+        }
     }
 
     /// The status bar of the viewer: the message and the page on the left, the zoom on the right.

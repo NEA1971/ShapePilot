@@ -66,6 +66,19 @@ jobs:
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool-x86_64.AppImage
           ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run $APPDIR ShapePilot-$VER-linux-x86_64.AppImage
+          # Der ShapePilot Viewer (1.19.3): dasselbe Programm unter dem Namen shapepilot-viewer,
+          # mit eigenem Starter und Icon; daran erkennt es, dass es der Viewer ist.
+          VDIR=ViewerDir
+          mkdir -p $VDIR/usr/bin $VDIR/usr/share/applications $VDIR/usr/share/icons/hicolor/256x256/apps
+          cp target/release/shapepilot $VDIR/usr/bin/shapepilot-viewer
+          cp packaging/linux/io.github.nea1971.ShapePilotViewer.desktop $VDIR/
+          cp packaging/linux/io.github.nea1971.ShapePilotViewer.desktop $VDIR/usr/share/applications/
+          VICON=assets/app-icon/hicolor/256x256/apps/io.github.nea1971.ShapePilotViewer.png
+          cp "$VICON" "$VDIR/io.github.nea1971.ShapePilotViewer.png"
+          cp "$VICON" "$VDIR/usr/share/icons/hicolor/256x256/apps/io.github.nea1971.ShapePilotViewer.png"
+          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/bin/shapepilot-viewer" "$@"\n' > $VDIR/AppRun
+          chmod +x $VDIR/AppRun
+          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run $VDIR ShapePilot-Viewer-$VER-linux-x86_64.AppImage
       - uses: actions/upload-artifact@v4
         with:
           name: ShapePilot-linux-x86_64
@@ -95,6 +108,15 @@ jobs:
             Set-Content -Path "$kind/PACKAGE" -Value $kind -NoNewline -Encoding ascii
           }
           Compress-Archive -Path winzip/* -DestinationPath "ShapePilot-$ver-windows-x64-portable.zip"
+          # Der ShapePilot Viewer (1.19.3): dasselbe Programm als shapepilot-viewer.exe (daran
+          # erkennt es, dass es der Viewer ist), mit eigenem Icon für Verknüpfungen.
+          foreach ($kind in 'viewzip', 'viewsetup') {
+            New-Item -ItemType Directory -Force $kind | Out-Null
+            Copy-Item target/release/shapepilot.exe "$kind/shapepilot-viewer.exe"
+            Copy-Item LICENSE-MIT, LICENSE-APACHE, NOTICE $kind/
+            Copy-Item assets/app-icon/shapepilot-viewer.ico $kind/
+          }
+          Compress-Archive -Path viewzip/* -DestinationPath "ShapePilot-Viewer-$ver-windows-x64-portable.zip"
           "VER=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Inno Setup
         run: choco install innosetup -y --no-progress
@@ -105,6 +127,8 @@ jobs:
           if (-not (Test-Path $iscc)) { $iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe" }
           & $iscc "/DAppVersion=$env:VER" "/DSourceDir=$PWD\winsetup" "/DIconFile=$PWD\assets\app-icon\shapepilot.ico" "/O$PWD" packaging\windows\shapepilot.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $iscc "/DAppVersion=$env:VER" "/DSourceDir=$PWD\viewsetup" "/DIconFile=$PWD\assets\app-icon\shapepilot-viewer.ico" "/O$PWD" packaging\windows\shapepilot-viewer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: ShapePilot-windows-x64
@@ -113,7 +137,7 @@ jobs:
             ShapePilot-*-setup.exe
           retention-days: 30
 
-  # GitHub-Release mit AppImage, Setup, ZIP und Prüfsummen (wie bei PanePilot): bei einem Push
+  # GitHub-Release mit AppImage, Setup, ZIP (je für ShapePilot und den ShapePilot Viewer) und Prüfsummen (wie bei PanePilot): bei einem Push
   # auf main, sobald packaging/release-notes/<Version>.md da ist und es das Release v<Version>
   # noch nicht gibt; außerdem bei einem Versions-Tag oder von Hand mit dem Haken "release".
   release:
