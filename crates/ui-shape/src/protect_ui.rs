@@ -14,6 +14,8 @@ use crate::versions_ui::{Act, VersionsWin};
 
 /// Name of the personal key in the settings folder.
 const KEY_FILE: &str = "signing-key.json";
+/// What was signed with last ("key", or the SHA-256 of a card's certificate), in the settings folder.
+const CHOICE_FILE: &str = "signing-choice.txt";
 /// Extension of exported keys.
 pub(crate) const KEY_EXT: &str = "spkey";
 
@@ -34,6 +36,25 @@ pub(crate) enum PwFor {
     ExportPlain(String),
 }
 
+/// What a version is signed with (1.19.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SignWith {
+    /// The personal key (asks its password).
+    Key,
+    /// A company ID card: the certificate (DER); the card's software asks the PIN.
+    Card(Vec<u8>),
+}
+
+impl SignWith {
+    /// How the choice is remembered.
+    fn id(&self) -> String {
+        match self {
+            SignWith::Key => "key".into(),
+            SignWith::Card(c) => secure::sha256_hex(c),
+        }
+    }
+}
+
 /// The open password prompt.
 #[derive(Clone, Debug)]
 pub(crate) struct PwAsk {
@@ -41,12 +62,56 @@ pub(crate) struct PwAsk {
     pub input: String,
     pub wrong: bool,
     focus: bool,
+    /// Signing: what can be signed with (text shown), and which is chosen.
+    pub choices: Vec<(SignWith, String)>,
+    pub pick: usize,
 }
 
 impl PwAsk {
     pub(crate) fn new(what: PwFor) -> Self {
-        PwAsk { what, input: String::new(), wrong: false, focus: true }
+        PwAsk { what, input: String::new(), wrong: false, focus: true, choices: Vec::new(), pick: 0 }
     }
+
+    fn picked(&self) -> SignWith {
+        self.choices.get(self.pick).map_or(SignWith::Key, |c| c.0.clone())
+    }
+}
+
+/// The company ID card certificates that can sign now (Windows; empty elsewhere): valid today,
+/// allowed to sign and with a key ShapePilot supports. With the text to show.
+pub(crate) fn card_choices(lang: crate::i18n::Lang, now: &str) -> Vec<(SignWith, String)> {
+    let mut out: Vec<(SignWith, String)> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for der in shapepilot_winsign::certificates() {
+        let Some(i) = crate::certs::cert_info(&der) else { continue };
+        if !i.may_sign || i.alg.is_empty() || !i.valid_at(now) || !seen.insert(i.fingerprint.clone()) {
+            continue;
+        }
+        let until = i.not_after.split(' ').next().unwrap_or_default().to_string();
+        let text = tr(lang, "sign.card_item").replace("{name}", &i.display_name()).replace("{issuer}", &i.issuer_name).replace("{until}", &until);
+        out.push((SignWith::Card(der), text));
+    }
+    out
+}
+
+/// The text of a card's refusal.
+fn card_error(lang: crate::i18n::Lang, e: shapepilot_winsign::SignError) -> String {
+    use shapepilot_winsign::SignError as E;
+    match e {
+        E::NotThere => tr(lang, "card.not_there").to_string(),
+        E::Cancelled => tr(lang, "card.cancelled").to_string(),
+        E::NotFound => tr(lang, "card.not_found").to_string(),
+        E::NoKey(code) => format!("{} ({code})", tr(lang, "card.no_key")),
+        E::Unsupported => tr(lang, "card.unsupported").to_string(),
+        E::Failed(code) => format!("{} ({code})", tr(lang, "card.failed")),
+    }
+}
+
+/// A signer for the card certificate `der`.
+pub(crate) fn card_signer(lang: crate::i18n::Lang, der: Vec<u8>) -> Option<Signer> {
+    let alg = crate::certs::cert_info(&der)?.alg;
+    let cert = der.clone();
+    Signer::card(der, Box::new(move |hash: &[u8]| shapepilot_winsign::sign(&cert, hash, &alg).map_err(|e| card_error(lang, e))))
 }
 
 /// The open Datei › Schützen… window.
@@ -125,16 +190,28 @@ impl ShapeApp {
             ),
             PwFor::Unprotect => (tr(lang, "pw.guard_title"), tr(lang, "pw.unprotect").to_string()),
             PwFor::ShapeLocks(_) => (tr(lang, "pw.guard_title"), tr(lang, "pw.locks").to_string()),
+            PwFor::Sign(..) if a.choices.len() > 1 || a.picked() != SignWith::Key => (tr(lang, "pw.sign_title"), tr(lang, "sign.with").to_string()),
             PwFor::Sign(..) => (tr(lang, "pw.sign_title"), tr(lang, "pw.sign").replace("{}", &self.key_file().map(|k| k.name).unwrap_or_default())),
             PwFor::ExportPlain(_) => (tr(lang, "pw.export_title"), tr(lang, "pw.export").to_string()),
         };
-        let needs_pw = !matches!(a.what, PwFor::ExportPlain(_));
+        let signing = matches!(a.what, PwFor::Sign(..));
+        let needs_pw = !matches!(a.what, PwFor::ExportPlain(_)) && !(signing && a.picked() != SignWith::Key);
         let may_skip = matches!(&a.what, PwFor::Sign(Act::Create, _));
         let (mut ok, mut cancel, mut skip) = (false, false, false);
         egui::Window::new(title).id(egui::Id::new("sp_pw")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(
             ctx,
             |ui| {
                 ui.label(text);
+                if signing && (a.choices.len() > 1 || a.picked() != SignWith::Key) {
+                    for (k, (_, t)) in a.choices.iter().enumerate() {
+                        ui.radio_value(&mut a.pick, k, t.as_str());
+                    }
+                    if a.picked() == SignWith::Key {
+                        ui.label(tr(lang, "sign.key_pw"));
+                    } else {
+                        ui.label(RichText::new(tr(lang, "sign.card_pin")).small().weak());
+                    }
+                }
                 if needs_pw {
                     let r = ui.add(egui::TextEdit::singleline(&mut a.input).password(true).desired_width(260.0));
                     if a.focus {
@@ -191,8 +268,17 @@ impl ShapeApp {
                 }
             }
             PwFor::Sign(act, mut w) => {
+                let with = a.picked();
                 let signer: Option<Signer> = if skip {
                     None
+                } else if let SignWith::Card(der) = &with {
+                    match card_signer(lang, der.clone()) {
+                        Some(s) => Some(s),
+                        None => {
+                            self.set_status(tr(lang, "card.unsupported").to_string());
+                            return;
+                        }
+                    }
                 } else {
                     match self.key_file().map(|k| k.unlock(&pw)) {
                         Some(Ok(s)) => Some(s),
@@ -202,6 +288,9 @@ impl ShapeApp {
                         }
                     }
                 };
+                if !skip {
+                    self.remember_choice(&with);
+                }
                 let user = crate::versions_ui::os_user();
                 self.version_act(act, &mut w, &user, signer.as_ref());
                 if let Some(win) = &mut self.versions_win {
@@ -495,8 +584,15 @@ impl ShapeApp {
     /// A version action that signs: asks for the key's password first. Without a key, a new
     /// version is made unsigned; checking and releasing need a key.
     pub(crate) fn begin_signed(&mut self, act: Act, w: &VersionsWin) {
-        if self.key_file().is_some() {
-            self.ask_pw(PwFor::Sign(act, w.clone()));
+        let mut choices = Vec::new();
+        if let Some(k) = self.key_file() {
+            choices.push((SignWith::Key, tr(self.lang, "sign.key_item").replace("{}", &format!("{} ({})", k.name, secure::fingerprint(&k.public)))));
+        }
+        choices.extend(card_choices(self.lang, &crate::frames::today_now(crate::frames::DateFmt::Iso).1));
+        if !choices.is_empty() {
+            let last = self.last_choice();
+            let pick = choices.iter().position(|(c, _)| c.id() == last).unwrap_or(0);
+            self.pw_ask = Some(PwAsk { choices, pick, ..PwAsk::new(PwFor::Sign(act, w.clone())) });
         } else if matches!(act, Act::Create) {
             let user = crate::versions_ui::os_user();
             let mut w2 = w.clone();
@@ -507,6 +603,18 @@ impl ShapeApp {
             }
         } else {
             self.set_status(tr(self.lang, "ver.needs_key").to_string());
+        }
+    }
+
+    fn last_choice(&self) -> String {
+        let Some(p) = self.files.data_dir.as_ref().map(|d| d.join(CHOICE_FILE)) else { return String::new() };
+        std::fs::read_to_string(p).map(|t| t.trim().chars().take(100).collect()).unwrap_or_default()
+    }
+
+    fn remember_choice(&self, with: &SignWith) {
+        if let Some(d) = self.files.data_dir.as_ref() {
+            let _ = std::fs::create_dir_all(d);
+            let _ = std::fs::write(d.join(CHOICE_FILE), with.id());
         }
     }
 }

@@ -7,7 +7,9 @@ and order; requirements per version live outside this repository.
 ## Rules that still apply from CADCraft
 - **Never crash.** No `unwrap`/`expect`/`panic!`/`unreachable!`/`todo!` in non-test code, no `unsafe`.
   Exception (decided by the owner, 07.12.2026): `crates/winprint` (`shapepilot-winprint`) may use `unsafe`
-  for the Windows print calls (PrintDlgW, GDI), each block with a `SAFETY:` comment; no other crate.
+  for the Windows print calls (PrintDlgW, GDI), and (decided 21.12.2026, 1.19.1) `crates/winsign`
+  (`shapepilot-winsign`) for signing with a company ID card (Windows certificate store, CNG); each
+  block with a `SAFETY:` comment; no other crate.
 - **Layering:** nothing below the UI crate depends on egui/eframe/winit/wgpu/rfd. The UI is swappable.
 - **Assets:** every file asset is original or openly licensed and listed in `ATTRIBUTION.md`.
 - **Licences:** dependencies stay within MIT, Apache-2.0, BSD, ISC, OFL, CC0/CC-BY(-SA) and similar permissive licences.
@@ -22,7 +24,9 @@ and order; requirements per version live outside this repository.
   (`fxhelp.rs`) when functions change, the manual (`crates/ui-shape/handbook/de/*.md`, its foreword
   names the version), the release notes, and outside the repository `Anpassungen.md` and the
   requirements document. The manual's appendices are generated from the program.
-- Protection and signatures (1.19) use the RustCrypto/dalek crates (`crates/shapes/src/secure.rs`);
-  never hand-written cryptography.
+- Protection and signatures (1.19) use the RustCrypto/dalek crates (`crates/shapes/src/secure.rs`,
+  company ID card certificates in `crates/shapes/src/certs.rs`); never hand-written cryptography.
+  Real certificates or card data of the owner never go into the repository; tests use the invented
+  test certificates in `crates/shapes/src/testdata/`.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

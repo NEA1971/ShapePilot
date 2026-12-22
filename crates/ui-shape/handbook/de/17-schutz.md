@@ -1,4 +1,4 @@
-# Schutz mit Kennwort und persönlicher Schlüssel
+# Schutz mit Kennwort, persönlicher Schlüssel und Firmenausweis
 
 ## Datei › Schützen…
 
@@ -35,7 +35,7 @@ Beim Export als PDF, nach Visio oder draw.io und beim Speichern als Vorlage ents
 
 ## Persönlicher Schlüssel
 
-Zum Prüfen und Freigeben brauchst du einen **persönlichen Schlüssel**. Er unterschreibt deine Prüfungen und Freigaben, sodass später nachweisbar ist, wer sie gemacht hat.
+Zum Prüfen und Freigeben brauchst du einen **persönlichen Schlüssel** oder – unter Windows – einen **Firmenausweis** (siehe unten). Er unterschreibt deine Prüfungen und Freigaben, sodass später nachweisbar ist, wer sie gemacht hat.
 
 **Extras › Einstellungen… › Allgemein › Unterschrift › Schlüssel verwalten…** öffnet das Fenster dazu:
 
@@ -48,3 +48,21 @@ Zum Prüfen und Freigeben brauchst du einen **persönlichen Schlüssel**. Er unt
 Der Schlüssel liegt im ShapePilot-Einstellungsordner. Bei jeder Unterschrift fragt ShapePilot nach seinem Kennwort, damit niemand an einem offenen Rechner in deinem Namen unterschreibt.
 
 > **Tipp:** Hast du das Kennwort des Schlüssels vergessen, legst du einen neuen an. Deine bisherigen Unterschriften bleiben gültig.
+
+## Firmenausweis
+
+Unter Windows kannst du statt mit dem persönlichen Schlüssel auch mit deinem **Firmenausweis** unterschreiben – mit dem Ausweis im Kartenleser oder mit einem virtuellen Ausweis. ShapePilot nimmt dafür die Zertifikate aus der Windows-Zertifikatsverwaltung (**Eigene Zertifikate**), die
+
+- heute gültig sind,
+- zum Unterschreiben bestimmt sind (Verwendung „Digitale Signatur“) und
+- einen privaten Schlüssel haben.
+
+Beim Anlegen, Prüfen und Freigeben fragt ShapePilot, womit du unterschreibst: **Persönlicher Schlüssel** oder **Ausweis** mit Name, Aussteller und Ablaufdatum. Die Wahl merkt sich ShapePilot für das nächste Mal. Beim Ausweis fragt nicht ShapePilot nach der PIN, sondern die Software des Ausweises (Windows-Sicherheit oder das Fenster des Herstellers) – ShapePilot bekommt die PIN nie zu sehen.
+
+Steckt ein Kollege seinen Ausweis bei dir ein, erscheint auch sein Zertifikat zur Auswahl; so kann er an deinem Rechner prüfen oder freigeben.
+
+Das Zertifikat wird mit der Unterschrift in der Zeichnung gespeichert. Ausweis-Unterschriften lassen sich deshalb überall prüfen, auch unter Linux und ohne Ausweis; nur unterschreiben geht mit dem Ausweis bisher nur unter Windows. Als Name steht bei der Unterschrift der Name aus dem Zertifikat.
+
+> **Tipp:** Was eine Unterschrift enthält, zeigt im Versionsfenster **Details…** (Kapitel 16).
+
+> **Hinweis:** Ein Firmenausweis ist meist auf die Firma ausgestellt. Nutze ihn nur so, wie es die Regeln deiner Firma erlauben – für private Zeichnungen gibt es den persönlichen Schlüssel oder gar keine Unterschrift.

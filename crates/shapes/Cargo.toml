@@ -27,3 +27,15 @@ sha2 = "0.11"
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 getrandom = "0.3"
+# 1.19.1: checking signatures made with a company ID card (X.509 certificate, RSA or ECDSA).
+x509-cert = { version = "0.3", default-features = false }
+der = { version = "0.8", features = ["alloc", "oid"] }
+rsa = { version = "0.10", default-features = false, features = ["encoding", "pkcs1v15"] }
+spki = { version = "0.8", default-features = false }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+
+[dev-dependencies]
+# 1.19.1: the tests sign with the private keys of the test certificates.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"] }

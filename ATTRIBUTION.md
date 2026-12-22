@@ -55,6 +55,7 @@ Generated-in-code assets are original and have no file to list:
 | `packaging/stencils/en/Frames and title blocks.spss` | NEA1971 | original work for ShapePilot, written by `stencil::tests::write_shipped_stencils` from `crates/shapes/src/frames.rs` (frames after ISO 5457, title blocks after ISO 7200, drawn from the standards' layout rules, no copied artwork) | MIT OR Apache-2.0 | stencil shipped with ShapePilot |
 | `assets/app-icon/shapepilot.svg` | NEA1971 | original work for ShapePilot (2026-11-26), set square with connector | MIT OR Apache-2.0 | ShapePilot app icon source |
 | `assets/app-icon/shapepilot-256.png` | NEA1971 | generated from `assets/app-icon/shapepilot.svg` | MIT OR Apache-2.0 | |
+| `crates/shapes/src/testdata/test_*.der` | NEA1971 | original test certificates and keys for ShapePilot's tests (2026-12-22), self-signed with OpenSSL for the invented name "Muster Anna"; no real person or company | MIT OR Apache-2.0 | used by the tests only, not shipped |
 | `assets/app-icon/shapepilot-512.png` | NEA1971 | generated from `assets/app-icon/shapepilot.svg` | MIT OR Apache-2.0 | |
 | `assets/app-icon/shapepilot-1024.png` | NEA1971 | generated from `assets/app-icon/shapepilot.svg` | MIT OR Apache-2.0 | |
 | `assets/app-icon/shapepilot.ico` | NEA1971 | generated from `assets/app-icon/shapepilot.svg` | MIT OR Apache-2.0 | |

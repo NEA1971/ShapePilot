@@ -736,6 +736,7 @@ impl ShapeApp {
                         if ui.button(tr(lang, "key.manage")).clicked() {
                             self.open_key_window();
                         }
+                        ui.label(RichText::new(tr(lang, if shapepilot_winsign::available() { "key.card_note" } else { "key.card_windows" })).weak().small());
                     }
                     Tab::Tools => {
                         head(ui, "turn");

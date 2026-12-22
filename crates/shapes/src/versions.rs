@@ -81,6 +81,12 @@ pub struct Stamp {
     pub key: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub sig: String,
+    /// 1.19.1, signed with a company ID card: the algorithm and the certificate (DER, hex); then
+    /// `key` is the SHA-256 of the certificate.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub alg: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub cert: String,
 }
 
 impl Stamp {
@@ -93,16 +99,37 @@ impl Stamp {
     }
 
     /// Sign as `role` what `digest` stands for.
-    fn sign(&mut self, role: &str, digest: &str, signer: Option<&Signer>) {
+    fn sign(&mut self, role: &str, digest: &str, signer: Option<&Signer>) -> Result<(), Refused> {
         if let Some(s) = signer {
             self.key = s.public.clone();
-            self.sig = s.sign(&message(role, digest, self));
+            self.alg = s.alg.clone();
+            self.cert = if s.cert.is_empty() { String::new() } else { crate::secure::hex(&s.cert) };
+            self.sig = s.sign(&message(role, digest, self)).ok_or(Refused::SignFailed)?;
         }
+        Ok(())
     }
 
     /// Whether the stamp is signed and the signature fits `digest`.
     pub fn valid(&self, role: &str, digest: &str) -> bool {
-        !self.sig.is_empty() && crate::secure::verify(&self.key, &message(role, digest, self), &self.sig)
+        if self.sig.is_empty() {
+            return false;
+        }
+        let msg = message(role, digest, self);
+        if self.cert.is_empty() {
+            return crate::secure::verify(&self.key, &msg, &self.sig);
+        }
+        let (Some(cert), Some(sig)) = (crate::secure::unhex(&self.cert), crate::secure::unhex(&self.sig)) else { return false };
+        crate::secure::sha256_hex(&cert) == self.key && crate::certs::verify(&cert, &self.alg, &msg, &sig)
+    }
+
+    /// Signed with a company ID card.
+    pub fn by_card(&self) -> bool {
+        !self.cert.is_empty()
+    }
+
+    /// The certificate of a card signature, as read from it.
+    pub fn cert_info(&self) -> Option<crate::certs::CertInfo> {
+        crate::certs::cert_info(&crate::secure::unhex(&self.cert)?)
     }
 
     /// The name, else the login.
@@ -203,6 +230,8 @@ pub enum Refused {
     Released,
     /// No such version.
     Missing,
+    /// The key or card did not sign (cancelled, card missing, wrong PIN).
+    SignFailed,
 }
 
 impl Refused {
@@ -218,6 +247,7 @@ impl Refused {
             Refused::NeedsKey => "ver.needs_key",
             Refused::Released => "ver.released_kept",
             Refused::Missing => "ver.missing",
+            Refused::SignFailed => "ver.sign_failed",
         }
     }
 }
@@ -353,7 +383,7 @@ impl History {
         }
         let num = self.next_draft();
         let mut stamp = Stamp::new(user, at, comment, signer);
-        stamp.sign(ROLE_CREATED, &content_digest(d), signer);
+        stamp.sign(ROLE_CREATED, &content_digest(d), signer)?;
         if d.meta.props.author.trim().is_empty() {
             d.meta.props.author = stamp.who().to_string();
         }
@@ -372,14 +402,15 @@ impl History {
             return Err(Refused::AlreadyChecked);
         }
         let mut stamp = Stamp::new(user, at, comment, signer);
-        if same_person(&stamp, &v.created, signer) {
-            if !free {
-                return Err(Refused::SamePerson);
-            }
-            v.notes.push(NOTE_CHECKED_BY_AUTHOR.into());
+        let by_author = same_person(&stamp, &v.created, signer);
+        if by_author && !free {
+            return Err(Refused::SamePerson);
         }
         let digest = if v.digest.is_empty() { content_digest(d) } else { v.digest.clone() };
-        stamp.sign(ROLE_CHECKED, &digest, signer);
+        stamp.sign(ROLE_CHECKED, &digest, signer)?;
+        if by_author {
+            v.notes.push(NOTE_CHECKED_BY_AUTHOR.into());
+        }
         d.meta.props.checker = stamp.who().to_string();
         v.checked = Some(stamp);
         Ok(())
@@ -417,7 +448,7 @@ impl History {
             }
             notes.push(NOTE_RELEASED_BY_CHECKER.to_string());
         }
-        stamp.sign(ROLE_RELEASED, &content_digest(d), signer);
+        stamp.sign(ROLE_RELEASED, &content_digest(d), signer)?;
         d.meta.props.approved = stamp.who().to_string();
         mark_revision(d, num, &stamp, in_revisions);
         let i = self.push(d, num, newest_created(self), in_revisions);
@@ -510,6 +541,23 @@ impl History {
         if signed.iter().all(|(r, s)| s.valid(r, &digest)) { SigState::Valid } else { SigState::Invalid }
     }
 
+    /// The signed stamps of version `i` with their roles and whether each fits (the content must
+    /// still be what the version said). For the details of the signatures (1.19.1).
+    pub fn signatures(&self, i: usize) -> Vec<(&'static str, Stamp, bool)> {
+        let Some(v) = self.versions.get(i) else { return Vec::new() };
+        let stamps = [(ROLE_CREATED, Some(&v.created)), (ROLE_CHECKED, v.checked.as_ref()), (ROLE_RELEASED, v.released.as_ref())];
+        let digest = self.drawing(i).map(|d| content_digest(&d)).filter(|d| *d == v.digest);
+        stamps
+            .into_iter()
+            .filter_map(|(r, s)| s.filter(|s| !s.sig.is_empty()).map(|s| (r, s.clone(), digest.as_deref().is_some_and(|d| s.valid(r, d)))))
+            .collect()
+    }
+
+    /// Whether version `i` has a stamp signed with a company ID card.
+    pub fn by_card(&self, i: usize) -> bool {
+        self.versions.get(i).is_some_and(|v| [Some(&v.created), v.checked.as_ref(), v.released.as_ref()].into_iter().flatten().any(Stamp::by_card))
+    }
+
     /// The versions whose signatures do not fit.
     pub fn invalid(&self) -> Vec<usize> {
         (0..self.versions.len()).filter(|i| self.verify(*i) == SigState::Invalid).collect()
@@ -524,6 +572,10 @@ impl History {
                 truncate(&mut s.name, 200);
                 truncate(&mut s.login, 200);
                 truncate(&mut s.at, 40);
+                if s.cert.len() > 2 * crate::certs::MAX_CERT {
+                    s.cert.clear();
+                }
+                truncate(&mut s.alg, 40);
             }
             v.notes.truncate(10);
         }
@@ -540,12 +592,19 @@ fn newest_created(h: &History) -> Stamp {
     h.newest().map(|v| v.created.clone()).unwrap_or_default()
 }
 
-/// The same person: with keys on both sides the same key, else the same login (or, without
-/// logins, the same name). `signer` is who acts now (`a`).
+/// The same person: the same key, or the same name (words in any order, so "Kiesel Dieter" on a
+/// company ID card and "Dieter Kiesel" on a personal key are one person, 1.19.1); without keys
+/// also the same login. `signer` is who acts now (`a`).
 fn same_person(a: &Stamp, b: &Stamp, signer: Option<&Signer>) -> bool {
     let ka = signer.map(|s| s.public.as_str()).unwrap_or(a.key.as_str());
+    if !ka.is_empty() && ka == b.key {
+        return true;
+    }
+    if crate::certs::same_name(&a.name, &b.name) {
+        return true;
+    }
     if !ka.is_empty() && !b.key.is_empty() {
-        return ka == b.key;
+        return false;
     }
     if !a.login.is_empty() || !b.login.is_empty() { a.login.eq_ignore_ascii_case(&b.login) } else { a.name.trim() == b.name.trim() }
 }
@@ -771,6 +830,40 @@ mod tests {
         // Unsigned versions are just that.
         h.create(&mut d, &a, "t", "", false, None).ok();
         assert_eq!(h.verify(2), SigState::None);
+    }
+
+    #[test]
+    fn company_cards_sign_and_count_by_name() {
+        use crate::certs::testdata::{P256, RSA, card};
+        let mut h = History::default();
+        let mut d = drawing();
+        let (a, b) = (user("anna"), user("bert"));
+        // Anna's personal key says "Anna Muster", her card "Muster Anna": one person.
+        let ka = crate::secure::KeyFile::create("Anna Muster", "t", "1").expect("key").unlock("1").expect("unlocked");
+        h.create(&mut d, &a, "2026-12-22 10:00", "", false, Some(&ka)).ok();
+        assert_eq!(h.check(&mut d, &b, "t", "", Some(&card(RSA))), Err(Refused::SamePerson));
+        // Two cards of the same person are one person too.
+        let mut h2 = History::default();
+        h2.create(&mut d, &a, "t", "", false, Some(&card(P256))).ok();
+        assert!(h2.versions[0].created.by_card());
+        assert_eq!(h2.versions[0].created.name, "Muster Anna", "the name comes from the certificate");
+        assert_eq!(h2.check(&mut d, &b, "t", "", Some(&card(RSA))), Err(Refused::SamePerson));
+        let kb = crate::secure::KeyFile::create("Bert B.", "t", "2").expect("key").unlock("2").expect("unlocked");
+        assert_eq!(h2.check(&mut d, &b, "t", "", Some(&kb)), Ok(()));
+        assert_eq!(h2.verify(0), SigState::Valid);
+        assert_eq!(h2.versions[0].created.cert_info().map(|i| i.serial_attr), Some("T0001".to_string()));
+        // Another certificate in the stamp, or a changed name, fails.
+        let mut forged = h2.clone();
+        forged.versions[0].created.cert = crate::secure::hex(RSA);
+        assert_eq!(forged.verify(0), SigState::Invalid);
+        let mut forged = h2.clone();
+        forged.versions[0].created.name = "Jemand".into();
+        assert_eq!(forged.verify(0), SigState::Invalid);
+        // A card that does not sign leaves no version.
+        let refused = crate::secure::Signer::card(RSA.to_vec(), Box::new(|_| Err("abgebrochen".into()))).expect("signer");
+        let n = h2.versions.len();
+        assert_eq!(h2.create(&mut d, &a, "t", "", false, Some(&refused)), Err(Refused::SignFailed));
+        assert_eq!(h2.versions.len(), n);
     }
 
     #[test]

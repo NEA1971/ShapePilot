@@ -50,6 +50,7 @@ pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::emf;
 pub use cadcraft_shapes::formula;
 pub use cadcraft_shapes::frames;
+pub use cadcraft_shapes::certs;
 pub use cadcraft_shapes::glue;
 pub use cadcraft_shapes::media;
 pub use cadcraft_shapes::ops;

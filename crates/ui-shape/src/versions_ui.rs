@@ -31,6 +31,10 @@ pub(crate) struct VersionsWin {
     checked_at: f64,
     /// The state of the signatures, per version (worked out with `unchanged`).
     sigs: Vec<SigState>,
+    /// 1.19.1: the version whose signature details are open.
+    pub details: Option<usize>,
+    /// Whether Windows trusts a certificate's issuer, by certificate and time (asked once).
+    trust: std::collections::BTreeMap<(String, String), Option<bool>>,
 }
 
 impl VersionsWin {
@@ -178,7 +182,18 @@ impl ShapeApp {
                                 SigState::Invalid => (tr(lang, "ver.sig_invalid"), Color32::from_rgb(180, 50, 40)),
                                 SigState::None => (tr(lang, "ver.sig_none"), Color32::from_gray(140)),
                             };
-                            ui.label(RichText::new(sig).small().color(color));
+                            let state = sigs.get(i).copied().unwrap_or(SigState::None);
+                            let sig = if state != SigState::None && h.by_card(i) { format!("{sig} {}", tr(lang, "ver.sig_card")) } else { sig.to_string() };
+                            let r = ui.add(egui::Label::new(RichText::new(sig).small().color(color)).sense(egui::Sense::click()));
+                            if state != SigState::None {
+                                let r = r.on_hover_text(tr(lang, "ver.details_tip"));
+                                if r.double_clicked() || r.clicked() {
+                                    w.sel = Some(i);
+                                    if r.double_clicked() {
+                                        w.details = Some(i);
+                                    }
+                                }
+                            }
                             let notes: Vec<String> = v.notes.iter().map(|n| note_text(lang, n)).collect();
                             ui.label(RichText::new(notes.join("\n")).small().color(Color32::from_rgb(190, 110, 20)));
                             ui.end_row();
@@ -244,6 +259,10 @@ impl ShapeApp {
                     {
                         w.confirm = sel.map(Confirm::Delete);
                     }
+                    let signed = sel.is_some_and(|i| sigs.get(i).copied().unwrap_or(SigState::None) != SigState::None);
+                    if ui.add_enabled(signed, egui::Button::new(tr(lang, "ver.details"))).on_hover_text(tr(lang, "ver.details_tip")).clicked() {
+                        w.details = sel;
+                    }
                     if ui
                         .add_enabled(sel.is_some_and(|i| i > 0), egui::Button::new(tr(lang, "ver.delete_older")))
                         .on_hover_text(tr(lang, "ver.delete_older_tip"))
@@ -290,6 +309,7 @@ impl ShapeApp {
                     ui.label(RichText::new(format!("{} – {} ({})", e.at, what, e.name)).small().weak());
                 }
             });
+        self.sig_details_window(ctx, &mut w);
         if let Some(a) = act {
             match a {
                 Act::Create | Act::Check | Act::Release => self.begin_signed(a, &w),
@@ -302,6 +322,100 @@ impl ShapeApp {
         }
     }
 
+    /// The details of the signatures of a version (1.19.1): who, when, whether it fits, and the
+    /// certificate of a company ID card or the fingerprint of a personal key.
+    fn sig_details_window(&mut self, ctx: &egui::Context, w: &mut VersionsWin) {
+        let Some(i) = w.details else { return };
+        let lang = self.lang;
+        let Some(v) = self.versions.versions.get(i) else {
+            w.details = None;
+            return;
+        };
+        let label = v.label(self.doc.english);
+        let sigs = self.versions.signatures(i);
+        let today = now();
+        // Ask Windows once per certificate and time.
+        for (_, s, _) in &sigs {
+            if s.by_card() {
+                let k = (s.key.clone(), s.at.clone());
+                if !w.trust.contains_key(&k) {
+                    let t = crate::secure::unhex(&s.cert)
+                        .and_then(|c| shapepilot_winsign::unix_time(&s.at).and_then(|t| shapepilot_winsign::trusted(&c, t)));
+                    w.trust.insert(k, t);
+                }
+            }
+        }
+        let mut open = true;
+        egui::Window::new(tr(lang, "sigd.title").replace("{}", &label))
+            .id(egui::Id::new("sp_sig_details"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(520.0)
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
+                    for (role, s, ok) in &sigs {
+                        let role_id = match *role {
+                            versions::ROLE_CHECKED => "sigd.role_checked",
+                            versions::ROLE_RELEASED => "sigd.role_released",
+                            _ => "sigd.role_created",
+                        };
+                        ui.label(RichText::new(format!("{} – {}", tr(lang, role_id), s.who())).strong());
+                        let (text, color) = if *ok {
+                            (tr(lang, "sigd.valid"), Color32::from_rgb(30, 120, 50))
+                        } else {
+                            (tr(lang, "sigd.invalid"), Color32::from_rgb(180, 50, 40))
+                        };
+                        egui::Grid::new(("sp_sigd", *role)).num_columns(2).spacing([12.0, 2.0]).show(ui, |ui| {
+                            let mut row = |k: &str, val: RichText| {
+                                ui.label(RichText::new(tr(lang, k)).small());
+                                ui.label(val);
+                                ui.end_row();
+                            };
+                            row("sigd.state", RichText::new(text).color(color));
+                            row("sigd.at", RichText::new(&s.at).small());
+                            if !s.login.is_empty() {
+                                row("sigd.login", RichText::new(&s.login).small());
+                            }
+                            if let Some(c) = s.by_card().then(|| s.cert_info()).flatten() {
+                                row("sigd.kind", RichText::new(tr(lang, "sigd.card")).small());
+                                row("sigd.subject", RichText::new(&c.subject).small());
+                                row("sigd.issuer", RichText::new(&c.issuer).small());
+                                row("sigd.serial", RichText::new(&c.serial).small());
+                                row("sigd.validity", RichText::new(format!("{} – {} (UTC)", c.not_before, c.not_after)).small());
+                                let then = if c.valid_at(&s.at) { tr(lang, "sigd.valid_then") } else { tr(lang, "sigd.not_valid_then") };
+                                row("sigd.then", RichText::new(then).small());
+                                if today.as_str() > c.not_after.as_str() {
+                                    row("sigd.now", RichText::new(tr(lang, "sigd.expired_now")).small().color(Color32::from_rgb(190, 110, 20)));
+                                }
+                                let trust = match w.trust.get(&(s.key.clone(), s.at.clone())).copied().flatten() {
+                                    Some(true) => RichText::new(tr(lang, "sigd.trusted")).small().color(Color32::from_rgb(30, 120, 50)),
+                                    Some(false) => RichText::new(tr(lang, "sigd.untrusted")).small().color(Color32::from_rgb(190, 110, 20)),
+                                    None => RichText::new(tr(lang, "sigd.trust_unknown")).small().weak(),
+                                };
+                                row("sigd.trust", trust);
+                                row("sigd.fingerprint", RichText::new(&c.fingerprint).small().monospace());
+                            } else if s.by_card() {
+                                row("sigd.kind", RichText::new(tr(lang, "sigd.card")).small());
+                                row("sigd.subject", RichText::new(tr(lang, "sigd.cert_broken")).small().color(Color32::from_rgb(180, 50, 40)));
+                            } else {
+                                row("sigd.kind", RichText::new(tr(lang, "sigd.key")).small());
+                                row("sigd.fingerprint", RichText::new(crate::secure::fingerprint(&s.key)).small().monospace());
+                            }
+                        });
+                        ui.add_space(6.0);
+                    }
+                    if sigs.is_empty() {
+                        ui.label(tr(lang, "ver.sig_none"));
+                    }
+                    ui.label(RichText::new(tr(lang, "sigd.note")).small().weak());
+                });
+            });
+        if !open {
+            w.details = None;
+        }
+    }
+
     /// The drawing needs a file before versions go into it.
     fn version_file(&mut self) -> bool {
         self.files.path.is_some() || self.save_as()
@@ -311,7 +425,14 @@ impl ShapeApp {
         let lang = self.lang;
         let at = now();
         let comment = w.comment.clone();
-        let refused = |app: &mut ShapeApp, r: Refused| app.set_status(tr(lang, r.text_id()).to_string());
+        let refused = |app: &mut ShapeApp, r: Refused| {
+            let mut t = tr(lang, r.text_id()).to_string();
+            let why = signer.map(|s| s.error()).unwrap_or_default();
+            if r == Refused::SignFailed && !why.is_empty() {
+                t = format!("{t} {why}");
+            }
+            app.set_status(t);
+        };
         match act {
             Act::Create | Act::Check | Act::Release => {
                 if !self.version_file() {
@@ -480,5 +601,38 @@ mod tests {
         assert!(b.files.view_label.as_deref().is_some_and(|l| l.contains("0.1 Entwurf")), "{:?}", b.files.view_label);
         assert!(!p.exists(), "the copy is gone once read");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn signature_details_show_keys_and_cards() {
+        let mut a = ShapeApp::new("t", Lang::De);
+        a.doc.english = false;
+        a.files.path = Some(std::env::temp_dir().join(format!("sp-sigd-{}.spdx", std::process::id())));
+        let ka = crate::secure::KeyFile::create("Muster Anna", "t", "a").and_then(|k| k.unlock("a")).expect("key");
+        let mut w = VersionsWin::new();
+        a.version_act(Act::Create, &mut w, &user("anna"), Some(&ka));
+        // A checked stamp that claims a card certificate (not signed by it, so it shows invalid).
+        let cert = include_bytes!("../../shapes/src/testdata/test_rsa.der");
+        if let Some(v) = a.versions.versions.get_mut(0) {
+            let mut s = v.created.clone();
+            s.cert = crate::secure::hex(cert);
+            s.key = crate::secure::sha256_hex(cert);
+            s.alg = crate::certs::ALG_RSA.into();
+            v.checked = Some(s);
+        }
+        let sigs = a.versions.signatures(0);
+        assert_eq!(sigs.len(), 2);
+        assert!(sigs[0].2, "the personal key's signature fits");
+        assert!(!sigs[1].2 && sigs[1].1.by_card(), "the forged card stamp does not");
+        assert!(a.versions.by_card(0));
+        assert_eq!(sigs[1].1.cert_info().map(|c| c.name), Some("Muster Anna".to_string()));
+        w.details = Some(0);
+        a.versions_win = Some(w);
+        let ctx = egui::Context::default();
+        for _ in 0..2 {
+            ctx.run_ui(egui::RawInput::default(), |ui| a.versions_window(ui.ctx())).textures_delta.clear();
+        }
+        assert!(a.versions_win.as_ref().is_some_and(|w| w.details == Some(0)));
+        let _ = a.files.path.take().map(std::fs::remove_file);
     }
 }

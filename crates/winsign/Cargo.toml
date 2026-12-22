@@ -1,0 +1,17 @@
+[package]
+name = "shapepilot-winsign"
+description = "ShapePilot: signing with a company ID card under Windows (certificates from the Windows certificate store)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# The second crate with unsafe code: calls into the Windows certificate and key functions for
+# signing with a company ID card (owner's decision for 1.19.1, 21.12.2026). All other crates keep
+# the workspace rule (unsafe_code = "forbid").
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_WindowsAndMessaging"] }

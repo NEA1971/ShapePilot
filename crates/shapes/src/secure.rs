@@ -8,6 +8,8 @@
 //! - A personal key ([`KeyFile`]) is an Ed25519 key pair; its secret half is kept encrypted with the
 //!   key's own password. Signatures say who signed and fail when what was signed changed.
 //!
+//! - Signatures with a company ID card (1.19.1) are in [`crate::certs`]; a [`Signer`] covers both.
+//!
 //! Nothing here is written by hand: the algorithms come from the RustCrypto and dalek crates.
 
 use chacha20poly1305::aead::{Aead, KeyInit};
@@ -126,12 +128,27 @@ pub struct KeyFile {
     pub secret: String,
 }
 
-/// A key that is unlocked and can sign.
+/// Signs a hash with a key kept elsewhere (a company ID card); gives the signature or why not.
+pub type SignHash = Box<dyn Fn(&[u8]) -> Result<Vec<u8>, String>>;
+
+enum How {
+    Personal(ed25519_dalek::SigningKey),
+    Card(SignHash),
+}
+
+/// A key that is unlocked and can sign: a personal key, or a certificate whose private key is on
+/// a company ID card (1.19.1).
 pub struct Signer {
-    key: ed25519_dalek::SigningKey,
+    how: How,
     pub name: String,
-    /// The public half, as hex.
+    /// Personal key: the public half, as hex. Card: the SHA-256 of the certificate, as hex.
     pub public: String,
+    /// The certificate (DER), empty for a personal key.
+    pub cert: Vec<u8>,
+    /// The algorithm ([`crate::certs::ALG_RSA`] …), empty for a personal key (Ed25519).
+    pub alg: String,
+    /// Why the last signature failed (shown to the user).
+    error: std::cell::RefCell<String>,
 }
 
 impl std::fmt::Debug for Signer {
@@ -174,7 +191,7 @@ impl KeyFile {
         if hex(&key.verifying_key().to_bytes()) != self.public {
             return Err(Failed::Broken);
         }
-        Ok(Signer { key, name: self.name.clone(), public: self.public.clone() })
+        Ok(Signer::personal(key, self.name.clone(), self.public.clone()))
     }
 
     /// A key file read from text: `None` when it is not one.
@@ -190,7 +207,8 @@ impl KeyFile {
     /// With a new password (the old one must fit).
     pub fn repassword(&self, old: &str, new: &str) -> Result<KeyFile, Failed> {
         let s = self.unlock(old)?;
-        let seed = s.key.to_bytes();
+        let How::Personal(key) = &s.how else { return Err(Failed::Broken) };
+        let seed = key.to_bytes();
         let salt = random::<SALT>()?;
         let nonce = random::<NONCE>()?;
         let k = derive(new, &salt)?;
@@ -200,9 +218,46 @@ impl KeyFile {
 }
 
 impl Signer {
-    /// The signature of `msg`, as hex.
-    pub fn sign(&self, msg: &[u8]) -> String {
-        hex(&self.key.sign(msg).to_bytes())
+    fn personal(key: ed25519_dalek::SigningKey, name: String, public: String) -> Signer {
+        Signer { how: How::Personal(key), name, public, cert: Vec::new(), alg: String::new(), error: Default::default() }
+    }
+
+    /// A signer for the certificate `cert` (DER), whose private key `sign` uses on the card.
+    /// `None` when the certificate cannot be read or its key is not supported.
+    pub fn card(cert: Vec<u8>, sign: SignHash) -> Option<Signer> {
+        let info = crate::certs::cert_info(&cert)?;
+        if info.alg.is_empty() {
+            return None;
+        }
+        Some(Signer { how: How::Card(sign), name: info.display_name(), public: sha256_hex(&cert), cert, alg: info.alg, error: Default::default() })
+    }
+
+    /// Signed with a company ID card.
+    pub fn is_card(&self) -> bool {
+        matches!(self.how, How::Card(_))
+    }
+
+    /// The signature of `msg`, as hex; `None` when the card refused (see [`Signer::error`]).
+    pub fn sign(&self, msg: &[u8]) -> Option<String> {
+        match &self.how {
+            How::Personal(key) => Some(hex(&key.sign(msg).to_bytes())),
+            How::Card(f) => match f(&crate::certs::hash(&self.alg, msg)) {
+                Ok(sig) if !sig.is_empty() => Some(hex(&sig)),
+                Ok(_) => {
+                    self.error.replace("empty signature".into());
+                    None
+                }
+                Err(e) => {
+                    self.error.replace(e);
+                    None
+                }
+            },
+        }
+    }
+
+    /// Why the last signature failed.
+    pub fn error(&self) -> String {
+        self.error.borrow().clone()
     }
 }
 
@@ -248,7 +303,7 @@ mod tests {
         assert_eq!(back, k);
         assert!(k.unlock("falsch").is_err());
         let s = k.unlock("kw").expect("unlocked");
-        let sig = s.sign(b"release 1.0");
+        let sig = s.sign(b"release 1.0").unwrap_or_default();
         assert!(verify(&k.public, b"release 1.0", &sig));
         assert!(!verify(&k.public, b"release 1.1", &sig));
         let other = KeyFile::create("Bert", "2026-12-21", "x").expect("key");
