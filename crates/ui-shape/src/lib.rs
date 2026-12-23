@@ -48,6 +48,7 @@ mod viewer;
 mod protect_ui;
 mod spellui;
 mod dblink;
+mod dbplace;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::emf;

@@ -22,8 +22,8 @@ const CONN_FILE: &str = "Verbindungen.json";
 /// Width of a column and height of a row in the window.
 const COL: f32 = 130.0;
 const ROW: f32 = 20.0;
-const ORANGE: Color32 = Color32::from_rgb(225, 120, 0);
-const GREEN: Color32 = Color32::from_rgb(20, 120, 40);
+pub(crate) const ORANGE: Color32 = Color32::from_rgb(225, 120, 0);
+pub(crate) const GREEN: Color32 = Color32::from_rgb(20, 120, 40);
 const RED: Color32 = Color32::from_rgb(170, 30, 30);
 
 /// Something for the background.
@@ -129,16 +129,19 @@ pub struct Db {
     conns: Vec<Conn>,
     /// Passwords given in this session.
     given: HashMap<String, String>,
-    rows: HashMap<String, Rows>,
+    pub(crate) rows: HashMap<String, Rows>,
     job: Option<Receiver<Out>>,
     queue: VecDeque<Task>,
     sealing: Vec<(String, Receiver<Result<String, String>>)>,
     open: bool,
     at: String,
-    filter: String,
+    pub(crate) filter: String,
     only_free: bool,
     picked: Option<String>,
-    note: Option<(String, Color32)>,
+    /// Marked rows (Ctrl and Shift take several).
+    pub(crate) marked: HashSet<String>,
+    pub(crate) place: Option<crate::dbplace::PlaceDlg>,
+    pub(crate) note: Option<(String, Color32)>,
     /// The connection a source names is not set up on this computer.
     missing: Option<String>,
     source: Option<SourceDlg>,
@@ -199,8 +202,13 @@ fn query_of(s: &Source) -> Query {
 }
 
 /// The key of a row; rows without one cannot be linked.
-fn key_at(r: &Rows, col: usize, row: usize) -> Option<&str> {
+pub(crate) fn key_at(r: &Rows, col: usize, row: usize) -> Option<&str> {
     r.rows.get(row)?.get(col)?.as_deref().map(str::trim).filter(|k| !k.is_empty())
+}
+
+/// Whether a cell of row `row` contains `want` (small letters; empty: always).
+pub(crate) fn row_has(r: &Rows, row: usize, want: &str) -> bool {
+    want.is_empty() || r.rows.get(row).is_some_and(|x| x.iter().flatten().any(|v| v.to_lowercase().contains(want)))
 }
 
 fn run_task(task: &Task, conn: &Conn, given: Option<String>) -> Result<Got, Fail> {
@@ -217,7 +225,7 @@ fn run_task(task: &Task, conn: &Conn, given: Option<String>) -> Result<Got, Fail
 impl ShapeApp {
     // ---- Shapes and rows ----------------------------------------------------------------
 
-    fn source(&self, id: &str) -> Option<&Source> {
+    pub(crate) fn source(&self, id: &str) -> Option<&Source> {
         self.sources.iter().find(|s| s.id == id)
     }
 
@@ -233,7 +241,7 @@ impl ShapeApp {
     }
 
     /// Every link of the drawing: page, shape id, link.
-    fn rows_shown(&self) -> Vec<(usize, u64, DataLink)> {
+    pub(crate) fn rows_shown(&self) -> Vec<(usize, u64, DataLink)> {
         let mut v = Vec::new();
         for (i, p) in self.pages.iter().enumerate() {
             let shapes = if i == self.current { &self.shapes } else { &p.shapes };
@@ -337,7 +345,7 @@ impl ShapeApp {
     }
 
     /// The values of linked shapes from the rows at hand, as part of the undo step just made.
-    fn fill_quietly(&mut self, source: &str) {
+    pub(crate) fn fill_quietly(&mut self, source: &str) {
         let depth: Vec<_> = self.pages.iter().map(|p| p.history.clone()).collect();
         let mine = self.history.clone();
         self.apply_source(source);
@@ -424,6 +432,7 @@ impl ShapeApp {
                 self.db.open = true;
                 self.db.at.clone_from(&l.source);
                 self.db.picked = Some(l.key.clone());
+                self.db.marked = HashSet::from([l.key.clone()]);
                 self.db.filter.clone_from(&l.key);
                 self.db.only_free = false;
                 ui.close();
@@ -521,11 +530,15 @@ impl ShapeApp {
 
     /// A row dropped onto the drawing.
     pub(crate) fn row_drop_input(&mut self, resp: &egui::Response) {
+        // Asking for the release takes what is dragged away, whatever it is: look at the kind first.
+        if !egui::DragAndDrop::has_payload_of_type::<RowDrop>(&resp.ctx) {
+            return;
+        }
         let Some(d) = resp.dnd_release_payload::<RowDrop>() else { return };
         let Some(c) = self.canvas.cursor else { return };
         match self.shape_at((f64::from(c.0), f64::from(c.1))) {
             Some(id) => self.link_picked(id, &d.source, &d.key),
-            None => self.set_status(self.t("db.drop_on_shape")),
+            None => self.shape_from_row(&d.source, &d.key, (f64::from(c.0), f64::from(c.1))),
         }
     }
 
@@ -597,6 +610,23 @@ impl ShapeApp {
         }
     }
 
+    /// How many rows without a shape came since the table was read last.
+    pub(crate) fn new_rows(&self, src: &Source, now: &Rows) -> usize {
+        let Some(kc) = now.column(&src.key) else { return 0 };
+        let shown: HashSet<String> =
+            self.rows_shown().into_iter().filter(|(_, _, l)| l.source == src.id && l.state != State::Off).map(|(_, _, l)| l.key).collect();
+        let free = (0..now.rows.len()).filter_map(|r| key_at(now, kc, r)).filter(|k| !shown.contains(*k));
+        match self.db.rows.get(&src.id).and_then(|old| old.column(&src.key).map(|c| (old, c))) {
+            Some((old, c)) => {
+                let had: HashSet<&str> = (0..old.rows.len()).filter_map(|r| key_at(old, c, r)).collect();
+                free.filter(|k| !had.contains(k)).count()
+            }
+            // Not read since the drawing was opened: by the number of rows.
+            None if src.rows > 0 => free.count().min(now.rows.len().saturating_sub(src.rows)),
+            None => 0,
+        }
+    }
+
     fn take_result(&mut self) {
         let Some(r) = self.db.job.as_ref().map(|j| j.try_recv()) else { return };
         let out = match r {
@@ -628,6 +658,10 @@ impl ShapeApp {
                 }
                 let gone: Vec<String> = src.fields.iter().filter(|m| rows.column(&m.column).is_none()).map(|m| m.column.clone()).collect();
                 let cut = rows.cut;
+                let new = self.new_rows(&src, &rows);
+                if let Some(s) = self.sources.iter_mut().find(|s| s.id == source) {
+                    s.rows = rows.rows.len();
+                }
                 self.db.rows.insert(source.clone(), rows);
                 let mut text = String::new();
                 let mut color = GREEN;
@@ -638,6 +672,9 @@ impl ShapeApp {
                         text = format!("{text} {}", self.t("db.lost_n").replace("{}", &lost.to_string()));
                         color = ORANGE;
                     }
+                }
+                if new > 0 {
+                    text = format!("{text} {}", self.t("db.new_rows").replace("{}", &new.to_string()));
                 }
                 if !gone.is_empty() {
                     text = format!("{text} {}", self.t("db.no_columns").replace("{}", &gone.join(", ")));
@@ -844,6 +881,7 @@ impl ShapeApp {
         self.db_window(ctx);
         self.source_window(ctx);
         self.make_window(ctx);
+        self.place_window(ctx);
         self.conn_window(ctx);
         self.ask_window(ctx);
         self.greet_window(ctx);
@@ -866,7 +904,7 @@ impl ShapeApp {
         egui::Area::new(egui::Id::new("sp_row_drag")).order(egui::Order::Tooltip).fixed_pos(at + vec2(14.0, 10.0)).interactable(false).show(
             ctx,
             |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| ui.label(RichText::new(&p.key).small()));
+                egui::Frame::popup(ui.style()).show(ui, |ui| ui.add(egui::Label::new(RichText::new(&p.key).small()).extend()));
             },
         );
     }
@@ -995,11 +1033,16 @@ impl ShapeApp {
         let Some(src) = self.source(&id).cloned() else { return };
         let busy = self.db.job.is_some();
         ui.horizontal_wrapped(|ui| {
-            egui::ComboBox::from_id_salt("sp_db_src").width(170.0).selected_text(&src.name).show_ui(ui, |ui| {
+            let was = self.db.at.clone();
+            egui::ComboBox::from_id_salt("sp_db_src").width(115.0).selected_text(&src.name).show_ui(ui, |ui| {
                 for s in &self.sources {
                     ui.selectable_value(&mut self.db.at, s.id.clone(), &s.name);
                 }
             });
+            if self.db.at != was {
+                self.db.marked.clear();
+                self.db.picked = None;
+            }
             if ui.add_enabled(!busy, egui::Button::new(RichText::new(tr(lang, "db.refresh")).strong())).clicked() {
                 self.start(Task::Read { source: id.clone(), apply: true });
             }
@@ -1012,6 +1055,10 @@ impl ShapeApp {
                     t = format!("{t} {}", self.t("db.double").replace("{}", &double.to_string()));
                 }
                 self.db.note = Some((t, if double > 0 { ORANGE } else { GREEN }));
+            }
+            let r = ui.add_enabled(!busy && self.db.rows.contains_key(&id), egui::Button::new(tr(lang, "db.place")));
+            if r.on_hover_text(tr(lang, "db.place_tip")).on_disabled_hover_text(tr(lang, "db.not_read")).clicked() {
+                self.open_place(&id);
             }
             ui.menu_button(tr(lang, "db.more"), |ui| {
                 if ui.button(tr(lang, "db.edit")).clicked() {
@@ -1111,8 +1158,7 @@ impl ShapeApp {
         let shown: Vec<usize> = (0..rows.rows.len())
             .filter(|r| {
                 let k = key_at(&rows, kc, *r).unwrap_or("");
-                (!self.db.only_free || !held.contains_key(k))
-                    && (want.is_empty() || rows.rows.get(*r).is_some_and(|x| x.iter().flatten().any(|v| v.to_lowercase().contains(&want))))
+                (!self.db.only_free || !held.contains_key(k)) && row_has(&rows, *r, &want)
             })
             .collect();
         ui.label(
@@ -1144,7 +1190,7 @@ impl ShapeApp {
                     let (rect, _) = ui.allocate_exact_size(vec2(width, ROW), Sense::hover());
                     let resp = ui.interact(rect, ui.id().with(("sp_db_row", r)), Sense::click_and_drag());
                     let holder = key.as_ref().and_then(|k| held.get(k)).copied();
-                    if key.is_some() && self.db.picked == key {
+                    if key.as_ref().is_some_and(|k| self.db.marked.contains(k)) {
                         ui.painter().rect_filled(rect, 3.0, ui.visuals().selection.bg_fill.gamma_multiply(0.5));
                     } else if resp.hovered() {
                         ui.painter().rect_filled(rect, 3.0, ui.visuals().widgets.hovered.weak_bg_fill);
@@ -1161,8 +1207,27 @@ impl ShapeApp {
                         cell(ui, rect, k, rows.rows.get(*r).and_then(|x| x.get(*c)).and_then(Option::as_deref).unwrap_or(""), false);
                     }
                     if resp.clicked() {
-                        self.db.picked.clone_from(&key);
-                        show = holder;
+                        let m = ui.input(|i| i.modifiers);
+                        if m.command {
+                            if let Some(k) = &key
+                                && !self.db.marked.remove(k)
+                            {
+                                self.db.marked.insert(k.clone());
+                            }
+                        } else if m.shift && self.db.picked.is_some() {
+                            // From the row clicked last to this one, as shown.
+                            let at = |k: &Option<String>| shown.iter().position(|x| key_at(&rows, kc, *x) == k.as_deref());
+                            if let (Some(a), Some(b)) = (at(&self.db.picked), at(&key)) {
+                                let span = shown.get(a.min(b)..=a.max(b)).unwrap_or(&[]);
+                                self.db.marked = span.iter().filter_map(|x| key_at(&rows, kc, *x)).map(String::from).collect();
+                            }
+                        } else {
+                            self.db.marked = key.iter().cloned().collect();
+                            show = holder;
+                        }
+                        if !m.shift {
+                            self.db.picked.clone_from(&key);
+                        }
                     }
                     if let Some(k) = key.filter(|_| holder.is_none()) {
                         resp.dnd_set_drag_payload(RowDrop { source: id.clone(), key: k });
@@ -1874,6 +1939,17 @@ impl ShapeApp {
         self.new_source();
         self.new_list(None);
         self.open_conns(None);
+        for s in &self.sources {
+            let rows = Rows {
+                columns: s.fields.iter().map(|m| Column { name: m.column.clone(), kind: ColKind::Text }).collect(),
+                rows: vec![vec![Some("1".into())], vec![Some("2".into())]],
+                cut: false,
+            };
+            self.db.rows.insert(s.id.clone(), rows);
+        }
+        if let Some(id) = self.sources.first().map(|s| s.id.clone()) {
+            self.open_place(&id);
+        }
         self.db.greet = true;
         for s in &mut self.sources {
             s.on_open = true;

@@ -109,15 +109,43 @@ Dieser Weg passt, wenn es die Liste schon gibt.
 2. Prüfe die **Schlüsselspalte**. Jeder Wert darin darf nur einmal vorkommen, zum Beispiel die Gerätenummer.
 3. Wähle die Spalten, die Shape-Daten füllen sollen, und bei Bedarf eine andere Bezeichnung.
 4. Verknüpfe die Shapes:
-    - **Ziehen:** Zieh eine Zeile aus dem Fenster auf ein Shape.
+    - **Ziehen:** Zieh eine Zeile aus dem Fenster auf ein Shape. Auf einer leeren Stelle entsteht ein neues Shape.
     - **Mit markiertem Shape verknüpfen:** Klicke eine Zeile an und markiere ein Shape.
     - **Automatisch verknüpfen:** Haben die Shapes schon ein Feld mit dem Schlüssel, etwa „Nummer“, findet ShapePilot die passenden Zeilen selbst.
 
 Eine Zeile gehört immer zu genau einem Shape. Kopierst du ein verknüpftes Shape, ist die Kopie nicht verknüpft; beim Ausschneiden und Einfügen auf einer anderen Seite bleibt die Verknüpfung erhalten.
 
+### So geht's: Shapes aus Zeilen anlegen
+
+Dieser Weg passt, wenn die Liste zuerst da ist und die Zeichnung erst entsteht.
+
+**Ein einzelnes Shape:** Zieh eine Zeile aus dem Fenster **Externe Daten** auf eine leere Stelle. Dort entsteht ein verknüpftes Shape. Welcher Master und welche Beschriftung es bekommt, richtet sich nach den zuletzt benutzten Einstellungen des folgenden Fensters.
+
+**Viele auf einmal:**
+
+1. Filtere bei Bedarf die Zeilen oder markiere mehrere: [Strg]+Klick nimmt einzelne dazu, [Umschalt]+Klick einen Bereich.
+2. Klicke auf **Shapes aus Zeilen anlegen…**.
+3. Lege fest, was entstehen soll. Auf der Seite siehst du die neuen Shapes gestrichelt.
+4. **Anlegen** erzeugt sie.
+
+| Einstellung | Bedeutung |
+|---|---|
+| Freie Zeilen | alle, die gefilterten oder die markierten. Zeilen, die schon ein Shape haben, bleiben immer außen vor. |
+| Master: Einer für alle | derselbe Master für jede Zeile, oder ein einfaches Rechteck |
+| Master: Nach einer Spalte | Eine Spalte wie „Gerätetyp“ entscheidet. Zu jedem Wert wählst du den Master; gleichnamige sind schon eingetragen. Ohne passenden Master entsteht ein Rechteck, mit **(auslassen)** gar nichts. |
+| Beschriftung | Diese Spalte steht als Text im Shape und folgt der Tabelle. Hat der Master eigene Textfelder, bleibt sein Text. |
+| Position: Im Raster | von links oben, mit der gewählten Zahl an Spalten und dem Abstand; vorhandene Shapes werden nicht überdeckt |
+| Position: Aus zwei Spalten | X und Y in Millimetern ab der linken unteren Blattecke, gemeint ist die Mitte des Shapes. Fehlt ein Wert, kommt das Shape ins Raster. |
+| Gruppieren nach | je Wert ein Block mit Überschrift, zum Beispiel je Standort |
+| Seite | Eine Spalte nennt die Seite. Fehlende Seiten legt ShapePilot hinter der aktuellen an, mit demselben Zeichnungsrahmen. |
+
+Zur Wahl stehen die Master der Zeichnung und der geöffneten Schablonen. Passen nicht alle Shapes auf das Blatt, stehen die übrigen rechts daneben, und das Fenster nennt ihre Zahl. Auf einmal entstehen höchstens 2000 Shapes.
+
+[Strg]+[Z] nimmt alles in einem Schritt zurück. Verteilen sich die Shapes auf mehrere Seiten, gilt das je Seite, und neu angelegte Seiten bleiben stehen; lösche sie bei Bedarf selbst. Die Einstellungen merkt sich die Zeichnung.
+
 ### Aktualisieren
 
-**Daten › Externe Daten › Aktualisieren** liest alle verknüpften Tabellen neu. Auf Wunsch fragt ShapePilot auch beim Öffnen der Zeichnung danach. Von allein ändert sich nie etwas, und ohne Verbindung bleiben die letzten Werte stehen. [Strg]+[Z] nimmt die Änderungen zurück, je Seite.
+**Daten › Externe Daten › Aktualisieren** liest alle verknüpften Tabellen neu. Auf Wunsch fragt ShapePilot auch beim Öffnen der Zeichnung danach. Kommen in der Tabelle Zeilen hinzu, meldet ShapePilot zum Beispiel „Neue Zeilen ohne Shape: 3“; Shapes entstehen daraus nur, wenn du sie anlegst. Von allein ändert sich nie etwas, und ohne Verbindung bleiben die letzten Werte stehen. [Strg]+[Z] nimmt die Änderungen zurück, je Seite.
 
 Felder aus der Tabelle sind in der Zeichnung gesperrt und tragen im Fenster Shape-Daten ein Kettensymbol. Berechnet eine Formel das Feld, gilt die Formel.
 

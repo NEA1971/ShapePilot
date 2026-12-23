@@ -43,6 +43,7 @@ and order; requirements per version live outside this repository.
   read-only; `vault.rs` encrypts passwords with a key in the system's key store), `crates/shapes/src/link.rs`
   (what the drawing knows: `Source`, and per shape `Shape::row`) and `crates/ui-shape/src/dblink.rs` (windows,
   background tasks, signs). Addresses and passwords never go into a drawing. A row belongs to one shape
-  (`link::tidy`). Tests against servers need `SHAPEPILOT_TEST_PG` / `SHAPEPILOT_TEST_MY` (CI starts both).
+  (`link::tidy`). New shapes from rows (1.21.1): `crates/ui-shape/src/dbplace.rs`, first a plan, shown as a preview,
+  then carried out; the settings are `link::Place`. Tests against servers need `SHAPEPILOT_TEST_PG` / `SHAPEPILOT_TEST_MY` (CI starts both).
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

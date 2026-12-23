@@ -465,7 +465,9 @@ impl ShapeApp {
     /// Drop from the Shapes window onto the canvas, and the outline while hovering.
     pub(crate) fn master_drop_input(&mut self, resp: &egui::Response) {
         self.drop_hover = resp.dnd_hover_payload::<MasterDrop>().map(|p| p.master.clone());
-        if let Some(p) = resp.dnd_release_payload::<MasterDrop>()
+        // Asking for the release would also take a dragged table row away.
+        if egui::DragAndDrop::has_payload_of_type::<MasterDrop>(&resp.ctx)
+            && let Some(p) = resp.dnd_release_payload::<MasterDrop>()
             && let Some(c) = self.canvas.cursor
         {
             self.place_master(&p.master, (f64::from(c.0), f64::from(c.1)));

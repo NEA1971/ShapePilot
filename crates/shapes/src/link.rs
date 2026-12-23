@@ -31,6 +31,46 @@ pub struct Source {
     pub fields: Vec<Map>,
     /// Ask about refreshing when the drawing is opened.
     pub on_open: bool,
+    /// How new shapes are made from its rows, as last set (1.21.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
+    /// How many rows it had at the last refresh: tells new ones.
+    pub rows: usize,
+}
+
+/// In [`Place::map`]: rows with this value get no shape.
+pub const SKIP: &str = "-";
+
+/// How new shapes are made from rows. Columns by name, empty for none; masters by id, empty for a
+/// plain rectangle.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Place {
+    /// The master for all rows, when no column tells.
+    pub master: String,
+    pub by_column: String,
+    /// The master for a value of `by_column`; others go by the master's name.
+    pub map: Vec<(String, String)>,
+    /// The label, a field that follows the table.
+    pub label: String,
+    /// The middle of the shape in mm from the lower left corner of the page, from two columns.
+    pub use_xy: bool,
+    pub x: String,
+    pub y: String,
+    /// The grid: columns, and the space between in mm.
+    pub cols: u32,
+    pub gap: u32,
+    /// A block with a heading for each value.
+    pub group: String,
+    /// The name of the page.
+    pub page: String,
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        let s = String::new;
+        Place { master: s(), by_column: s(), map: Vec::new(), label: s(), use_xy: false, x: s(), y: s(), cols: 4, gap: 10, group: s(), page: s() }
+    }
 }
 
 /// A column and the shape data field it fills.

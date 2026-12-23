@@ -848,11 +848,53 @@ fn linked_shapes_show_a_sign_and_the_windows_open() {
     for _ in 0..4 {
         h.frame(vec![]);
     }
-    for id in ["sp_db", "sp_db_source", "sp_db_make", "sp_db_conns", "sp_db_greet"] {
+    for id in ["sp_db", "sp_db_source", "sp_db_make", "sp_db_conns", "sp_db_greet", "sp_db_place"] {
         let r = h.ctx.memory(|m| m.area_rect(egui::Id::new(id))).unwrap_or(egui::Rect::EVERYTHING);
         assert!(r.height() < 560.0, "{id}: {r:?}");
     }
     h.app.sel = vec![id];
     h.right_click(h.at((60.0, 40.0)));
     assert!(h.menu_open());
+}
+
+#[test]
+fn a_table_row_dragged_with_the_mouse_links_or_makes_a_shape() {
+    use shapepilot_data::{ColKind, Column, Rows};
+    let mut h = H::new();
+    let there = h.add(Shape::from_drag(0, Kind::Rect, (200.0, 20.0), (240.0, 40.0)));
+    h.app.sources = vec![crate::link::Source { id: "q".into(), name: "Liste".into(), key: "Nr".into(), fields: vec![crate::link::Map::of("Nr")], ..Default::default() }];
+    let rows = ["1", "2", "3"].map(|n| vec![Some(n.to_string())]).to_vec();
+    h.app.db.rows.insert("q".into(), Rows { columns: vec![Column { name: "Nr".into(), kind: ColKind::Text }], rows, cut: false });
+    h.app.run("data.link");
+    for _ in 0..4 {
+        h.frame(vec![]);
+    }
+    // Where the rows are: a click marks one.
+    let w = h.ctx.memory(|m| m.area_rect(egui::Id::new("sp_db"))).expect("window");
+    let mut at = std::collections::HashMap::new();
+    let mut y = w.top() + 90.0;
+    while y < w.top() + 260.0 {
+        h.click(pos2(w.left() + 50.0, y));
+        for k in h.app.db.marked.drain() {
+            at.entry(k).or_insert(y + 4.0);
+        }
+        y += 6.0;
+    }
+    assert_eq!(at.len(), 3, "{at:?}");
+    let from = |k: &str| pos2(w.left() + 50.0, at.get(k).copied().unwrap_or_default());
+    let place = |h: &H, p: P| {
+        let q = h.at(p);
+        assert!(!w.contains(q), "the window covers {q:?}");
+        q
+    };
+    let to = place(&h, (220.0, 30.0));
+    drag(&mut h, from("2"), to);
+    let key = |h: &H, id: u64| h.app.shapes.iter().find(|s| s.id == id).and_then(|s| s.row.as_ref()).map(|r| r.key.clone());
+    assert_eq!((h.app.shapes.len(), key(&h, there).as_deref()), (1, Some("2")));
+    let to = place(&h, (150.0, 30.0));
+    drag(&mut h, from("3"), to);
+    assert_eq!(h.app.shapes.len(), 2);
+    let new = h.app.shapes[1].clone();
+    assert_eq!((new.text.as_str(), new.row.map(|r| r.key)), ("3", Some("3".to_string())));
+    assert!((new.pin.0 - 150.0).abs() < 6.0 && (new.pin.1 - 30.0).abs() < 6.0, "{:?}", new.pin);
 }
