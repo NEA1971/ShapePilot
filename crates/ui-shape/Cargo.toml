@@ -22,6 +22,8 @@ shapepilot-winsign = { workspace = true }
 # Spell check: the built-in dictionaries and LanguageTool's answers. The requests to a
 # LanguageTool server go through ureq, set up as in craft-update.
 shapepilot-spell = { workspace = true }
+# Linked tables: databases and spreadsheet files, passwords kept encrypted (1.21).
+shapepilot-data = { workspace = true }
 ureq = { version = "3.4", default-features = false, features = ["rustls-no-provider", "_ring", "gzip", "platform-verifier"] }
 egui = { workspace = true }
 # Pictures: PNG, JPEG, BMP, TIFF through image; GIF and WebP with their own decoders (both are

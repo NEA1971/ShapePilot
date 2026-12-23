@@ -22,7 +22,7 @@ Das ShapePilot-Fenster ist von oben nach unten so aufgebaut:
 | Einfügen | Seiten, Bilder, Ansichtsfenster, Textfelder, Felder, Hyperlinks |
 | Format | Text, Linie, Füllung, Ecken, Schatten, Formatvorlagen, Seite einrichten, Hintergrund und Rahmen |
 | Shape | Reihenfolge, Gruppieren, Ebenen, Objekteigenschaften, Drehen und Kippen, Ausrichten und Verteilen, Operationen, Verbinden |
-| Daten | Shape-Daten, Import/Export, Berichte |
+| Daten | Shape-Daten, Import/Export, externe Daten, Berichte |
 | Ansicht | Lineale, Raster, Zoom, Ansicht drehen, Fenster, Seitenleisten, Darstellung des Menübands |
 | Extras | Fangen und Kleben, Lineal und Raster, Einstellungen, Sprache, CAD-Oberfläche |
 

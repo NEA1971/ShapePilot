@@ -175,6 +175,7 @@ impl ShapeApp {
             }
             self.paint_shapes(&painter, center);
             self.paint_spelling(&painter, center);
+            self.paint_rows(&painter, center);
             let (pw, ph) = size;
             let a = self.canvas.view.to_screen(center, (0.0, ph));
             let b = self.canvas.view.to_screen(center, (pw, 0.0));
@@ -275,6 +276,7 @@ impl ShapeApp {
         let over_line = self.canvas.drag != Drag::None
             || pointer.is_some_and(|p| self.cross_at(center, p).is_some() || self.guide_at(center, p).is_some() || self.cline_at(center, p).is_some());
         self.master_drop_input(resp);
+        self.row_drop_input(resp);
         let objects_busy = self.object_input(ui, resp, center, pointer, over_line);
 
         // Guide crosses, guides and construction lines: hover, select, drag with the left button.

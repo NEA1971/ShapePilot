@@ -47,6 +47,7 @@ mod versions_ui;
 mod viewer;
 mod protect_ui;
 mod spellui;
+mod dblink;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::emf;
@@ -54,6 +55,7 @@ pub use cadcraft_shapes::formula;
 pub use cadcraft_shapes::frames;
 pub use cadcraft_shapes::certs;
 pub use cadcraft_shapes::glue;
+pub use cadcraft_shapes::link;
 pub use cadcraft_shapes::media;
 pub use cadcraft_shapes::ops;
 mod guides;
@@ -238,6 +240,9 @@ pub struct ShapeApp {
     guard: String,
     /// The spell check (1.20): settings, own words, results.
     pub(crate) spell: spellui::Spell,
+    /// Tables outside the drawing its shapes are linked to (1.21), and the windows for them.
+    pub(crate) sources: Vec<link::Source>,
+    pub(crate) db: dblink::Db,
     protect_win: Option<protect_ui::ProtectWin>,
     key_win: Option<protect_ui::KeyWin>,
     pw_ask: Option<protect_ui::PwAsk>,
@@ -431,6 +436,8 @@ impl ShapeApp {
             open_pw: None,
             guard: String::new(),
             spell: spellui::Spell::default(),
+            sources: Vec::new(),
+            db: dblink::Db::default(),
             protect_win: None,
             key_win: None,
             pw_ask: None,
@@ -597,7 +604,7 @@ impl ShapeApp {
             + ";"
             + &self.sys.settings()
             + ";"
-            + &self.spell.opts.settings()
+            + &self.spell.settings()
     }
 
     /// Apply stored [`Self::settings`]; unknown parts and commands are ignored.
@@ -656,7 +663,7 @@ impl ShapeApp {
                 }
                 other => {
                     if !self.sys.apply(other, v.trim()) {
-                        self.spell.opts.apply(other, v);
+                        self.spell.apply(other, v);
                     }
                 }
             }
@@ -768,6 +775,7 @@ impl ShapeApp {
         self.sheet_windows(ui.ctx());
         self.data_windows(ui.ctx());
         self.datax_windows(ui.ctx());
+        self.db_frame(ui.ctx());
         self.system_frame(ui.ctx());
         self.frame_manager(ui.ctx());
         self.views_window(ui.ctx());

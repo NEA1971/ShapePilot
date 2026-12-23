@@ -156,7 +156,7 @@ Das eingebaute Wörterbuch arbeitet ohne Netz und prüft nur die Rechtschreibung
 
 > **Wichtig:** Die Texte der Zeichnung werden an diesen Dienst gesendet. Ob das bei deinen Zeichnungen erlaubt ist, entscheidest du nach den Regeln deiner Firma. Gesendet werden nur die Texte und ihre Sprache – keine Dateinamen, keine Shape-Daten und keine Feldwerte.
 
-1. Trage die **Adresse des Servers** ein, zum Beispiel http://192.168.1.10:8010. **Benutzername** und **API-Schlüssel** braucht nur, wer ein Premium-Konto bei LanguageTool hat; der Schlüssel liegt unverschlüsselt in den Einstellungen auf diesem Rechner.
+1. Trage die **Adresse des Servers** ein, zum Beispiel http://192.168.1.10:8010. **Benutzername** und **API-Schlüssel** braucht nur, wer ein Premium-Konto bei LanguageTool hat; der Schlüssel wird verschlüsselt gespeichert (Kapitel 11, „Kennwörter“).
 2. **Verbindung testen** zeigt, ob der Dienst antwortet und welche Version dort läuft.
 3. **OK** oder **Übernehmen** schaltet um: Ab jetzt prüft dieser Dienst statt des eingebauten Wörterbuchs.
 

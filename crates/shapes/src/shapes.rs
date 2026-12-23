@@ -141,6 +141,9 @@ pub struct Shape {
     /// or a code ("de-DE").
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub spell: String,
+    /// The row of a table outside the drawing it shows (1.21).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<crate::link::DataLink>,
 }
 
 /// How a control handle may be dragged.
@@ -473,6 +476,7 @@ impl Shape {
                 controls: Vec::new(),
                 base_size: None,
                 spell: String::new(),
+                row: None,
             },
         }
     }
@@ -519,6 +523,7 @@ impl Shape {
                 controls: Vec::new(),
                 base_size: None,
                 spell: String::new(),
+                row: None,
         }
     }
 

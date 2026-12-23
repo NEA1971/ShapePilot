@@ -32,6 +32,25 @@ jobs:
   linux:
     runs-on: ubuntu-22.04
     timeout-minutes: 90
+    # Echte Datenbanken für die Tests von crates/data (erfundene Zugangsdaten, nur in diesem Lauf).
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: tester
+          POSTGRES_PASSWORD: geheim
+          POSTGRES_DB: liste
+        ports: ['55432:5432']
+        options: --health-cmd "pg_isready -U tester -d liste" --health-interval 5s --health-timeout 5s --health-retries 20
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_USER: tester
+          MARIADB_PASSWORD: geheim
+          MARIADB_DATABASE: liste
+          MARIADB_ROOT_PASSWORD: geheim
+        ports: ['53306:3306']
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - name: Systempakete
@@ -43,7 +62,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Tests (ShapePilot interface)
-        run: cargo test --release --locked -p shapepilot-ui -p cadcraft-shapes -p shapepilot-spell
+        env:
+          SHAPEPILOT_TEST_PG: 127.0.0.1:55432:liste:tester:geheim
+          SHAPEPILOT_TEST_MY: 127.0.0.1:53306:liste:tester:geheim
+        run: cargo test --release --locked -p shapepilot-ui -p cadcraft-shapes -p shapepilot-spell -p shapepilot-data
       - name: Build
         run: cargo build --release --locked -p cadcraft --bin shapepilot
       - name: AppImage

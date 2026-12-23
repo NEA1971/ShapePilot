@@ -51,7 +51,7 @@ struct ReportDlg {
 }
 
 /// Find shape `id` among `shapes` and their members.
-fn find_mut(shapes: &mut [Shape], id: u64) -> Option<&mut Shape> {
+pub(crate) fn find_mut(shapes: &mut [Shape], id: u64) -> Option<&mut Shape> {
     for s in shapes {
         if s.id == id {
             return Some(s);
@@ -63,7 +63,7 @@ fn find_mut(shapes: &mut [Shape], id: u64) -> Option<&mut Shape> {
     None
 }
 
-fn find<'a>(shapes: &'a [Shape], id: u64) -> Option<&'a Shape> {
+pub(crate) fn find<'a>(shapes: &'a [Shape], id: u64) -> Option<&'a Shape> {
     for s in shapes {
         if s.id == id {
             return Some(s);
@@ -125,6 +125,14 @@ impl ShapeApp {
         match id {
             "data.export" => self.tdatax.export = Some(ExportDlg { scope: if self.sel.is_empty() { 0 } else { 2 }, with_empty: false }),
             "data.import" => self.start_import(),
+            "data.link" => self.open_db(),
+            "data.refresh" => {
+                if self.sources.is_empty() {
+                    self.open_db();
+                } else {
+                    self.refresh_sources();
+                }
+            }
             "data.report" => {
                 let list = self.reports.clone();
                 self.tdatax.report = Some(ReportDlg { list, at: 0 });
@@ -157,7 +165,7 @@ impl ShapeApp {
     }
 
     /// The shapes of scope `scope` (0 drawing, 1 page, 2 selection).
-    fn scoped_items(&self, census: &Census, scope: u8) -> Vec<Item> {
+    pub(crate) fn scoped_items(&self, census: &Census, scope: u8) -> Vec<Item> {
         let sel = self.selected_all();
         census
             .items
@@ -279,7 +287,7 @@ impl ShapeApp {
         self.tdatax.export = if go || cancel || !open { None } else { Some(d) };
     }
 
-    fn scope_choice(ui: &mut Ui, lang: crate::Lang, scope: &mut u8, any_sel: bool) {
+    pub(crate) fn scope_choice(ui: &mut Ui, lang: crate::Lang, scope: &mut u8, any_sel: bool) {
         ui.label(RichText::new(tr(lang, "datax.scope")).strong());
         ui.radio_value(scope, 0, tr(lang, "datax.scope_doc"));
         ui.radio_value(scope, 1, tr(lang, "datax.scope_page"));
@@ -345,6 +353,8 @@ impl ShapeApp {
                     .find(|d| heading(d, &s.data).eq_ignore_ascii_case(h))
                     .or_else(|| s.data.iter().find(|d| d.name.eq_ignore_ascii_case(h) || d.label.trim().eq_ignore_ascii_case(h)));
                 match f {
+                    // What a linked table fills in is changed there.
+                    Some(d) if self.field_locked(s, &d.name) => {}
                     Some(d) => {
                         let nv = normalize(d.kind, &v);
                         if nv != d.value {

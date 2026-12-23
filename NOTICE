@@ -1157,3 +1157,12 @@ and Australian word list.  It is under the following copyright:
 
 Build Date: Mon Dec  7 20:19:27 EST 2020
 Wordlist Command: mk-list --accents=strip en_US 60
+
+--------------------------------------------------------------------------------
+
+Linked tables (crates/data)
+
+SQLite (https://sqlite.org) is built in; it is in the public domain. The list of certificate
+authorities used for encrypted MariaDB/MySQL connections comes from the crate webpki-roots
+(Mozilla's root store), under the Community Data License Agreement, Permissive, Version 2.0
+(https://cdla.dev/permissive-2-0/).

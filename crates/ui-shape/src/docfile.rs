@@ -314,6 +314,7 @@ impl ShapeApp {
         self.files.data_dir = dir;
         self.load_recent();
         self.load_own_words();
+        self.load_conns();
     }
 
     fn recent_file(&self) -> Option<PathBuf> {
@@ -372,6 +373,7 @@ impl ShapeApp {
             && self.doc_masters.is_empty()
             && self.data_sets.is_empty()
             && self.reports.is_empty()
+            && self.sources.is_empty()
     }
 
     /// Open `p` here if this window is blank, else in a new window; not if it is open elsewhere.
@@ -443,6 +445,7 @@ impl ShapeApp {
             protect: self.protect,
             data_sets: self.data_sets.clone(),
             reports: self.reports.clone(),
+            sources: self.sources.clone(),
             guard: self.guard.clone(),
             ..Meta::default()
         };
@@ -564,6 +567,8 @@ impl ShapeApp {
             seen.push(s.id);
         }
         self.reports = d.meta.reports;
+        self.sources = d.meta.sources;
+        self.db.greet = self.sources.iter().any(|s| s.on_open);
         self.tsheet.fresh = true;
         self.next_id = max_id + 1;
         self.sel.clear();

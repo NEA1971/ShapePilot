@@ -39,6 +39,8 @@ impl Master {
         s.master = Some(self.id.clone());
         // The master's size is what its copies scale to.
         s.base_size = Some((s.w, s.h));
+        // A row belongs to one shape, never to what is made from a master.
+        crate::link::each_mut(std::slice::from_mut(&mut s), &mut |x| x.row = None);
         s
     }
 }

@@ -164,7 +164,9 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("data.window", "Zeigt die Shape-Daten des markierten Shapes.", "Shows the shape data of the selected shape."),
     ("data.import", "Liest Shape-Daten aus einer Tabelle ein.", "Reads shape data from a spreadsheet."),
     ("data.export", "Schreibt die Shape-Daten in eine Tabelle.", "Writes the shape data to a spreadsheet."),
-    ("data.link", "Verknüpft Shape-Daten mit einer Datenbank.", "Links shape data to a database."),
+    ("data.link", "Verknüpft Shapes mit den Zeilen einer Datenbank oder Tabellendatei und füllt daraus ihre Shape-Daten.", "Links shapes to the rows of a database or spreadsheet file, which fill their shape data."),
+    ("data.refresh", "Liest die verknüpften Tabellen neu und bringt die Shape-Daten auf den aktuellen Stand.", "Reads the linked tables again and brings the shape data up to date."),
+    ("view.data_links", "Blendet an verknüpften Shapes ein Zeichen ein oder aus. Es wird nie gedruckt.", "Shows or hides a sign at linked shapes. It is never printed."),
     ("data.report", "Erstellt einen Bericht aus den Shape-Daten.", "Creates a report from the shape data."),
     // Ansicht
     ("view.rulers", "Blendet die Lineale ein oder aus.", "Shows or hides the rulers."),
@@ -263,6 +265,21 @@ pub const LONG: &[(&str, &str, &str)] = &[
         "file.versions",
         "Eine Version ist ein gespeicherter Stand in der Zeichnungsdatei. Entwürfe zählen hinter dem Punkt (0.1, 0.2 …, vor der ersten Freigabe mit „Entwurf“), eine Freigabe bekommt die nächste ganze Zahl (1.0). Freigeben geht nur für eine geprüfte Version, die die Zeichnung noch unverändert zeigt. Prüfen und Freigeben werden unterschrieben – mit dem persönlichen Schlüssel oder unter Windows mit dem Firmenausweis; die Rollenprüfung verhindert, dass der Autor prüft oder der Prüfer freigibt. „Zurückweisen“ gibt die neueste Version mit Begründung zurück; danach braucht es eine neue Version. „Details…“ (oder ein Doppelklick auf die Unterschrift) zeigt Unterzeichner, Zertifikat und Prüfergebnis. „Ansehen“ öffnet eine Version in einem eigenen Fenster nur zum Ansehen, Drucken und Exportieren. Die Felder Änderung, Erstellt durch, Geprüft von, Genehmigt von und die Revisionsliste füllt ShapePilot selbst. Freigaben lassen sich nicht löschen.",
         "A version is a stored state in the drawing file. Drafts count after the point (0.1, 0.2 …, with “draft” before the first release), a release gets the next whole number (1.0). Only a checked version that the drawing still shows unchanged can be released. Checking and releasing are signed – with the personal key or, under Windows, with the company ID card; the role check keeps the author from checking and the checker from releasing. “Reject” sends the newest version back with a reason; then a new version is needed. “Details…” (or a double-click on the signature) shows signer, certificate and result. “View” opens a version in a window of its own, only to look at, print and export. ShapePilot fills in the fields Revision, Created by, Checked by, Approved by and the revision list itself. Releases cannot be deleted.",
+    ),
+    (
+        "data.link",
+        "Das Fenster zeigt die Zeilen der Tabelle. Zieh eine Zeile auf ein Shape, um sie zu verknüpfen, oder lass alle Shapes über ein Feld wie die Gerätenummer automatisch verknüpfen. Gibt es noch keine Tabelle, legt „Liste aus der Zeichnung anlegen“ eine an, mit einer eindeutigen Kennung je Shape. Eine Zeile gehört immer zu genau einem Shape; Kopien sind nicht verknüpft. Verknüpfte Felder sind in der Zeichnung gesperrt. In der Zeichnung steht nur der Name der Verbindung, nie Adresse oder Kennwort.",
+        "The window shows the rows of the table. Drag a row onto a shape to link it, or have all shapes linked automatically by a field such as the device number. If there is no table yet, “Make a list from the drawing” makes one, with a unique identifier for each shape. A row always belongs to exactly one shape; copies are not linked. Linked fields are locked in the drawing. The drawing holds only the name of the connection, never an address or password.",
+    ),
+    (
+        "data.refresh",
+        "Geändert werden nur die Shape-Daten der Zeichnung, nie die Tabelle. Fehlt eine Zeile, behält das Shape seine letzten Werte, bekommt ein oranges Zeichen und steht im Fenster Externe Daten in einer Liste. Rückgängig nimmt die Änderungen je Seite zurück. Ist der Server nicht erreichbar, bleibt alles, wie es ist.",
+        "Only the shape data of the drawing changes, never the table. If a row is missing, the shape keeps its last values, gets an orange sign and is listed in the External Data window. Undo takes the changes back page by page. If the server cannot be reached, everything stays as it is.",
+    ),
+    (
+        "view.data_links",
+        "Blaue Kette: verknüpft. Orange, durchgestrichen: Die Zeile fehlt in der Tabelle. Grau, durchgestrichen: Die Verknüpfung wurde gelöst. Shapes ohne Zeichen waren nie verknüpft.",
+        "Blue chain: linked. Orange, crossed out: the row is missing in the table. Grey, crossed out: the link was cut. Shapes without a sign were never linked.",
     ),
     (
         "tools.spell",

@@ -58,6 +58,86 @@ Unabhängig von den Shape-Daten hat jedes Shape die drei freien Felder **Daten 1
 
 So pflegst du Daten bequem in einer Tabellenkalkulation: exportieren, in Excel oder LibreOffice bearbeiten, wieder einlesen. Seite und ID dürfen dabei nicht verändert werden. Rückgängig nimmt den Import zurück.
 
+## Externe Daten
+
+Shapes lassen sich mit den Zeilen einer Tabelle verknüpfen, die außerhalb der Zeichnung liegt. Typisch ist eine Geräteliste: Jedes Gerät hat eine Zeile, und die Shape-Daten in der Zeichnung kommen aus dieser Liste. Ändert sich die Liste, holt ein Klick auf **Aktualisieren** die neuen Werte.
+
+Als Tabelle geht:
+
+| Art | Lesen und verknüpfen | Liste neu anlegen | Shapes nachträglich aufnehmen |
+|---|---|---|---|
+| Excel (.xlsx), LibreOffice (.ods), CSV | ja, erstes Blatt | ja, als neue Datei | nein |
+| SQLite-Datei | ja | ja | ja |
+| PostgreSQL | ja | ja | ja |
+| MariaDB, MySQL | ja | ja | ja |
+
+ShapePilot ändert und löscht in der Tabelle nichts, was schon da ist. Es legt nur auf deinen Wunsch neue Tabellen oder neue Zeilen an.
+
+### Verbindungen
+
+Eine Verbindung sagt, wo die Tabelle liegt. Sie gehört zum Rechner, nicht zur Zeichnung: In der Zeichnung steht nur ihr Name. Öffnet ein Kollege die Zeichnung, richtet er bei sich eine Verbindung mit demselben Namen ein.
+
+1. Wähle **Daten › Externe Daten › Externe Daten…** und dort **Verbindungen…**.
+2. Lege mit **Neu** eine Verbindung an und gib ihr einen Namen, zum Beispiel „Geräteliste Projekt X“.
+3. Wähle die **Art**. Bei Dateien bestimmst du mit **Vorhandene…** die Datei, oder mit **Neue…** den Ort für eine Liste, die ShapePilot erst anlegen soll. Bei einer Datenbank trägst du **Server**, **Datenbank**, **Benutzer** und **Kennwort** ein. Der **Port** bleibt leer, wenn es der übliche ist.
+4. **Verbindung testen** zeigt, ob es klappt.
+
+**Verschlüsselt verbinden (TLS)** verlangt vom Server ein gültiges Zertifikat. Hat deine Firma eine eigene Zertifizierungsstelle, gib deren **Zertifikatsdatei** (.pem) an.
+
+### Kennwörter
+
+Mit **Kennwort verschlüsselt speichern** musst du es nicht jedes Mal eingeben. ShapePilot verschlüsselt es und legt den Schlüssel dafür im Schlüsselspeicher des Systems ab: unter Windows in der Anmeldeinformationsverwaltung, unter Linux im Schlüsselbund von GNOME oder einem vergleichbaren Dienst. Die Einstellungsdatei allein nützt also niemandem. Gibt es keinen Schlüsselspeicher, gilt das Kennwort nur bis zum Beenden. Genauso wird der API-Schlüssel für LanguageTool gespeichert.
+
+### So geht's: eine Geräteliste aus der Zeichnung anlegen
+
+Dieser Weg passt, wenn die Zeichnung zuerst da ist.
+
+1. Gib den Shapes ihre Shape-Daten, zum Beispiel „Nummer“, „IP-Adresse“ und „Leistung“.
+2. Wähle **Daten › Externe Daten › Externe Daten…** und **Liste aus der Zeichnung anlegen…**.
+3. Wähle die Verbindung, den Namen der Tabelle, den Bereich und die Felder. Darunter steht, wie viele Zeilen entstehen.
+4. **Anlegen** schreibt die Tabelle und verknüpft die Shapes.
+
+Die erste Spalte heißt **Kennung**. Darin steht für jedes Shape eine eindeutige Kennung, die nie ein zweites Mal vergeben wird. Lass diese Spalte unverändert; an ihr erkennt ShapePilot die Zeile wieder. Name, Master und Seite stehen nur zur Orientierung dabei und werden nicht zurückgelesen.
+
+Kommen später Shapes hinzu, nimmt **Mehr › Fehlende Shapes in die Liste aufnehmen…** sie in eine Datenbanktabelle auf.
+
+### So geht's: eine vorhandene Liste verknüpfen
+
+Dieser Weg passt, wenn es die Liste schon gibt.
+
+1. Wähle **Vorhandene Tabelle verknüpfen…**, dann Verbindung und Tabelle. Statt einer Tabelle geht auch eine **Eigene Abfrage**; sie muss mit SELECT oder WITH beginnen und darf nur lesen.
+2. Prüfe die **Schlüsselspalte**. Jeder Wert darin darf nur einmal vorkommen, zum Beispiel die Gerätenummer.
+3. Wähle die Spalten, die Shape-Daten füllen sollen, und bei Bedarf eine andere Bezeichnung.
+4. Verknüpfe die Shapes:
+    - **Ziehen:** Zieh eine Zeile aus dem Fenster auf ein Shape.
+    - **Mit markiertem Shape verknüpfen:** Klicke eine Zeile an und markiere ein Shape.
+    - **Automatisch verknüpfen:** Haben die Shapes schon ein Feld mit dem Schlüssel, etwa „Nummer“, findet ShapePilot die passenden Zeilen selbst.
+
+Eine Zeile gehört immer zu genau einem Shape. Kopierst du ein verknüpftes Shape, ist die Kopie nicht verknüpft; beim Ausschneiden und Einfügen auf einer anderen Seite bleibt die Verknüpfung erhalten.
+
+### Aktualisieren
+
+**Daten › Externe Daten › Aktualisieren** liest alle verknüpften Tabellen neu. Auf Wunsch fragt ShapePilot auch beim Öffnen der Zeichnung danach. Von allein ändert sich nie etwas, und ohne Verbindung bleiben die letzten Werte stehen. [Strg]+[Z] nimmt die Änderungen zurück, je Seite.
+
+Felder aus der Tabelle sind in der Zeichnung gesperrt und tragen im Fenster Shape-Daten ein Kettensymbol. Berechnet eine Formel das Feld, gilt die Formel.
+
+### Zeichen am Shape
+
+| Zeichen | Bedeutung |
+|---|---|
+| blaue Kette | verknüpft |
+| orange, durchgestrichen | Die Zeile fehlt in der Tabelle. Das Shape behält seine Werte. |
+| grau, durchgestrichen | Du hast die Verknüpfung gelöst. |
+| kein Zeichen | nie verknüpft |
+
+Die Zeichen gibt es nur auf dem Bildschirm, nie im Druck oder Export. **Ansicht › Zeichen für externe Daten** schaltet sie aus. Shapes ohne Zeile stehen auch als Liste im Fenster **Externe Daten**; ein Klick springt hin.
+
+Im Kontextmenü unter **Objekteigenschaften › Externe Daten** kannst du die Zeile zeigen, die **Verknüpfung lösen**, sie wieder herstellen oder das graue **Zeichen entfernen**.
+
+### Freigegebene Versionen und Viewer
+
+Gespeicherte Versionen (Kapitel 17) ändern sich durch das Aktualisieren nicht, nur der Arbeitsstand. Weichen die neuen Werte von der freigegebenen Version ab, gilt die Zeichnung als geändert. Der ShapePilot Viewer verbindet sich nie mit einer Tabelle.
+
 ## Formeln
 
 Eine Formel berechnet einen Wert aus anderen Werten. Formeln gibt es an vier Stellen:

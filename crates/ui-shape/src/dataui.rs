@@ -1253,8 +1253,17 @@ impl ShapeApp {
     fn define_done(&mut self, d: &DefineDlg) {
         self.remember();
         let removed: Vec<String> = d.before.iter().filter(|n| !d.rows.iter().any(|r| r.orig.as_deref() == Some(n.as_str()))).cloned().collect();
+        let sources = self.sources.clone();
         for s in self.shapes.iter_mut().filter(|s| d.ids.contains(&s.id)) {
-            s.data = apply_rows(&s.data, &d.rows, &removed);
+            let old = std::mem::take(&mut s.data);
+            s.data = apply_rows(&old, &d.rows, &removed);
+            // Fields of a linked table stay, with the table's values.
+            for f in old.iter().filter(|f| crate::link::from_table(s, &sources, &f.name)).cloned().collect::<Vec<_>>() {
+                match s.data.iter_mut().find(|x| x.name == f.name) {
+                    Some(x) => x.value = f.value,
+                    None => s.data.push(f),
+                }
+            }
         }
         // The master gets the definitions (with the values given here), its copies the new
         // fields; values already there stay.
@@ -1339,8 +1348,28 @@ impl ShapeApp {
                 if !d.prompt.trim().is_empty() {
                     r.on_hover_text(&d.prompt);
                 }
+                // A field a linked table fills in is changed there.
+                let kept = sel.iter().any(|s| self.field_locked(s, &d.name));
                 let mixed = sel.iter().any(|s| s.data.iter().find(|x| x.name == d.name).is_some_and(|x| x.value != d.value));
                 let options: Vec<String> = d.format.split(';').map(|o| o.trim().to_string()).filter(|o| !o.is_empty()).collect();
+                if kept {
+                    let shown = if mixed {
+                        tr(lang, "data.mixed").to_string()
+                    } else {
+                        match data_value(d) {
+                            Value::Bool(b) => tr(lang, if b { "db.yes" } else { "db.no" }).to_string(),
+                            Value::Num(x) => formula::format_value(&Value::Num(x), &formula::picture_parts(&d.format).map(|(p, _)| formula::number_picture(p, "")).unwrap_or_default(), comma),
+                            Value::Date(t) => formula::format_value(&Value::Date(t), if d.format.trim().is_empty() { DATE_PICS[0] } else { &d.format }, comma),
+                            _ => d.value.clone(),
+                        }
+                    };
+                    ui.horizontal(|ui| {
+                        crate::widgets::icon_button(ui, "link-2", true).on_hover_text(tr(lang, "db.field_kept"));
+                        ui.add(egui::Label::new(shown).wrap());
+                    });
+                    ui.end_row();
+                    continue;
+                }
                 match d.kind {
                     3 => {
                         let mut v = data_value(d).truth();
@@ -1448,7 +1477,11 @@ impl ShapeApp {
     /// keeps them).
     fn set_data_value(&mut self, name: &str, typed: &str, ids: &[u64]) {
         self.remember();
+        let sources = self.sources.clone();
         for s in self.shapes.iter_mut().filter(|s| ids.contains(&s.id)) {
+            if crate::link::from_table(s, &sources, name) {
+                continue;
+            }
             if let Some(f) = s.data.iter_mut().find(|x| x.name == name) {
                 f.value = match f.kind {
                     2 | 6 | 7 => typed

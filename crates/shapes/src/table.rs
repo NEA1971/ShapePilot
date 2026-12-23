@@ -274,6 +274,65 @@ fn write_xlsx(t: &Table, sheet: &str) -> Result<Vec<u8>, String> {
     ])
 }
 
+/// Whether a number format of Excel shows a date (or a time): d, m, y, h or s outside quotes,
+/// brackets and escapes.
+fn is_date_format(code: &str) -> bool {
+    let mut quoted = false;
+    let mut bracket = false;
+    let mut skip = false;
+    for c in code.chars() {
+        if std::mem::take(&mut skip) {
+            continue;
+        }
+        match c {
+            '"' => quoted = !quoted,
+            _ if quoted => {}
+            '[' => bracket = true,
+            ']' => bracket = false,
+            _ if bracket => {}
+            '\\' | '_' | '*' => skip = true,
+            // The part for negative numbers says nothing new.
+            ';' => return false,
+            c if matches!(c.to_ascii_lowercase(), 'd' | 'm' | 'y' | 'h' | 's' | 'j' | 't') => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// A day number of Excel as a date, with the time if there is one.
+fn excel_date(v: &str, from_1904: bool) -> Option<String> {
+    let x = v.trim().parse::<f64>().ok().filter(|x| (0.0..2_958_466.0).contains(x))?;
+    let secs = ((x - x.floor()) * 86_400.0).round() as i64;
+    let (day, secs) = (x.floor() as i64 + secs / 86_400, secs % 86_400);
+    let time = format!("{:02}:{:02}:{:02}", secs / 3600, secs % 3600 / 60, secs % 60);
+    if day == 0 && !from_1904 {
+        return Some(time);
+    }
+    // Day 1 is 1 January 1900; Excel counts a 29 February 1900 that never was.
+    let unix = if from_1904 { day - 24_107 } else { day - 25_569 + i64::from(day < 60) };
+    let (y, m, d) = crate::frames::civil_from_days(unix);
+    Some(if secs == 0 { format!("{y:04}-{m:02}-{d:02}") } else { format!("{y:04}-{m:02}-{d:02}T{time}") })
+}
+
+/// Which cell styles of a workbook show dates.
+fn date_styles(styles: &Node) -> Vec<bool> {
+    let mut own = Vec::new();
+    styles.find_all("numFmt", &mut own);
+    let mut xfs = Vec::new();
+    styles.find_all("cellXfs", &mut xfs);
+    let Some(xfs) = xfs.first() else { return Vec::new() };
+    xfs.all("xf")
+        .map(|x| {
+            let id = x.attr("numFmtId").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            match own.iter().find(|f| f.attr("numFmtId").and_then(|v| v.parse::<u32>().ok()) == Some(id)) {
+                Some(f) => f.attr("formatCode").is_some_and(is_date_format),
+                None => matches!(id, 14..=22 | 27..=36 | 45..=47 | 50..=58),
+            }
+        })
+        .collect()
+}
+
 fn read_xlsx(bytes: &[u8]) -> Result<Table, String> {
     let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
     // The first sheet of the workbook.
@@ -308,6 +367,12 @@ fn read_xlsx(bytes: &[u8]) -> Result<Table, String> {
                 .collect()
         })
         .unwrap_or_default();
+    let dates = zip_read(&mut z, "xl/styles.xml").and_then(|x| parse_xml(&x).ok()).map(|n| date_styles(&n)).unwrap_or_default();
+    let from_1904 = zip_read(&mut z, "xl/workbook.xml").and_then(|x| parse_xml(&x).ok()).is_some_and(|n| {
+        let mut p = Vec::new();
+        n.find_all("workbookPr", &mut p);
+        p.first().and_then(|p| p.attr("date1904")).is_some_and(|v| v == "1" || v == "true")
+    });
     let text = zip_read(&mut z, &path).ok_or_else(|| "no sheet".to_string())?;
     let n = parse_xml(&text)?;
     let mut rows_el = Vec::new();
@@ -332,7 +397,11 @@ fn read_xlsx(bytes: &[u8]) -> Result<Table, String> {
                 Some("s") => v.trim().parse::<usize>().ok().and_then(|i| shared.get(i).cloned()).unwrap_or_default(),
                 Some("inlineStr") => c.first("is").map(Node::text).unwrap_or_default(),
                 Some("b") => (if v.trim() == "1" { "TRUE" } else { "FALSE" }).to_string(),
-                _ => v,
+                Some("str" | "d" | "e") => v,
+                _ => {
+                    let date = c.attr("s").and_then(|s| s.parse::<usize>().ok()).and_then(|s| dates.get(s)).copied().unwrap_or(false);
+                    if date { excel_date(&v, from_1904).unwrap_or(v) } else { v }
+                }
             };
             row.push(val);
         }
@@ -432,6 +501,18 @@ fn read_ods(bytes: &[u8]) -> Result<Table, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dates_of_excel() {
+        for (c, yes) in [("dd.mm.yyyy", true), ("[$-407]d. mmmm yyyy", true), ("0.00\"kW mit d\"", false), ("#,##0.00", false), ("[Red]0;-0", false), ("hh:mm", true), ("0\\d", false)] {
+            assert_eq!(is_date_format(c), yes, "{c}");
+        }
+        assert_eq!(excel_date("46379", false).as_deref(), Some("2026-12-23"));
+        assert_eq!(excel_date("46379.5", false).as_deref(), Some("2026-12-23T12:00:00"));
+        assert_eq!(excel_date("1", false).as_deref(), Some("1900-01-01"));
+        assert_eq!(excel_date("44917", true).as_deref(), Some("2026-12-23"));
+        assert_eq!(excel_date("0.75", false).as_deref(), Some("18:00:00"));
+    }
 
     fn sample() -> Table {
         Table {

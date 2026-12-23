@@ -14,6 +14,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use egui::{Color32, Pos2, RichText, Stroke, Ui};
+use shapepilot_data::vault;
 use shapepilot_spell::{Issue, Language, lt, words};
 
 use crate::docfile::FileAsk;
@@ -60,15 +61,14 @@ impl Opts {
         let f = u8::from;
         let e = |t: &str| t.trim().replace('%', "%25").replace(';', "%3B");
         format!(
-            "spon={};spwave={};spus={};spcaps={};spdig={};splt={};spltuser={};spltkey={}",
+            "spon={};spwave={};spus={};spcaps={};spdig={};splt={};spltuser={}",
             f(self.on),
             f(self.waves),
             f(self.american),
             f(self.skip_caps),
             f(self.skip_digits),
             e(&self.server.address),
-            e(&self.server.user),
-            e(&self.server.key)
+            e(&self.server.user)
         )
     }
 
@@ -84,6 +84,7 @@ impl Opts {
             "spdig" => self.skip_digits = on,
             "splt" => self.server.address = d(v),
             "spltuser" => self.server.user = d(v),
+            // Until 1.20 the key was kept as it is; read once, then kept encrypted.
             "spltkey" => self.server.key = d(v),
             _ => return false,
         }
@@ -136,6 +137,7 @@ struct Win {
 #[derive(Default)]
 pub struct Spell {
     pub opts: Opts,
+    key: KeptKey,
     own: BTreeSet<String>,
     /// "Alle ignorieren", until the program ends.
     skip: HashSet<String>,
@@ -261,7 +263,103 @@ fn run_job(todo: &[(Language, Vec<String>)], server: Option<&lt::Server>, skip_d
     done
 }
 
+/// The API key as the settings keep it: encrypted ([`vault`]).
+#[derive(Default)]
+struct KeptKey {
+    sealed: String,
+    /// The key `sealed` stands for; `None`: not opened yet.
+    plain: Option<String>,
+    job: Option<Receiver<KeyDone>>,
+    /// The key store did not work: not tried again for this key.
+    gave_up: Option<String>,
+}
+
+enum KeyDone {
+    Opened(Result<String, String>),
+    Sealed(String, Result<String, String>),
+}
+
 impl Spell {
+    /// The settings to store, the API key encrypted.
+    pub fn settings(&self) -> String {
+        format!("{};spltkeyx={}", self.opts.settings(), self.key.sealed)
+    }
+
+    /// Take over one stored part; false when it is not one of these.
+    pub fn apply(&mut self, k: &str, v: &str) -> bool {
+        if k == "spltkeyx" {
+            v.trim().clone_into(&mut self.key.sealed);
+            self.key.plain = None;
+            return true;
+        }
+        self.opts.apply(k, v)
+    }
+
+    /// Open the kept API key, or encrypt a new one, in the background; a message if the key
+    /// store does not work.
+    fn key_tick(&mut self, ctx: Option<&egui::Context>) -> Option<&'static str> {
+        let mut say = None;
+        if let Some(r) = self.key.job.as_ref().map(|j| j.try_recv()) {
+            match r {
+                Ok(KeyDone::Opened(Ok(k))) => {
+                    self.key.job = None;
+                    if self.opts.server.key.is_empty() {
+                        self.opts.server.key.clone_from(&k);
+                        self.forget();
+                    }
+                    self.key.plain = Some(k);
+                }
+                Ok(KeyDone::Opened(Err(_))) => {
+                    // Kept as it is: the key store may be locked just now.
+                    self.key.job = None;
+                    self.key.plain = Some(String::new());
+                    self.key.gave_up = Some(String::new());
+                    say = Some("spell.key_locked");
+                }
+                Ok(KeyDone::Sealed(k, Ok(s))) => {
+                    self.key.job = None;
+                    self.key.sealed = s;
+                    self.key.plain = Some(k);
+                }
+                Ok(KeyDone::Sealed(k, Err(_))) => {
+                    self.key.job = None;
+                    self.key.sealed.clear();
+                    self.key.gave_up = Some(k);
+                    say = Some("spell.key_session");
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.key.job = None,
+            }
+        }
+        let now = self.opts.server.key.clone();
+        let (tx, rx) = channel();
+        let ctx = ctx.cloned();
+        let done = move |d: KeyDone| {
+            let _ = tx.send(d);
+            if let Some(c) = ctx {
+                c.request_repaint();
+            }
+        };
+        if self.key.gave_up.as_ref() == Some(&now) {
+            return say;
+        }
+        if self.key.plain.is_none() && !self.key.sealed.is_empty() && now.is_empty() {
+            let s = self.key.sealed.clone();
+            std::thread::spawn(move || done(KeyDone::Opened(vault::open(&s))));
+            self.key.job = Some(rx);
+        } else if now.is_empty() {
+            self.key.sealed.clear();
+            self.key.plain = Some(String::new());
+        } else if self.key.plain.as_ref() != Some(&now) {
+            std::thread::spawn(move || {
+                let s = vault::seal(&now);
+                done(KeyDone::Sealed(now, s));
+            });
+            self.key.job = Some(rx);
+        }
+        say
+    }
+
     /// Whether texts are checked without being asked for.
     fn by_itself(&self) -> bool {
         self.opts.on && !(self.opts.server.is_set() && self.opts.server.is_public())
@@ -547,6 +645,9 @@ impl ShapeApp {
         }
         if was && self.spell.job.is_none() {
             ctx.request_repaint();
+        }
+        if let Some(t) = self.spell.key_tick(Some(ctx)) {
+            self.set_status(self.t(t));
         }
         let now = ctx.input(|i| i.time);
         if self.spell.by_itself() && self.spell.opts.waves && self.spell.job.is_none() {
@@ -1303,18 +1404,39 @@ mod tests {
             server: lt::Server { address: "http://nas:8010".into(), user: "a;b".into(), key: "x=1%".into() },
             ..Opts::default()
         };
-        let mut b = Opts::default();
-        for part in o.settings().split(';') {
-            let (k, v) = part.split_once('=').unwrap_or_default();
-            assert!(b.apply(k, v), "{part}");
-        }
-        assert_eq!(b, o);
         let mut a = ShapeApp::new("t", Lang::De);
         assert!(a.spell.opts.on && a.spell.opts.waves, "on after installation");
-        let mut c = ShapeApp::new("t", Lang::De);
+        // The key is never written as it is; another start reads it back.
+        vault::use_key([7; 32]);
         a.spell.opts = o.clone();
-        c.apply_settings(&a.settings());
+        key_done(&mut a);
+        let kept = a.settings();
+        assert!(!kept.contains("x=1%"), "{kept}");
+        let mut c = ShapeApp::new("t", Lang::De);
+        c.apply_settings(&kept);
+        assert!(c.spell.opts.server.key.is_empty());
+        key_done(&mut c);
         assert_eq!(c.spell.opts, o);
+        assert_eq!(c.settings(), kept, "not encrypted again for nothing");
+        // A key kept by 1.20 is taken over and encrypted.
+        let mut d = ShapeApp::new("t", Lang::De);
+        d.apply_settings("splt=http://nas;spltkey=alt");
+        assert_eq!(d.spell.opts.server.key, "alt");
+        key_done(&mut d);
+        assert!(!d.settings().contains("spltkey=") && !d.settings().contains("alt"));
+        d.spell.opts.server.key.clear();
+        key_done(&mut d);
+        assert!(d.settings().ends_with("spltkeyx=") || d.settings().contains("spltkeyx=;"));
+    }
+
+    fn key_done(a: &mut ShapeApp) {
+        for _ in 0..500 {
+            a.spell.key_tick(None);
+            if a.spell.key.job.is_none() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
     }
 
     #[test]

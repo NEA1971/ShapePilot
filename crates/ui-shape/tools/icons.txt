@@ -11,3 +11,5 @@ app-window
 text-wrap
 spline-pointer replace circle-dot trash
 file-clock spell-check
+link-2
+link-2-off

@@ -101,6 +101,28 @@ pub fn encrypt(data: &[u8], password: &str) -> Result<Vec<u8>, Failed> {
     Ok(out)
 }
 
+/// `data` encrypted with a key (not a password), the nonce in front.
+pub fn seal(data: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, Failed> {
+    let nonce = random::<NONCE>()?;
+    let ct = ChaCha20Poly1305::new(Key::from_slice(key)).encrypt(Nonce::from_slice(&nonce), data).map_err(|_| Failed::Broken)?;
+    Ok([nonce.as_slice(), &ct].concat())
+}
+
+/// What [`seal`] encrypted.
+pub fn unseal(bytes: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, Failed> {
+    let (nonce, ct) = bytes.split_at_checked(NONCE).ok_or(Failed::Broken)?;
+    ChaCha20Poly1305::new(Key::from_slice(key)).decrypt(Nonce::from_slice(nonce), ct).map_err(|_| Failed::WrongPassword)
+}
+
+/// A new identifier nobody else has (a random UUID, version 4).
+pub fn uuid() -> Option<String> {
+    let mut b = random::<16>().ok()?;
+    b[6] = b[6] & 0x0f | 0x40;
+    b[8] = b[8] & 0x3f | 0x80;
+    let h = hex(&b);
+    Some([h.get(0..8)?, h.get(8..12)?, h.get(12..16)?, h.get(16..20)?, h.get(20..)?].join("-"))
+}
+
 /// The data of an encrypted drawing.
 pub fn decrypt(bytes: &[u8], password: &str) -> Result<Vec<u8>, Failed> {
     let rest = bytes.strip_prefix(ENC_MAGIC).ok_or(Failed::Broken)?;

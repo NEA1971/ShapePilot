@@ -826,3 +826,33 @@ fn shift_f7_opens_the_spelling_window() {
     }
     assert_eq!(h.app.spell_window_word().as_deref(), Some("Fehlre"));
 }
+
+#[test]
+fn linked_shapes_show_a_sign_and_the_windows_open() {
+    let mut h = H::new();
+    let mut s = Shape::from_drag(0, Kind::Rect, (20.0, 20.0), (100.0, 60.0));
+    s.data = vec![crate::shapes::DataField { name: "Nr".into(), value: "1".into(), ..Default::default() }];
+    let id = h.add(s);
+    h.app.sources = vec![crate::link::Source { id: "q".into(), name: "Liste".into(), key: "Nr".into(), fields: vec![crate::link::Map::of("Nr")], ..Default::default() }];
+    if let Some(s) = h.app.shapes.iter_mut().find(|s| s.id == id) {
+        s.row = Some(crate::link::DataLink { source: "q".into(), key: "1".into(), ..Default::default() });
+    }
+    h.app.run("data.link");
+    for _ in 0..4 {
+        h.frame(vec![]);
+    }
+    assert_eq!(h.app.db_signs().len(), 1);
+    assert!(h.app.db_signs()[0].1);
+    // Each window draws without trouble and leaves its buttons on the screen.
+    h.app.db_all_windows();
+    for _ in 0..4 {
+        h.frame(vec![]);
+    }
+    for id in ["sp_db", "sp_db_source", "sp_db_make", "sp_db_conns", "sp_db_greet"] {
+        let r = h.ctx.memory(|m| m.area_rect(egui::Id::new(id))).unwrap_or(egui::Rect::EVERYTHING);
+        assert!(r.height() < 560.0, "{id}: {r:?}");
+    }
+    h.app.sel = vec![id];
+    h.right_click(h.at((60.0, 40.0)));
+    assert!(h.menu_open());
+}

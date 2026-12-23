@@ -56,6 +56,9 @@ pub struct Meta {
     /// The drawing's reports.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reports: Vec<crate::table::ReportDef>,
+    /// The tables outside the drawing its shapes are linked to (1.21).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<crate::link::Source>,
     /// A version opened to look at ("Version 0.2 Entwurf"): the window holds no file.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub view_only: String,
@@ -70,7 +73,7 @@ pub struct Meta {
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new(), styles: Vec::new(), protect: false, data_sets: Vec::new(), reports: Vec::new(), view_only: String::new(), view_version: None, guard: String::new() }
+        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new(), styles: Vec::new(), protect: false, data_sets: Vec::new(), reports: Vec::new(), sources: Vec::new(), view_only: String::new(), view_version: None, guard: String::new() }
     }
 }
 

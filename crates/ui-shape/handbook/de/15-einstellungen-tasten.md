@@ -31,7 +31,7 @@ Diese Einstellungen gehören zur offenen Zeichnung. **Als Vorgabe speichern** ma
 ## Rechtschreibung
 
 - **Prüfung:** die Prüfung während der Eingabe und die Wellenlinien an- oder abschalten, Wörter in Großbuchstaben und mit Ziffern auslassen, britisches oder amerikanisches Englisch.
-- **LanguageTool:** Adresse, Benutzername und API-Schlüssel eines LanguageTool-Dienstes, **Verbindung testen**. Ohne Adresse prüft das eingebaute Wörterbuch.
+- **LanguageTool:** Adresse, Benutzername und API-Schlüssel eines LanguageTool-Dienstes, **Verbindung testen**. Der Schlüssel wird verschlüsselt gespeichert. Ohne Adresse prüft das eingebaute Wörterbuch.
 - **Eigene Wörter:** das eigene Wörterbuch und die Wörter der Zeichnung ansehen, ergänzen, löschen, exportieren und importieren. Diese Änderungen gelten sofort, auch bei **Abbrechen**.
 
 Kapitel 7 beschreibt die Rechtschreibprüfung im Ganzen.

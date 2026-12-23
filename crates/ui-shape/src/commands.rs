@@ -179,6 +179,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("data.import", "file-input"),
     c("data.export", "sheet"),
     c("data.link", "database"),
+    c("data.refresh", "refresh-cw"),
     c("data.report", "file-chart-column"),
     // View
     c("view.rulers", "ruler"),
@@ -186,6 +187,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("view.guides", "separator-vertical"),
     c("view.clines", "sp-clines"),
     c("view.connection_points", "crosshair"),
+    c("view.data_links", "link-2"),
     c("view.page_breaks", "scissors-line-dashed"),
     c("view.zoom_in", "zoom-in"),
     c("view.zoom_out", "zoom-out"),
@@ -267,7 +269,7 @@ pub const COMMANDS: &[Cmd] = &[
 
 /// Switches that are kept as on/off state (Snap & Glue, grid, ortho, polar, stencil window).
 pub fn is_toggle(id: &str) -> bool {
-    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "view.rulers" | "view.guides" | "view.clines" | "view.connection_points" | "draw.ortho" | "draw.polar")
+    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "view.rulers" | "view.guides" | "view.clines" | "view.connection_points" | "view.data_links" | "draw.ortho" | "draw.polar")
 }
 
 /// The commands that work in this version; the others are shown greyed out.
@@ -336,6 +338,8 @@ pub fn is_active(id: &str) -> bool {
                 | "data.export"
                 | "data.import"
                 | "data.report"
+                | "data.link"
+                | "data.refresh"
                 | "data.window"
                 | "insert.field"
                 | "ops.union"
@@ -471,6 +475,7 @@ pub const TOGGLES_DEFAULT: &[&str] = &[
     "view.guides",
     "view.clines",
     "view.connection_points",
+    "view.data_links",
     "snap.to_ruler",
     "snap.to_grid",
     "snap.to_guides",
@@ -688,7 +693,8 @@ pub const TABS: &[Tab] = &[
         groups: &[
             Group { title: "grp.shape_data", items: &[Large("data.define"), Large("data.window")] },
             Group { title: "grp.exchange", items: &[Large("data.import"), Large("data.export")] },
-            Group { title: "grp.database", items: &[Large("data.link"), Large("data.report")] },
+            Group { title: "grp.database", items: &[Large("data.link"), Large("data.refresh")] },
+            Group { title: "grp.report", items: &[Large("data.report")] },
         ],
     },
     Tab {
@@ -696,7 +702,7 @@ pub const TABS: &[Tab] = &[
         groups: &[
             Group {
                 title: "grp.show",
-                items: &[IconRows(&[&["view.rulers", "view.grid", "view.guides"], &["view.clines", "view.connection_points", "view.page_breaks"]])],
+                items: &[IconRows(&[&["view.rulers", "view.grid", "view.guides"], &["view.clines", "view.connection_points", "view.page_breaks", "view.data_links"]])],
             },
             Group {
                 title: "grp.zoom",
@@ -835,6 +841,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("view.guides"),
             M("view.clines"),
             M("view.connection_points"),
+            M("view.data_links"),
             M("view.page_breaks"),
             S,
             M("view.views"),
@@ -989,7 +996,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
     ),
     (
         "menu.data",
-        &[M("data.define"), M("data.window"), S, M("data.import"), M("data.export"), S, M("data.link"), M("data.report")],
+        &[M("data.define"), M("data.window"), S, M("data.import"), M("data.export"), S, M("data.link"), M("data.refresh"), S, M("data.report")],
     ),
     (
         "menu.page",

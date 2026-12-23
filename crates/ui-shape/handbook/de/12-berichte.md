@@ -4,7 +4,7 @@ Ein Bericht zieht die Shape-Daten einer Zeichnung zu einer Tabelle zusammen: als
 
 ## Einen Bericht anlegen
 
-**Daten › Datenbank › Bericht…** öffnet das Fenster **Berichte**. Links stehen die Berichte der Zeichnung, rechts die Einstellungen des gewählten Berichts. **Neu** legt einen Bericht an; den Namen änderst du oben.
+**Daten › Auswertung › Bericht…** öffnet das Fenster **Berichte**. Links stehen die Berichte der Zeichnung, rechts die Einstellungen des gewählten Berichts. **Neu** legt einen Bericht an; den Namen änderst du oben.
 
 ### Welche Shapes?
 
@@ -32,7 +32,7 @@ Unter **Spalten** kreuzt du an, was in der Tabelle stehen soll: **Seite**, **ID*
 ### So geht's: eine Stückliste auf dem Plan
 
 1. Gib allen Geräten ein Datenfeld „Typ“ und, falls gewünscht, „Leistung“ (Kapitel 11). Bei Shapes aus Mastern genügt der Master.
-2. Öffne **Daten › Datenbank › Bericht…** und lege mit **Neu** einen Bericht „Stückliste“ an.
+2. Öffne **Daten › Auswertung › Bericht…** und lege mit **Neu** einen Bericht „Stückliste“ an.
 3. Wähle **Bereich: Ganze Zeichnung**, unter **Spalten** „Typ“ und „Leistung“.
 4. Wähle **Zusammenfassen nach: Typ**.
 5. Klicke **Als Tabelle aufs Blatt** und verschiebe die Tabelle an ihren Platz.
@@ -40,4 +40,4 @@ Unter **Spalten** kreuzt du an, was in der Tabelle stehen soll: **Seite**, **ID*
 
 > **Tipp:** Einzelne Werte wie die Gesamtzahl der Kameras zeigst du auch ohne Bericht direkt im Text, mit einem Feld und einer Formel wie COUNT("Videokamera") oder SUMPROP("Leistung") (Kapitel 7 und 11). Solche Felder aktualisieren sich von selbst.
 
-> **Für Visio-Umsteiger:** Das entspricht den Shape-Berichten in Visio (**Überprüfen › Shape-Berichte**). Datenbank-Verknüpfungen („Datenbank verknüpfen…“) folgen in einer späteren Version.
+> **Für Visio-Umsteiger:** Das entspricht den Shape-Berichten in Visio (**Überprüfen › Shape-Berichte**). Verknüpfungen mit Datenbanken und Tabellendateien beschreibt Kapitel 11 unter „Externe Daten“.
