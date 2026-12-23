@@ -59,6 +59,12 @@ pub struct Meta {
     /// The tables outside the drawing its shapes are linked to (1.21).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<crate::link::Source>,
+    /// What those tables held last, for the ones changes are written back to (1.21.2).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub seen: std::collections::BTreeMap<String, crate::link::Seen>,
+    /// What was written into them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub table_log: Vec<crate::link::LogLine>,
     /// A version opened to look at ("Version 0.2 Entwurf"): the window holds no file.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub view_only: String,
@@ -73,7 +79,7 @@ pub struct Meta {
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new(), styles: Vec::new(), protect: false, data_sets: Vec::new(), reports: Vec::new(), sources: Vec::new(), view_only: String::new(), view_version: None, guard: String::new() }
+        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new(), styles: Vec::new(), protect: false, data_sets: Vec::new(), reports: Vec::new(), sources: Vec::new(), seen: Default::default(), table_log: Vec::new(), view_only: String::new(), view_version: None, guard: String::new() }
     }
 }
 

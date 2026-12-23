@@ -848,10 +848,14 @@ fn linked_shapes_show_a_sign_and_the_windows_open() {
     for _ in 0..4 {
         h.frame(vec![]);
     }
-    for id in ["sp_db", "sp_db_source", "sp_db_make", "sp_db_conns", "sp_db_greet", "sp_db_place"] {
+    for id in ["sp_db", "sp_db_source", "sp_db_make", "sp_db_conns", "sp_db_greet", "sp_db_place", "sp_db_write", "sp_db_log"] {
         let r = h.ctx.memory(|m| m.area_rect(egui::Id::new(id))).unwrap_or(egui::Rect::EVERYTHING);
         assert!(r.height() < 560.0, "{id}: {r:?}");
     }
+    // Out of the way for the context menu.
+    h.app.db = Default::default();
+    h.frame(vec![]);
+    h.frame(vec![]);
     h.app.sel = vec![id];
     h.right_click(h.at((60.0, 40.0)));
     assert!(h.menu_open());

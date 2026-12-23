@@ -2,7 +2,7 @@
 
 use rusqlite::{Connection, OpenFlags, types::ValueRef};
 
-use crate::{ColKind, Column, Conn, Fail, MAX_ROWS, NewRows, Rows, TableRef, quoted};
+use crate::{Changes, ColKind, Column, Conn, Fail, MAX_ROWS, NewRows, Rows, TableRef, quoted};
 
 fn open(c: &Conn, write: bool, create: bool) -> Result<Connection, Fail> {
     let p = std::path::Path::new(c.path.trim());
@@ -36,6 +36,27 @@ pub fn tables(c: &Conn) -> Result<Vec<TableRef>, Fail> {
     Ok(v)
 }
 
+fn text(v: rusqlite::Result<ValueRef<'_>>) -> Option<String> {
+    match v {
+        Ok(ValueRef::Integer(i)) => Some(i.to_string()),
+        Ok(ValueRef::Real(x)) => Some(x.to_string()),
+        Ok(ValueRef::Text(t)) => Some(String::from_utf8_lossy(t).into_owned()),
+        Ok(ValueRef::Blob(b)) => Some(cadcraft_shapes::secure::hex(b)),
+        _ => None,
+    }
+}
+
+/// A text as the value a column of this kind holds.
+fn value(v: Option<String>, kind: ColKind) -> rusqlite::types::Value {
+    use rusqlite::types::Value;
+    match (v, kind) {
+        (None, _) => Value::Null,
+        (Some(x), ColKind::Bool) => Value::Integer(i64::from(crate::is_true(&x))),
+        (Some(x), ColKind::Number) => x.parse::<i64>().map(Value::Integer).or_else(|_| x.parse::<f64>().map(Value::Real)).unwrap_or(Value::Text(x)),
+        (Some(x), _) => Value::Text(x),
+    }
+}
+
 fn kind_of(decl: Option<&str>) -> Option<ColKind> {
     let d = decl?.to_ascii_uppercase();
     let has = |w: &[&str]| w.iter().any(|x| d.contains(x));
@@ -62,13 +83,7 @@ pub fn read(c: &Conn, from: &str) -> Result<Rows, Fail> {
     while let Some(row) = r.next().map_err(Fail::of)? {
         rows.push(
             (0..decl.len())
-                .map(|k| match row.get_ref(k) {
-                    Ok(ValueRef::Integer(i)) => Some(i.to_string()),
-                    Ok(ValueRef::Real(x)) => Some(x.to_string()),
-                    Ok(ValueRef::Text(t)) => Some(String::from_utf8_lossy(t).into_owned()),
-                    Ok(ValueRef::Blob(b)) => Some(cadcraft_shapes::secure::hex(b)),
-                    _ => None,
-                })
+                .map(|k| text(row.get_ref(k)))
                 .collect(),
         );
     }
@@ -109,22 +124,64 @@ pub fn add(c: &Conn, n: &NewRows) -> Result<usize, Fail> {
     {
         let mut q = t.prepare(&format!("INSERT INTO {table} ({}) VALUES ({})", names.join(", "), marks.join(", "))).map_err(Fail::of)?;
         for r in &n.rows {
-            let v = n.columns.iter().enumerate().map(|(k, c)| {
-                use rusqlite::types::Value;
-                match r.get(k).cloned().flatten() {
-                    None => Value::Null,
-                    Some(x) => match c.kind {
-                        ColKind::Bool => Value::Integer(i64::from(crate::is_true(&x))),
-                        ColKind::Number => {
-                            x.parse::<i64>().map(Value::Integer).or_else(|_| x.parse::<f64>().map(Value::Real)).unwrap_or(Value::Text(x))
-                        }
-                        _ => Value::Text(x),
-                    },
-                }
-            });
+            let v = n.columns.iter().enumerate().map(|(k, c)| value(r.get(k).cloned().flatten(), c.kind));
             q.execute(rusqlite::params_from_iter(v)).map_err(Fail::of)?;
         }
     }
     t.commit().map_err(Fail::of)?;
     Ok(n.rows.len())
+}
+
+pub fn update(c: &Conn, ch: &Changes) -> Result<Vec<Option<String>>, Fail> {
+    let mut db = open(c, true, false)?;
+    let is_table: bool = db
+        .query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", [&ch.table.name], |r| r.get::<_, i64>(0))
+        .map_err(Fail::of)?
+        > 0;
+    if !is_table {
+        return Err(Fail::NotWritable);
+    }
+    let mut cols: Vec<(String, Option<ColKind>, bool)> = Vec::new();
+    {
+        let mut q = db.prepare("SELECT name, type, \"notnull\" FROM pragma_table_info(?1)").map_err(Fail::of)?;
+        let mut r = q.query([&ch.table.name]).map_err(Fail::of)?;
+        while let Some(row) = r.next().map_err(Fail::of)? {
+            let ty: String = row.get(1).map_err(Fail::of)?;
+            cols.push((row.get(0).map_err(Fail::of)?, kind_of(Some(&ty).filter(|t| !t.is_empty()).map(String::as_str)), row.get(2).map_err(Fail::of)?));
+        }
+    }
+    let table = quoted(&ch.table.name);
+    let key = quoted(&ch.key);
+    let one = format!("({key} = ?1 OR CAST({key} AS TEXT) = ?1)");
+    // Nobody else writes from here to the end.
+    let t = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(Fail::of)?;
+    let mut out = Vec::new();
+    for x in &ch.list {
+        let col = quoted(&x.column);
+        let look = || -> Result<Vec<Option<String>>, Fail> {
+            let mut q = t.prepare(&format!("SELECT {col} FROM {table} WHERE {one} LIMIT 2")).map_err(Fail::of)?;
+            let mut r = q.query([&x.key]).map_err(Fail::of)?;
+            let mut v = Vec::new();
+            while let Some(row) = r.next().map_err(Fail::of)? {
+                v.push(text(row.get_ref(0)));
+            }
+            Ok(v)
+        };
+        match look()?.as_slice() {
+            [now] if *now == x.from => {}
+            [_] => return Err(Fail::Changed(x.key.clone())),
+            _ => return Err(Fail::Row(x.key.clone())),
+        }
+        let known = cols.iter().find(|c| c.0.eq_ignore_ascii_case(&x.column));
+        // A column without a type: a number stays one.
+        let kind = known.and_then(|c| c.1).unwrap_or_else(|| crate::guess(x.from.iter().chain(&x.to).map(String::as_str)));
+        let v = value(crate::filled(&x.to, known.is_some_and(|c| c.2), kind == ColKind::Text), kind);
+        t.prepare(&format!("UPDATE {table} SET {col} = ?2 WHERE {one}"))
+            .and_then(|mut q| q.execute(rusqlite::params![x.key, v]))
+            .map_err(|e| Fail::Refused(x.key.clone(), x.column.clone(), e.to_string()))?;
+        // A trigger or the change of another row may have moved the row away.
+        out.push(look()?.first().cloned().flatten());
+    }
+    t.commit().map_err(Fail::of)?;
+    Ok(out)
 }

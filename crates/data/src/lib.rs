@@ -1,6 +1,7 @@
 //! Tables outside the drawing (1.21): SQLite, PostgreSQL, MariaDB/MySQL and spreadsheet files.
-//! One interface for all of them: what tables there are, the rows of one, and new rows. Nothing
-//! here changes or deletes rows that exist, and a query of the user can only read.
+//! One interface for all of them: what tables there are, the rows of one, new rows, and changed
+//! cells of a database table ([`update`], 1.21.2). Nothing here deletes a row, spreadsheet files are
+//! never written over, and a query of the user can only read.
 //!
 //! [`vault`] keeps passwords encrypted; the key lies in the key store of the system.
 
@@ -84,6 +85,16 @@ pub enum Fail {
     FileExists,
     /// Only a query that reads is allowed.
     NotReading,
+    /// Not a table of a database whose cells can be changed (a view, a file).
+    NotWritable,
+    /// The table's storage cannot take back a change that failed half way.
+    NoUndo,
+    /// Meanwhile another value stands where the change was to go; the key of the row.
+    Changed(String),
+    /// No row, or more than one, has this key.
+    Row(String),
+    /// The database did not take a value: key, column, what it said.
+    Refused(String, String, String),
     Other(String),
 }
 
@@ -156,6 +167,34 @@ impl NewRows {
     }
 }
 
+/// Another value for a cell.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Change {
+    /// The key of the row, as read.
+    pub key: String,
+    pub column: String,
+    /// What was read there last; if something else stands there, nothing is written.
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// Cells to change in a table of a database.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    pub table: TableRef,
+    /// The key column.
+    pub key: String,
+    pub list: Vec<Change>,
+}
+
+/// What to put into a cell: empty text stays empty text where the column takes no NULL.
+fn filled(to: &Option<String>, not_null: bool, text: bool) -> Option<String> {
+    match to {
+        Some(v) if !v.is_empty() => Some(v.clone()),
+        _ => (not_null && text).then(String::new),
+    }
+}
+
 /// Connect once; what answered (name and version).
 pub fn test(c: &Conn, password: &str) -> Result<String, Fail> {
     match c.kind {
@@ -203,6 +242,19 @@ pub fn add(c: &Conn, password: &str, n: &NewRows) -> Result<usize, Fail> {
         Kind::File => files::add(c, n),
         Kind::Postgres => pg::add(c, password, n),
         Kind::Mysql => my::add(c, password, n),
+    }
+}
+
+/// Change cells, all or none; what stands in each cell afterwards.
+pub fn update(c: &Conn, password: &str, ch: &Changes) -> Result<Vec<Option<String>>, Fail> {
+    if ch.list.iter().any(|x| x.column.eq_ignore_ascii_case(&ch.key)) {
+        return Err(Fail::NotWritable);
+    }
+    match c.kind {
+        Kind::Sqlite => sqlite::update(c, ch),
+        Kind::File => Err(Fail::NotWritable),
+        Kind::Postgres => pg::update(c, password, ch),
+        Kind::Mysql => my::update(c, password, ch),
     }
 }
 

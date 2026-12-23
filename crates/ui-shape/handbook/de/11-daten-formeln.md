@@ -71,7 +71,7 @@ Als Tabelle geht:
 | PostgreSQL | ja | ja | ja |
 | MariaDB, MySQL | ja | ja | ja |
 
-ShapePilot ändert und löscht in der Tabelle nichts, was schon da ist. Es legt nur auf deinen Wunsch neue Tabellen oder neue Zeilen an.
+ShapePilot löscht in der Tabelle nie eine Zeile. Neue Tabellen und neue Zeilen legt es nur auf deinen Wunsch an, und vorhandene Werte ändert es nur, wenn du das für eine Datenbanktabelle erlaubst und jedes Mal bestätigst (siehe „Änderungen zurückschreiben“).
 
 ### Verbindungen
 
@@ -147,13 +147,49 @@ Zur Wahl stehen die Master der Zeichnung und der geöffneten Schablonen. Passen 
 
 **Daten › Externe Daten › Aktualisieren** liest alle verknüpften Tabellen neu. Auf Wunsch fragt ShapePilot auch beim Öffnen der Zeichnung danach. Kommen in der Tabelle Zeilen hinzu, meldet ShapePilot zum Beispiel „Neue Zeilen ohne Shape: 3“; Shapes entstehen daraus nur, wenn du sie anlegst. Von allein ändert sich nie etwas, und ohne Verbindung bleiben die letzten Werte stehen. [Strg]+[Z] nimmt die Änderungen zurück, je Seite.
 
-Felder aus der Tabelle sind in der Zeichnung gesperrt und tragen im Fenster Shape-Daten ein Kettensymbol. Berechnet eine Formel das Feld, gilt die Formel.
+Felder aus der Tabelle sind in der Zeichnung gesperrt, solange du Änderungen nicht erlaubst, und tragen im Fenster Shape-Daten ein Kettensymbol. Berechnet eine Formel das Feld, gilt die Formel.
+
+### Änderungen zurückschreiben
+
+Normalerweise fließen Werte nur von der Tabelle in die Zeichnung. Für Datenbanktabellen (SQLite, PostgreSQL, MariaDB, MySQL) geht es auf Wunsch auch andersherum. Excel-, LibreOffice- und CSV-Dateien, Ansichten und eigene Abfragen bleiben nur lesend.
+
+**Einmal je Tabelle erlauben:** Wähle im Fenster **Externe Daten** den Punkt **Mehr › Einrichtung ändern…** und schalte **Änderungen in der Zeichnung erlauben** ein. Danach sind die Felder in den Shape-Daten frei. Die Schlüsselspalte bleibt immer gesperrt.
+
+**So geht's:**
+
+1. Ändere die Werte in der Zeichnung wie gewohnt. Das Shape bekommt einen violetten Stift, und das Feld ist violett beschriftet; der Tooltip zeigt den Wert der Tabelle.
+2. Wähle **Daten › Externe Daten › Zurückschreiben…**. ShapePilot liest die Tabelle neu und zeigt jeden geänderten Wert: was in der Tabelle steht und was in der Zeichnung.
+3. Entscheide je Zeile unter **Was tun?**:
+
+| Auswahl | Wirkung |
+|---|---|
+| In die Tabelle | der Wert der Zeichnung wird geschrieben |
+| Tabelle gilt | deine Änderung wird verworfen, das Shape übernimmt den Wert der Tabelle |
+| Später | nichts geschieht, die Änderung bleibt vorgemerkt |
+
+4. Der Knopf **… in die Tabelle schreiben** schreibt die gewählten Werte.
+
+**Konflikte:** Hat inzwischen jemand denselben Wert in der Tabelle geändert, steht die Zeile oben, der Tabellenwert ist orange und **Was tun?** ist noch offen. Entscheidest du nicht, bleibt der Wert für später stehen.
+
+**Alles oder nichts:** Lehnt die Datenbank einen Wert ab, etwa einen Text in einer Zahlenspalte oder mangels Schreibrecht, wird keiner geschrieben, und das Fenster nennt den Grund. Das gilt auch, wenn sich die Tabelle zwischen Vorschau und Schreiben noch ändert.
+
+**Gut zu wissen:**
+
+- Berechnete Felder werden mit ihrem Ergebnis geschrieben und sind in der Liste mit „berechnet“ gekennzeichnet.
+- Ein leeres Feld leert den Wert in der Tabelle.
+- Passt die Datenbank einen Wert an, zum Beispiel durch Runden, sagt ShapePilot das.
+- **Aktualisieren** überschreibt Änderungen nicht, die noch nicht zurückgeschrieben sind, und nennt ihre Zahl.
+- Fehlt die Zeile in der Tabelle, wird das nur gemeldet.
+- [Strg]+[Z] wirkt nur in der Zeichnung. Um einen alten Wert in der Tabelle wiederherzustellen, nimm die Änderung in der Zeichnung zurück und schreibe noch einmal zurück.
+
+**Protokoll:** Jeder geschriebene Wert wird mit Zeit, Benutzer, Tabelle, Zeile, Shape, Feld, altem und neuem Wert in der Zeichnung festgehalten. **Protokoll…** im Fenster **Externe Daten** zeigt die Liste und speichert sie als CSV-Datei. Speichere nach dem Zurückschreiben die Zeichnung, sonst geht der Protokolleintrag verloren.
 
 ### Zeichen am Shape
 
 | Zeichen | Bedeutung |
 |---|---|
 | blaue Kette | verknüpft |
+| violetter Stift | in der Zeichnung geändert, noch nicht zurückgeschrieben |
 | orange, durchgestrichen | Die Zeile fehlt in der Tabelle. Das Shape behält seine Werte. |
 | grau, durchgestrichen | Du hast die Verknüpfung gelöst. |
 | kein Zeichen | nie verknüpft |

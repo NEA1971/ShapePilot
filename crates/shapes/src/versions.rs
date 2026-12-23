@@ -296,6 +296,9 @@ impl History {
         let mut meta = d.meta.clone();
         meta.view_only.clear();
         meta.template = false;
+        // What tables hold and what was written there goes on; it is not part of a version.
+        meta.seen.clear();
+        meta.table_log.clear();
         let meta = self.put(&meta);
         let pages = d.pages.iter().map(|p| self.put(p)).collect();
         let frames = self.put(&d.frames);
@@ -538,6 +541,8 @@ impl History {
         let p = &now.meta.props;
         back.meta.props.revisions = p.revisions.clone();
         back.meta.props.oldest_top = p.oldest_top;
+        back.meta.seen.clone_from(&now.meta.seen);
+        back.meta.table_log.clone_from(&now.meta.table_log);
         self.create(&mut back, user, at, after, false, signer)?;
         Ok(back)
     }
@@ -722,6 +727,8 @@ fn normal_text(d: &Drawing) -> String {
     // What the spell check takes as right is no change of the drawing.
     p.words.clear();
     meta.sources.clear();
+    meta.seen.clear();
+    meta.table_log.clear();
     // Field values (a title block showing the revision, the date …) follow the drawing; only
     // the fields themselves count.
     let mut pages: Vec<PageFile> = d.pages.iter().map(|p| PageFile { view: None, ..p.clone() }).collect();
@@ -990,9 +997,16 @@ mod tests {
         // Restoring keeps the revision list of now and makes the old state the newest version.
         d.meta.props.revisions.push(Revision { version: "x".into(), ..Revision::default() });
         d.pages[0].shapes[0].pin.0 += 1.0;
+        // What was written into tables is no part of a version and stays.
+        let digest = content_digest(&d);
+        d.meta.table_log.push(crate::link::LogLine { new: "7".into(), ..Default::default() });
+        d.meta.seen.insert("q".into(), Default::default());
+        assert_eq!(content_digest(&d), digest);
         let back = h.restore(&d, 0, &a, "t", "vorher", "zurück", None).expect("restored");
         assert!(back.pages[1].shapes.is_empty());
         assert_eq!(back.meta.props.revisions.len(), 1);
+        assert_eq!((back.meta.table_log.len(), back.meta.seen.len()), (1, 1));
+        assert!(!h.blobs.values().any(|b| b.contains("table_log")));
         assert_eq!(h.versions.len(), 4, "the changed state was kept first");
         assert_eq!(h.versions[3].created.comment, "zurück");
         assert!(h.unchanged(&back));

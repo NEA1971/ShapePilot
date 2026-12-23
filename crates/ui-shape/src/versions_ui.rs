@@ -82,7 +82,7 @@ pub(crate) fn os_user() -> User {
 }
 
 /// Local date and time as kept with a version ("2026-12-21 14:05").
-fn now() -> String {
+pub(crate) fn now() -> String {
     crate::frames::today_now(crate::frames::DateFmt::Iso).1
 }
 

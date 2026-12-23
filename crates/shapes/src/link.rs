@@ -2,7 +2,7 @@
 //! table ([`Source`]) and which row a shape shows ([`DataLink`]). Where the table lies (server,
 //! file, password) is not in the drawing, only the name of the connection.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +36,40 @@ pub struct Source {
     pub place: Option<Place>,
     /// How many rows it had at the last refresh: tells new ones.
     pub rows: usize,
+    /// Its fields can be changed in the drawing and written back (1.21.2).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub write: bool,
+}
+
+/// A cell of the table as the drawing knows it: tells what was changed in the drawing since.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Cell {
+    /// What stood there last; `None` is NULL.
+    #[serde(rename = "t", skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+    /// What the drawing wrote there, when the database keeps it in another form (rounded).
+    #[serde(rename = "s", skip_serializing_if = "Option::is_none")]
+    pub sent: Option<String>,
+}
+
+/// The cells of a table with [`Source::write`], by the key of the row and the field. They are
+/// kept beside the shapes: undo changes a shape, not what the table holds.
+pub type Seen = BTreeMap<String, BTreeMap<String, Cell>>;
+
+/// A value written into a table: who, when, what (1.21.2).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LogLine {
+    pub at: String,
+    pub who: String,
+    /// The name of the source, the row, the shape and the column.
+    pub table: String,
+    pub key: String,
+    pub shape: String,
+    pub column: String,
+    pub old: String,
+    pub new: String,
 }
 
 /// In [`Place::map`]: rows with this value get no shape.
@@ -170,9 +204,26 @@ pub fn followed<'a>(s: &Shape, sources: &'a [Source]) -> Option<&'a Source> {
     sources.iter().find(|x| x.id == l.source)
 }
 
-/// Whether field `name` of `s` comes from a table and is not to be changed in the drawing.
+/// Whether field `name` of `s` comes from a table.
 pub fn from_table(s: &Shape, sources: &[Source], name: &str) -> bool {
     followed(s, sources).is_some_and(|x| x.fields.iter().any(|m| m.field == name))
+}
+
+/// Whether field `name` of `s` comes from a table and is not to be changed in the drawing: the
+/// key never, the others when the table is not written back to.
+pub fn locked(s: &Shape, sources: &[Source], name: &str) -> bool {
+    followed(s, sources).is_some_and(|x| x.fields.iter().any(|m| m.field == name && (!x.write || m.column == x.key)))
+}
+
+/// Whether the shape holds another value for `m` than the table did last. `clean` as in [`put`].
+pub fn changed(s: &Shape, src: &Source, seen: &Seen, m: &Map, clean: &dyn Fn(i32, &str) -> String) -> bool {
+    if !src.write || m.column == src.key {
+        return false;
+    }
+    let Some(l) = s.row.as_ref().filter(|l| l.source == src.id && l.state != State::Off) else { return false };
+    let Some(c) = seen.get(&l.key).and_then(|r| r.get(&m.field)) else { return false };
+    let Some(d) = s.data.iter().find(|d| d.name == m.field) else { return false };
+    c.sent.as_ref() != Some(&d.value) && clean(d.kind, &d.value) != clean(d.kind, c.table.as_deref().unwrap_or(""))
 }
 
 /// Give `s` the values of a row: for each field its value and, for a new field, its type (as in

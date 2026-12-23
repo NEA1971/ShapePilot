@@ -24,15 +24,25 @@ const COL: f32 = 130.0;
 const ROW: f32 = 20.0;
 pub(crate) const ORANGE: Color32 = Color32::from_rgb(225, 120, 0);
 pub(crate) const GREEN: Color32 = Color32::from_rgb(20, 120, 40);
-const RED: Color32 = Color32::from_rgb(170, 30, 30);
+pub(crate) const RED: Color32 = Color32::from_rgb(170, 30, 30);
 
 /// Something for the background.
 #[derive(Clone)]
-enum Task {
+pub(crate) enum Task {
     /// Read the rows of a source; `apply` brings the linked shapes up to date.
     Read {
         source: String,
         apply: bool,
+    },
+    /// Read the rows of a source before changes go back into it.
+    Check {
+        source: String,
+    },
+    /// Write changed cells.
+    Write {
+        source: String,
+        changes: Box<data::Changes>,
+        sent: Vec<crate::dbwrite::Sent>,
     },
     Tables {
         conn: String,
@@ -55,7 +65,7 @@ enum Task {
 
 /// What follows once rows were added: a new source, and the shapes with their keys.
 #[derive(Clone)]
-struct After {
+pub(crate) struct After {
     source: Source,
     links: Vec<(u64, String)>,
 }
@@ -65,6 +75,7 @@ enum Got {
     Tables(Vec<TableRef>),
     Text(String),
     Added(usize),
+    Written(Vec<Option<String>>),
 }
 
 struct Out {
@@ -134,7 +145,7 @@ pub struct Db {
     queue: VecDeque<Task>,
     sealing: Vec<(String, Receiver<Result<String, String>>)>,
     open: bool,
-    at: String,
+    pub(crate) at: String,
     pub(crate) filter: String,
     only_free: bool,
     picked: Option<String>,
@@ -142,6 +153,9 @@ pub struct Db {
     pub(crate) marked: HashSet<String>,
     pub(crate) place: Option<crate::dbplace::PlaceDlg>,
     pub(crate) note: Option<(String, Color32)>,
+    /// Changes to write back, and the list of those written.
+    pub(crate) write: Option<crate::dbwrite::WriteDlg>,
+    pub(crate) log: bool,
     /// The connection a source names is not set up on this computer.
     missing: Option<String>,
     source: Option<SourceDlg>,
@@ -153,7 +167,7 @@ pub struct Db {
     tidied: f64,
 }
 
-fn field_kind(k: ColKind) -> i32 {
+pub(crate) fn field_kind(k: ColKind) -> i32 {
     match k {
         ColKind::Text => 0,
         ColKind::Number => 2,
@@ -214,7 +228,8 @@ pub(crate) fn row_has(r: &Rows, row: usize, want: &str) -> bool {
 fn run_task(task: &Task, conn: &Conn, given: Option<String>) -> Result<Got, Fail> {
     let pw = given.unwrap_or_else(|| if conn.kind.is_server() { vault::open(&conn.sealed).unwrap_or_default() } else { String::new() });
     match task {
-        Task::Read { .. } => Err(Fail::NotReading),
+        Task::Read { .. } | Task::Check { .. } => Err(Fail::NotReading),
+        Task::Write { changes, .. } => data::update(conn, &pw, changes).map(Got::Written),
         Task::Tables { .. } => data::tables(conn, &pw).map(Got::Tables),
         Task::Probe { query, .. } => data::read(conn, &pw, query).map(Got::Rows),
         Task::Test { .. } => data::test(conn, &pw).map(Got::Text),
@@ -230,7 +245,7 @@ impl ShapeApp {
     }
 
     /// Do `f` with the shapes of every page.
-    fn all_pages(&mut self, f: &mut dyn FnMut(usize, &mut Vec<Shape>)) {
+    pub(crate) fn all_pages(&mut self, f: &mut dyn FnMut(usize, &mut Vec<Shape>)) {
         let cur = self.current;
         f(cur, &mut self.shapes);
         for (i, p) in self.pages.iter_mut().enumerate() {
@@ -259,7 +274,7 @@ impl ShapeApp {
     }
 
     /// One undo step on page `i`.
-    fn remember_page(&mut self, i: usize) {
+    pub(crate) fn remember_page(&mut self, i: usize) {
         if i == self.current {
             self.remember();
         } else if let Some(e) = self.pages.get_mut(i) {
@@ -284,6 +299,8 @@ impl ShapeApp {
             src.fields.iter().filter_map(|m| rows.column(&m.column).and_then(|c| rows.columns.get(c).map(|k| (m, c, field_kind(k.kind))))).collect();
         let (mut changed, mut lost) = (0, 0);
         let mut touched: Vec<(usize, Vec<Shape>)> = Vec::new();
+        // What the table holds, to tell later what was changed here.
+        let mut seen = self.seen.remove(source).unwrap_or_default();
         self.all_pages(&mut |i, shapes| {
             let mut new = shapes.clone();
             let mut any = false;
@@ -293,10 +310,27 @@ impl ShapeApp {
                     Some(r) => {
                         any |= l.state != State::Linked;
                         l.state = State::Linked;
-                        let v: Vec<(&Map, String, i32)> = cols
-                            .iter()
-                            .map(|(m, c, k)| (*m, rows.rows.get(*r).and_then(|x| x.get(*c)).cloned().flatten().unwrap_or_default(), *k))
-                            .collect();
+                        let key = l.key.clone();
+                        let mut v: Vec<(&Map, String, i32)> = Vec::new();
+                        for (m, c, k) in &cols {
+                            let cell = rows.rows.get(*r).and_then(|x| x.get(*c)).cloned().flatten();
+                            if src.write && m.column != src.key {
+                                let own = link::changed(s, &src, &seen, m, &normalize);
+                                let same = s
+                                    .data
+                                    .iter()
+                                    .any(|d| d.name == m.field && normalize(d.kind, &d.value) == normalize(d.kind, cell.as_deref().unwrap_or("")));
+                                // A change not written back yet stays, and what it started from.
+                                if own && !same {
+                                    continue;
+                                }
+                                let known = seen.entry(key.clone()).or_default().entry(m.field.clone()).or_default();
+                                if known.table != cell {
+                                    *known = link::Cell { table: cell.clone(), sent: None };
+                                }
+                            }
+                            v.push((*m, cell.unwrap_or_default(), *k));
+                        }
                         let n = link::put(s, &v, &normalize);
                         changed += n;
                         any |= n > 0;
@@ -314,6 +348,9 @@ impl ShapeApp {
                 touched.push((i, new));
             }
         });
+        if src.write {
+            self.seen.insert(source.into(), seen);
+        }
         for (i, new) in touched {
             self.remember_page(i);
             if i == self.current {
@@ -336,6 +373,7 @@ impl ShapeApp {
             return false;
         }
         self.remember_page(page);
+        self.forget_seen(source, std::iter::once(key));
         let l = DataLink { source: source.into(), key: key.into(), state: State::Linked };
         let shapes = if page == self.current { Some(&mut self.shapes) } else { self.pages.get_mut(page).map(|p| &mut p.shapes) };
         let Some(s) = shapes.and_then(|v| find_mut(v, id)) else { return false };
@@ -392,6 +430,7 @@ impl ShapeApp {
         for p in pages {
             self.remember_page(p);
         }
+        self.forget_seen(source, links.iter().map(|l| l.2.as_str()));
         for (p, id, k) in links {
             let shapes = if *p == self.current { Some(&mut self.shapes) } else { self.pages.get_mut(*p).map(|p| &mut p.shapes) };
             if let Some(s) = shapes.and_then(|v| find_mut(v, *id)) {
@@ -403,7 +442,7 @@ impl ShapeApp {
 
     /// Whether the field is kept by a table and so not changed here.
     pub(crate) fn field_locked(&self, s: &Shape, name: &str) -> bool {
-        link::from_table(s, &self.sources, name)
+        link::locked(s, &self.sources, name)
     }
 
     /// Change the links of the selected shapes (context menu).
@@ -454,6 +493,9 @@ impl ShapeApp {
                             l.state = State::Linked;
                         }
                     });
+                    for l in have.iter().filter(|l| l.state == State::Off && !busy.contains(&(l.source.clone(), l.key.clone()))) {
+                        self.forget_seen(&l.source, std::iter::once(l.key.as_str()));
+                    }
                     for l in have.iter().map(|l| l.source.clone()).collect::<HashSet<_>>() {
                         self.fill_quietly(&l);
                     }
@@ -476,11 +518,12 @@ impl ShapeApp {
         if self.viewing() || !self.toggles.contains("view.data_links") {
             return;
         }
-        for (r, state) in self.row_signs(center) {
+        for (r, state, own) in self.row_signs(center) {
             if !r.intersects(painter.clip_rect()) {
                 continue;
             }
             let (icon, color) = match state {
+                State::Linked if own => ("pencil-line", crate::dbwrite::VIOLET),
                 State::Linked => ("link-2", crate::widgets::accent()),
                 State::Lost => ("link-2-off", ORANGE),
                 State::Off => ("link-2-off", Color32::from_gray(130)),
@@ -490,7 +533,7 @@ impl ShapeApp {
         }
     }
 
-    fn row_signs(&self, center: (f32, f32)) -> Vec<(Rect, State)> {
+    fn row_signs(&self, center: (f32, f32)) -> Vec<(Rect, State, bool)> {
         fn walk(s: &Shape, depth: usize, f: &mut dyn FnMut(&Shape, State)) {
             if s.hidden || depth > 32 {
                 return;
@@ -521,7 +564,7 @@ impl ShapeApp {
                 let r = Rect::from_points(&c);
                 // Too small to tell which shape it belongs to.
                 if r.width().max(r.height()) >= 22.0 {
-                    out.push((Rect::from_center_size(r.right_top(), vec2(16.0, 16.0)), state));
+                    out.push((Rect::from_center_size(r.right_top(), vec2(16.0, 16.0)), state, self.has_own_changes(s)));
                 }
             });
         }
@@ -555,13 +598,17 @@ impl ShapeApp {
     fn conn_of(&self, t: &Task) -> Option<Conn> {
         let name = match t {
             Task::Test { conn, .. } => return Some((**conn).clone()),
-            Task::Read { source, .. } => self.source(source)?.conn.clone(),
+            Task::Read { source, .. } | Task::Check { source } | Task::Write { source, .. } => self.source(source)?.conn.clone(),
             Task::Tables { conn } | Task::Probe { conn, .. } | Task::Add { conn, .. } => conn.clone(),
         };
         self.db.conns.iter().find(|c| c.name == name).cloned()
     }
 
-    fn start(&mut self, t: Task) {
+    pub(crate) fn db_busy(&self) -> bool {
+        self.db.job.is_some() || !self.db.queue.is_empty()
+    }
+
+    pub(crate) fn start(&mut self, t: Task) {
         self.db.queue.push_back(t);
     }
 
@@ -571,7 +618,7 @@ impl ShapeApp {
         }
         let Some(task) = self.db.queue.pop_front() else { return };
         let Some(conn) = self.conn_of(&task) else {
-            if let Task::Read { source, .. } = &task {
+            if let Task::Read { source, .. } | Task::Check { source } | Task::Write { source, .. } = &task {
                 self.db.missing = self.source(source).map(|s| s.conn.clone());
             }
             return;
@@ -582,7 +629,7 @@ impl ShapeApp {
         };
         // Reading a source is reading its query.
         let work = match &task {
-            Task::Read { source, .. } => match self.source(source) {
+            Task::Read { source, .. } | Task::Check { source } => match self.source(source) {
                 Some(s) => Task::Probe { conn: conn.name.clone(), query: query_of(s) },
                 None => return,
             },
@@ -600,12 +647,17 @@ impl ShapeApp {
         self.db.job = Some(rx);
     }
 
-    fn fail_text(&self, f: &Fail) -> String {
+    pub(crate) fn fail_text(&self, f: &Fail) -> String {
         match f {
             Fail::Password => self.t("db.fail_password"),
             Fail::NoFile => self.t("db.fail_nofile"),
             Fail::FileExists => self.t("db.fail_exists"),
             Fail::NotReading => self.t("db.fail_reading"),
+            Fail::NotWritable => self.t("db.fail_view"),
+            Fail::NoUndo => self.t("db.fail_undo"),
+            Fail::Changed(k) => self.t("db.fail_changed").replace("{}", k),
+            Fail::Row(k) => self.t("db.fail_row").replace("{}", k),
+            Fail::Refused(k, c, e) => format!("{} {e}", self.t("db.fail_refused").replacen("{}", k, 1).replacen("{}", c, 1)),
             Fail::Other(e) => format!("{}: {e}", self.t("db.fail")),
         }
     }
@@ -673,6 +725,10 @@ impl ShapeApp {
                         color = ORANGE;
                     }
                 }
+                let own = self.own_changes(&source);
+                if own > 0 {
+                    text = format!("{text} {}", self.t("db.own_n").replace("{}", &own.to_string()));
+                }
                 if new > 0 {
                     text = format!("{text} {}", self.t("db.new_rows").replace("{}", &new.to_string()));
                 }
@@ -690,6 +746,15 @@ impl ShapeApp {
                 }
                 self.db.note = (!text.is_empty()).then_some((text, color));
             }
+            (Task::Check { source }, Ok(Got::Rows(rows))) => {
+                let error = self.db.write.take().and_then(|d| d.error);
+                self.rows_checked(&source, rows, error);
+            }
+            (Task::Write { source, changes, sent }, r) => match r {
+                Ok(Got::Written(after)) => self.written(&source, &changes, sent, after),
+                Err(e) => self.not_written(&source, &e),
+                _ => {}
+            },
             (Task::Tables { conn }, r) => {
                 if let Some(d) = self.db.source.as_mut().filter(|d| d.src.conn == conn) {
                     match r {
@@ -882,6 +947,8 @@ impl ShapeApp {
         self.source_window(ctx);
         self.make_window(ctx);
         self.place_window(ctx);
+        self.write_window(ctx);
+        self.log_window(ctx);
         self.conn_window(ctx);
         self.ask_window(ctx);
         self.greet_window(ctx);
@@ -1077,6 +1144,7 @@ impl ShapeApp {
                 if ui.button(tr(lang, "db.remove")).on_hover_text(tr(lang, "db.remove_tip")).clicked() {
                     self.sources.retain(|s| s.id != id);
                     self.db.rows.remove(&id);
+                    self.seen.remove(&id);
                     self.tidy_rows();
                     ui.close();
                 }
@@ -1099,6 +1167,7 @@ impl ShapeApp {
                 ui.spinner();
             }
         });
+        self.write_line(ui, &src);
         if let Some(n) = self.db.missing.clone() {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(tr(lang, "db.conn_missing").replace("{}", &n)).color(ORANGE));
@@ -1406,6 +1475,17 @@ impl ShapeApp {
                     }
                 });
                 ui.checkbox(&mut d.src.on_open, tr(lang, "db.on_open"));
+                let file = self.db.conns.iter().any(|c| c.name == d.src.conn && c.kind == Kind::File);
+                let view = d.tables.iter().flatten().any(|t| t.view && t.name == d.src.table && t.schema == d.src.schema);
+                let can = !file && !d.use_sql && !view;
+                d.src.write &= can;
+                ui.add_enabled(can, egui::Checkbox::new(&mut d.src.write, tr(lang, "db.write_allow")))
+                    .on_hover_text(tr(lang, "db.write_allow_tip"))
+                    .on_disabled_hover_text(tr(lang, "db.write_allow_off"));
+                let own = if d.src.write { 0 } else { self.own_changes(&d.src.id) };
+                if own > 0 {
+                    ui.label(RichText::new(tr(lang, "db.write_lost").replace("{}", &own.to_string())).color(ORANGE));
+                }
                 if let Some(e) = &d.error {
                     ui.label(RichText::new(e.as_str()).color(RED));
                 }
@@ -1463,6 +1543,10 @@ impl ShapeApp {
         }
         s.fields = fields;
         let id = s.id.clone();
+        // Another table or key: what was known of the old one counts no more.
+        if self.source(&id).is_some_and(|o| (&o.conn, &o.schema, &o.table, &o.key) != (&s.conn, &s.schema, &s.table, &s.key)) {
+            self.seen.remove(&id);
+        }
         match self.sources.iter_mut().find(|x| x.id == id) {
             Some(x) => *x = s,
             None => self.sources.push(s),
@@ -1949,6 +2033,21 @@ impl ShapeApp {
         }
         if let Some(id) = self.sources.first().map(|s| s.id.clone()) {
             self.open_place(&id);
+            self.db.log = true;
+            // A change to write back, and one written before.
+            for s in &mut self.sources {
+                s.write = true;
+                s.fields.push(Map::of("Ort"));
+            }
+            self.table_log.push(link::LogLine { at: "2026-12-23 10:00".into(), who: "x".into(), ..Default::default() });
+            if let Some(s) = self.shapes.iter_mut().find(|s| s.row.is_some()) {
+                s.data.push(crate::shapes::DataField { name: "Ort".into(), value: "neu".into(), ..Default::default() });
+                let key = s.row.as_ref().map(|l| l.key.clone()).unwrap_or_default();
+                self.seen.entry(id.clone()).or_default().entry(key).or_default().insert("Ort".into(), Default::default());
+            }
+            if let Some(r) = self.db.rows.get(&id).cloned() {
+                self.rows_checked(&id, r, Some("Fehler".into()));
+            }
         }
         self.db.greet = true;
         for s in &mut self.sources {
@@ -1957,7 +2056,7 @@ impl ShapeApp {
     }
 
     pub(crate) fn db_signs(&self) -> Vec<(Pos2, bool)> {
-        self.row_signs(self.canvas.center).into_iter().map(|(r, s)| (r.center(), s == State::Linked)).collect()
+        self.row_signs(self.canvas.center).into_iter().map(|(r, s, own)| (r.center(), s == State::Linked && !own)).collect()
     }
 }
 
@@ -2067,6 +2166,169 @@ mod tests {
         b.db_wait();
         assert_eq!(b.db.missing.as_deref(), Some("Geräte"));
         assert_eq!(value(&b, x, "Leistung"), value(&a, x, "Leistung"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Change field `name` as the shape data window does.
+    fn put(a: &mut ShapeApp, id: u64, name: &str, v: &str) {
+        a.set_data_value(name, v, &[id]);
+    }
+
+    /// Changes go back into the table: only allowed ones, after a look, never over others'.
+    #[test]
+    fn changes_go_back_into_the_table() {
+        use crate::dbwrite::Choice;
+        if std::process::Command::new("python3").arg("--version").output().is_err() {
+            return;
+        }
+        let dir = folder("write");
+        sql(
+            &dir,
+            "CREATE TABLE G (Nr TEXT PRIMARY KEY, Ort TEXT, Leistung REAL, Aktiv TEXT, Summe REAL); INSERT INTO G VALUES ('K1','Nord',5,'ja',1),('K2','Süd',6,'nein',2),('K3',NULL,7,'ja',3)",
+        );
+        let mut a = app(&dir, Kind::Sqlite, "l.sqlite");
+        let ids: Vec<u64> = ["K1", "K2", "K3"].iter().map(|k| device(&mut a, k, "")).collect();
+        let (x, y, z) = (ids[0], ids[1], ids[2]);
+        a.sources.push(Source {
+            id: "q".into(),
+            name: "Geräte".into(),
+            conn: "Geräte".into(),
+            table: "G".into(),
+            key: "Nr".into(),
+            fields: ["Nr", "Ort", "Leistung", "Aktiv", "Summe"].iter().map(|c| Map::of(c)).collect(),
+            ..Default::default()
+        });
+        a.refresh_sources();
+        a.db_wait();
+        a.set_links("q", &[(0, x, "K1".into()), (0, y, "K2".into()), (0, z, "K3".into())]);
+        assert_eq!(value(&a, x, "Ort"), "Nord");
+        // Locked until allowed.
+        put(&mut a, x, "Ort", "West");
+        assert_eq!((value(&a, x, "Ort").as_str(), a.own_changes("q")), ("Nord", 0));
+        assert!(a.seen.is_empty(), "nothing is kept for tables that are only read");
+        a.sources[0].write = true;
+        a.refresh_sources();
+        a.db_wait();
+        put(&mut a, x, "Ort", "West");
+        put(&mut a, x, "Nr", "K9");
+        put(&mut a, x, "Leistung", "5,5");
+        put(&mut a, y, "Ort", "");
+        put(&mut a, z, "Leistung", "viel");
+        assert_eq!((value(&a, x, "Nr").as_str(), a.own_changes("q")), ("K1", 4), "the key stays");
+        put(&mut a, y, "Leistung", "6,0");
+        assert_eq!(a.own_changes("q"), 4, "the same number");
+        // Refreshing leaves them; what others changed comes in elsewhere.
+        sql(&dir, "UPDATE G SET Ort='Ost' WHERE Nr='K1'; UPDATE G SET Aktiv='ja' WHERE Nr='K2'");
+        a.refresh_sources();
+        a.db_wait();
+        assert_eq!((value(&a, x, "Ort").as_str(), value(&a, y, "Aktiv").as_str(), a.own_changes("q")), ("West", "ja", 4));
+        assert!(a.db.note.as_ref().is_some_and(|n| n.0.contains("zurückgeschrieben: 4")));
+        // Saved and opened again they are still known.
+        let bytes = crate::doc::write(&a.drawing()).expect("written");
+        let mut b = app(&dir, Kind::Sqlite, "l.sqlite");
+        b.load_drawing(crate::doc::read(&bytes).expect("read").0, None);
+        assert_eq!(b.own_changes("q"), 4);
+        // The look before writing: one conflict, one value that does not fit.
+        a.run("data.write_back");
+        a.db_wait();
+        let d = a.db.write.clone().expect("window");
+        let got: Vec<(&str, &str, Option<&str>, &str, Choice)> =
+            d.items.iter().map(|i| (i.key.as_str(), i.column.as_str(), i.now.as_deref(), i.new.as_str(), i.choice)).collect();
+        assert_eq!(got.len(), 4, "{got:?}");
+        assert_eq!(got[0], ("K1", "Ort", Some("Ost"), "West", Choice::Ask));
+        assert!(got.contains(&("K1", "Leistung", Some("5"), "5.5", Choice::Write)));
+        assert!(got.contains(&("K2", "Ort", Some("Süd"), "", Choice::Write)));
+        assert_eq!(d.items.iter().filter(|i| i.trouble == Some("db.trouble_value")).count(), 1);
+        assert_eq!(a.table_log.len(), 0, "nothing written so far");
+        // Without an answer the conflict waits.
+        a.do_write(&d);
+        a.db_wait();
+        assert_eq!((a.table_log.len(), a.own_changes("q")), (2, 2));
+        let l = &a.table_log[0];
+        assert!(!l.at.is_empty() && !l.who.is_empty());
+        assert!(a.table_log.iter().any(|l| (l.key.as_str(), l.column.as_str(), l.old.as_str(), l.new.as_str()) == ("K1", "Leistung", "5", "5.5")));
+        // Undo changes the drawing, not the table or the log: the old value is a change again.
+        a.undo();
+        assert_eq!((a.table_log.len(), a.own_changes("q") > 2), (2, true));
+        a.redo();
+        assert_eq!(a.own_changes("q"), 2);
+        // Decided for the table's value.
+        a.run("data.write_back");
+        a.db_wait();
+        let mut d = a.db.write.clone().expect("window");
+        d.items[0].choice = Choice::Table;
+        a.do_write(&d);
+        assert_eq!((value(&a, x, "Ort").as_str(), a.own_changes("q"), a.table_log.len()), ("Ost", 1, 2));
+        // Changed by somebody between the look and the writing: nothing is written, look again.
+        put(&mut a, x, "Ort", "Mitte");
+        put(&mut a, y, "Aktiv", "nein");
+        put(&mut a, z, "Leistung", "7");
+        a.run("data.write_back");
+        a.db_wait();
+        let d = a.db.write.clone().expect("window");
+        sql(&dir, "UPDATE G SET Ort='Tunnel' WHERE Nr='K1'");
+        a.do_write(&d);
+        a.db_wait();
+        let d = a.db.write.clone().expect("still open");
+        assert!(d.error.is_some() && a.table_log.len() == 2);
+        assert_eq!((d.items[0].conflict, d.items[0].now.as_deref()), (true, Some("Tunnel")));
+        let rows = data::read(&a.db.conns[0], "", &query_of(&a.sources[0])).expect("rows");
+        assert_eq!(rows.rows[1][3].as_deref(), Some("ja"), "not half of it");
+        // A row that is gone is only told about.
+        sql(&dir, "DELETE FROM G WHERE Nr='K2'");
+        a.db.write = None;
+        a.run("data.write_back");
+        a.db_wait();
+        let d = a.db.write.clone().expect("window");
+        assert!(d.items.iter().any(|i| i.key == "K2" && i.trouble == Some("db.trouble_row") && i.choice == Choice::Later));
+        // The log stays when the table is removed.
+        a.sources.clear();
+        assert_eq!(a.drawing().meta.table_log.len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Results of formulas are written, also when the database rounds them.
+    #[test]
+    fn calculated_values_go_back_too() {
+        if std::process::Command::new("python3").arg("--version").output().is_err() {
+            return;
+        }
+        let dir = folder("calc");
+        sql(
+            &dir,
+            "CREATE TABLE G (Nr TEXT PRIMARY KEY, Summe REAL); INSERT INTO G VALUES ('K1',1); \
+             CREATE TRIGGER r AFTER UPDATE ON G BEGIN UPDATE G SET Summe = round(NEW.Summe, 1) WHERE Nr = NEW.Nr; END",
+        );
+        let mut a = app(&dir, Kind::Sqlite, "l.sqlite");
+        let x = device(&mut a, "K1", "10");
+        a.sources.push(Source {
+            id: "q".into(),
+            name: "G".into(),
+            conn: "Geräte".into(),
+            table: "G".into(),
+            key: "Nr".into(),
+            fields: ["Nr", "Summe"].iter().map(|c| Map::of(c)).collect(),
+            write: true,
+            ..Default::default()
+        });
+        a.refresh_sources();
+        a.db_wait();
+        a.set_links("q", &[(0, x, "K1".into())]);
+        find_mut(&mut a.shapes, x).expect("x").formulas.insert("data:Summe".into(), "PROP(\"Leistung\")/3".into());
+        a.refresh_formulas();
+        assert!(value(&a, x, "Summe").starts_with("3.33"), "{}", value(&a, x, "Summe"));
+        a.run("data.write_back");
+        a.db_wait();
+        let d = a.db.write.clone().expect("window");
+        assert!(d.items.len() == 1 && d.items[0].calc && !d.items[0].conflict);
+        a.do_write(&d);
+        a.db_wait();
+        assert_eq!((a.table_log[0].new.as_str(), a.own_changes("q")), ("3.3", 0));
+        assert!(a.db.note.as_ref().is_some_and(|n| n.0.contains("angepasst")));
+        a.refresh_sources();
+        a.db_wait();
+        assert_eq!(a.own_changes("q"), 0, "the rounded value is no change of somebody else");
+        assert!(value(&a, x, "Summe").starts_with("3.33"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

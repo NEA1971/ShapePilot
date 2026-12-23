@@ -374,6 +374,7 @@ impl ShapeApp {
             && self.data_sets.is_empty()
             && self.reports.is_empty()
             && self.sources.is_empty()
+            && self.table_log.is_empty()
     }
 
     /// Open `p` here if this window is blank, else in a new window; not if it is open elsewhere.
@@ -446,6 +447,8 @@ impl ShapeApp {
             data_sets: self.data_sets.clone(),
             reports: self.reports.clone(),
             sources: self.sources.clone(),
+            seen: self.seen.clone(),
+            table_log: self.table_log.clone(),
             guard: self.guard.clone(),
             ..Meta::default()
         };
@@ -568,6 +571,9 @@ impl ShapeApp {
         }
         self.reports = d.meta.reports;
         self.sources = d.meta.sources;
+        self.seen = d.meta.seen;
+        self.table_log = d.meta.table_log;
+        self.db.write = None;
         self.db.greet = self.sources.iter().any(|s| s.on_open);
         self.tsheet.fresh = true;
         self.next_id = max_id + 1;

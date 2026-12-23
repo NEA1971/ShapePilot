@@ -57,9 +57,41 @@ fn all_of_it(c: &Conn, pw: &str) {
         assert!(q(&bad).is_err(), "{bad}");
     }
     assert_eq!(read(c, pw, &Query::Table(t.clone())).expect("rows").rows.len(), 2);
+    changes(c, pw, &t);
     // Making it again fails and leaves the table alone.
     assert!(add(c, pw, &list()).is_err());
     assert_eq!(read(c, pw, &Query::Table(t)).expect("rows").rows.len(), 2);
+}
+
+/// Changed cells: all or none, never over somebody else's change.
+fn changes(c: &Conn, pw: &str, t: &TableRef) {
+    let v = |t: &str| (!t.is_empty()).then(|| t.to_string());
+    let cell = |key: &str, col: &str| {
+        let r = read(c, pw, &Query::Table(t.clone())).expect("rows");
+        let k = r.column(col).expect("column");
+        r.rows.iter().find(|r| r[0].as_deref() == Some(key)).and_then(|r| r[k].clone())
+    };
+    let ch = |key: &str, col: &str, to: &str| Change { key: key.into(), column: col.into(), from: cell(key, col), to: v(to) };
+    let set = |list: Vec<Change>| update(c, pw, &Changes { table: t.clone(), key: "kennung".into(), list });
+    let all = vec![ch("a-1", "Hostname", "Tür \"3\" 'x'"), ch("a-1", "Leistung", "7.5"), ch("a-1", "Aktiv", "FALSE"), ch("a-1", "Seit", ""), ch("a-2", "Seit", "2027-01-17")];
+    let after = set(all).expect("written");
+    assert_eq!((after.len(), after[1].as_deref(), after[3].as_deref(), after[4].as_deref()), (5, Some("7.5"), None, Some("2027-01-17")));
+    assert_eq!(cell("a-1", "Hostname").as_deref(), Some("Tür \"3\" 'x'"));
+    assert!(!is_true(&cell("a-1", "Aktiv").unwrap_or_default()));
+    assert_eq!((cell("a-1", "Seit"), cell("a-2", "Hostname").as_deref()), (None, Some("Übergang")));
+    // Somebody changed the second cell meanwhile: the first is not written either.
+    let old = Change { from: v("99"), ..ch("a-1", "Leistung", "1") };
+    assert_eq!(set(vec![ch("a-1", "Hostname", "neu"), old]), Err(Fail::Changed("a-1".into())));
+    assert_eq!(set(vec![ch("a-1", "Hostname", "neu"), Change { key: "a-9".into(), ..ch("a-1", "Hostname", "x") }]), Err(Fail::Row("a-9".into())));
+    if c.kind != Kind::Sqlite {
+        let r = set(vec![ch("a-1", "Hostname", "neu"), ch("a-1", "Seit", "morgen")]);
+        assert!(matches!(&r, Err(Fail::Refused(k, col, why)) if k == "a-1" && col == "Seit" && !why.is_empty()), "{r:?}");
+    }
+    assert_eq!(cell("a-1", "Hostname").as_deref(), Some("Tür \"3\" 'x'"), "nothing of it");
+    // Never the key, never a table that is not there.
+    assert_eq!(set(vec![ch("a-1", "Kennung", "b")]), Err(Fail::NotWritable));
+    let list = vec![ch("a-1", "Hostname", "neu")];
+    assert_eq!(update(c, pw, &Changes { table: TableRef { name: "fehlt".into(), ..t.clone() }, key: "kennung".into(), list }), Err(Fail::NotWritable));
 }
 
 fn dir(name: &str) -> std::path::PathBuf {
@@ -80,6 +112,17 @@ fn sqlite_files() {
     first.table.name = "andere".into();
     assert_eq!(add(&c, "", &first), Ok(2));
     all_of_it(&c, "");
+    // A view, a column that takes no NULL, and a value the table refuses.
+    let db = rusqlite::Connection::open(d.join("a.sqlite")).expect("open");
+    db.execute_batch("CREATE TABLE n (id INTEGER PRIMARY KEY, a TEXT NOT NULL, b REAL CHECK (b < 10)); INSERT INTO n VALUES (5,'x',1.5); CREATE VIEW w AS SELECT * FROM n").expect("made");
+    let one = |table: &str, column: &str, from: &str, to: &str| {
+        let list = vec![Change { key: "5".into(), column: column.into(), from: Some(from.into()), to: Some(to.into()) }];
+        update(&c, "", &Changes { table: TableRef { name: table.into(), ..Default::default() }, key: "id".into(), list })
+    };
+    assert_eq!(one("n", "a", "x", ""), Ok(vec![Some(String::new())]));
+    assert_eq!(one("n", "b", "1.5", "2"), Ok(vec![Some("2".into())]));
+    assert!(matches!(one("n", "b", "2", "11"), Err(Fail::Refused(..))));
+    assert_eq!(one("w", "a", "", "y"), Err(Fail::NotWritable));
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -97,6 +140,7 @@ fn spreadsheets() {
         assert_eq!(r.rows[1][2], None, "{ext}");
         assert_eq!(r.columns.iter().map(|c| c.kind).collect::<Vec<_>>()[3..], [ColKind::Bool, ColKind::Date], "{ext}");
         assert_eq!(tables(&c, "").map(|t| t.len()), Ok(1));
+        assert_eq!(update(&c, "", &Changes::default()), Err(Fail::NotWritable));
     }
     let _ = std::fs::remove_dir_all(d);
 }

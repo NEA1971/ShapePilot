@@ -180,6 +180,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("data.export", "sheet"),
     c("data.link", "database"),
     c("data.refresh", "refresh-cw"),
+    c("data.write_back", "database-arrow-up"),
     c("data.report", "file-chart-column"),
     // View
     c("view.rulers", "ruler"),
@@ -340,6 +341,7 @@ pub fn is_active(id: &str) -> bool {
                 | "data.report"
                 | "data.link"
                 | "data.refresh"
+                | "data.write_back"
                 | "data.window"
                 | "insert.field"
                 | "ops.union"
@@ -693,7 +695,7 @@ pub const TABS: &[Tab] = &[
         groups: &[
             Group { title: "grp.shape_data", items: &[Large("data.define"), Large("data.window")] },
             Group { title: "grp.exchange", items: &[Large("data.import"), Large("data.export")] },
-            Group { title: "grp.database", items: &[Large("data.link"), Large("data.refresh")] },
+            Group { title: "grp.database", items: &[Large("data.link"), Large("data.refresh"), Large("data.write_back")] },
             Group { title: "grp.report", items: &[Large("data.report")] },
         ],
     },
@@ -996,7 +998,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
     ),
     (
         "menu.data",
-        &[M("data.define"), M("data.window"), S, M("data.import"), M("data.export"), S, M("data.link"), M("data.refresh"), S, M("data.report")],
+        &[M("data.define"), M("data.window"), S, M("data.import"), M("data.export"), S, M("data.link"), M("data.refresh"), M("data.write_back"), S, M("data.report")],
     ),
     (
         "menu.page",

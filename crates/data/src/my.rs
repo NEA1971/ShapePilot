@@ -3,7 +3,7 @@
 use mysql::{AccessMode, Conn as Db, OptsBuilder, Params, SslOpts, TxOpts, Value, consts::ColumnType, prelude::Queryable};
 use std::time::Duration;
 
-use crate::{ColKind, Column, Conn, Fail, MAX_ROWS, NewRows, Rows, TableRef};
+use crate::{Changes, ColKind, Column, Conn, Fail, MAX_ROWS, NewRows, Rows, TableRef};
 
 fn fail(e: mysql::Error) -> Fail {
     match e {
@@ -153,4 +153,64 @@ pub fn add(c: &Conn, password: &str, n: &NewRows) -> Result<usize, Fail> {
         return Err(fail(e));
     }
     Ok(n.rows.len())
+}
+
+pub fn update(c: &Conn, password: &str, ch: &Changes) -> Result<Vec<Option<String>>, Fail> {
+    let mut db = connect(c, password)?;
+    let about: Option<(String, Option<String>)> = db
+        .exec_first(
+            "SELECT CONVERT(t.table_type USING utf8mb4), CONVERT(e.transactions USING utf8mb4) FROM information_schema.tables t \
+             LEFT JOIN information_schema.engines e ON e.engine = t.engine WHERE t.table_schema = DATABASE() AND t.table_name = ?",
+            (&ch.table.name,),
+        )
+        .map_err(fail)?;
+    match about {
+        Some((ty, undo)) if ty == "BASE TABLE" => {
+            if undo.is_none_or(|u| u != "YES") {
+                return Err(Fail::NoUndo);
+            }
+        }
+        _ => return Err(Fail::NotWritable),
+    }
+    let cols: Vec<(String, String, String)> = db
+        .exec(
+            "SELECT CONVERT(column_name USING utf8mb4), CONVERT(is_nullable USING utf8mb4), CONVERT(column_type USING utf8mb4) \
+             FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?",
+            (&ch.table.name,),
+        )
+        .map_err(fail)?;
+    // A value that does not fit is an error, not cut to size.
+    db.query_drop("SET SESSION sql_mode = CONCAT(@@sql_mode, ',STRICT_ALL_TABLES')").map_err(fail)?;
+    let table = quoted(&ch.table.name);
+    let key = quoted(&ch.key);
+    let mut t = db.start_transaction(TxOpts::default()).map_err(fail)?;
+    let mut out = Vec::new();
+    for x in &ch.list {
+        let col = quoted(&x.column);
+        let look = format!("SELECT {col} FROM {table} WHERE {key} = ? LIMIT 2 FOR UPDATE");
+        let now: Vec<Value> = t.exec(&look, (&x.key,)).map_err(fail)?;
+        match now.as_slice() {
+            [v] if text(v.clone()) == x.from => {}
+            [_] => return Err(Fail::Changed(x.key.clone())),
+            _ => return Err(Fail::Row(x.key.clone())),
+        }
+        let known = cols.iter().find(|c| c.0.eq_ignore_ascii_case(&x.column));
+        let is = |w: &[&str]| known.is_some_and(|c| w.iter().any(|x| c.2.to_ascii_lowercase().contains(x)));
+        let v = match crate::filled(&x.to, known.is_some_and(|c| c.1 == "NO"), is(&["char", "text"])) {
+            None => Value::NULL,
+            Some(x) if is(&["tinyint(1)"]) => Value::Int(i64::from(crate::is_true(&x))),
+            Some(x) => Value::Bytes(x.into_bytes()),
+        };
+        t.exec_drop(format!("UPDATE {table} SET {col} = ? WHERE {key} = ?"), Params::Positional(vec![v, Value::Bytes(x.key.clone().into_bytes())])).map_err(|e| {
+            let why = match fail(e) {
+                Fail::Other(e) => e,
+                e => format!("{e:?}"),
+            };
+            Fail::Refused(x.key.clone(), x.column.clone(), why)
+        })?;
+        let now: Option<Value> = t.exec_first(&look, (&x.key,)).map_err(fail)?;
+        out.push(now.and_then(text));
+    }
+    t.commit().map_err(fail)?;
+    Ok(out)
 }

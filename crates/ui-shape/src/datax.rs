@@ -133,6 +133,7 @@ impl ShapeApp {
                     self.refresh_sources();
                 }
             }
+            "data.write_back" => self.start_write(),
             "data.report" => {
                 let list = self.reports.clone();
                 self.tdatax.report = Some(ReportDlg { list, at: 0 });
@@ -218,7 +219,10 @@ impl ShapeApp {
 
     /// Save `t` in the format chosen before, in a file the user picks.
     fn save_table(&mut self, t: &Table, name: &str, title: &str) {
-        let kind = self.tdatax.kind;
+        self.save_table_as(t, self.tdatax.kind, name, title);
+    }
+
+    pub(crate) fn save_table_as(&mut self, t: &Table, kind: table::Kind, name: &str, title: &str) {
         let dir = self.files.path.as_ref().and_then(|p| p.parent().map(std::path::Path::to_path_buf));
         let filters = vec![(self.t(Self::kind_text(kind)), vec![kind.ext().to_string()])];
         let ask = FileAsk { save: true, title: title.to_string(), dir, name: format!("{name}.{}", kind.ext()), filters };

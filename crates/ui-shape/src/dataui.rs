@@ -1259,8 +1259,10 @@ impl ShapeApp {
             s.data = apply_rows(&old, &d.rows, &removed);
             // Fields of a linked table stay, with the table's values.
             for f in old.iter().filter(|f| crate::link::from_table(s, &sources, &f.name)).cloned().collect::<Vec<_>>() {
+                let locked = crate::link::locked(s, &sources, &f.name);
                 match s.data.iter_mut().find(|x| x.name == f.name) {
-                    Some(x) => x.value = f.value,
+                    Some(x) if locked => x.value = f.value,
+                    Some(_) => {}
                     None => s.data.push(f),
                 }
             }
@@ -1344,7 +1346,15 @@ impl ShapeApp {
         egui::Grid::new("sp_data_values").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
             for d in &fields {
                 let label = if d.label.trim().is_empty() { d.name.clone() } else { d.label.clone() };
-                let r = ui.label(&label);
+                // Changed here and not written back into its table yet.
+                let own = sel.iter().find_map(|s| self.own_change(s, &d.name));
+                let mut r = match own {
+                    Some(_) => ui.colored_label(crate::dbwrite::VIOLET, &label),
+                    None => ui.label(&label),
+                };
+                if let Some(v) = own {
+                    r = r.on_hover_text(tr(lang, "db.own_tip").replace("{}", if v.is_empty() { tr(lang, "db.place_empty") } else { &v }));
+                }
                 if !d.prompt.trim().is_empty() {
                     r.on_hover_text(&d.prompt);
                 }
@@ -1475,11 +1485,11 @@ impl ShapeApp {
 
     /// Give field `name` of shapes `ids` the value typed as `typed` (numbers and dates as Visio
     /// keeps them).
-    fn set_data_value(&mut self, name: &str, typed: &str, ids: &[u64]) {
+    pub(crate) fn set_data_value(&mut self, name: &str, typed: &str, ids: &[u64]) {
         self.remember();
         let sources = self.sources.clone();
         for s in self.shapes.iter_mut().filter(|s| ids.contains(&s.id)) {
-            if crate::link::from_table(s, &sources, name) {
+            if crate::link::locked(s, &sources, name) {
                 continue;
             }
             if let Some(f) = s.data.iter_mut().find(|x| x.name == name) {

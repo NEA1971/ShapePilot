@@ -370,6 +370,9 @@ impl ShapeApp {
         let mut next = self.next_id + 1;
         let mut ids = Vec::new();
         for mut s in shapes {
+            if let Some(l) = s.row.clone() {
+                self.forget_seen(&l.source, std::iter::once(l.key.as_str()));
+            }
             s.renumber(&mut next);
             ids.push(s.id);
             self.shapes.push(s);

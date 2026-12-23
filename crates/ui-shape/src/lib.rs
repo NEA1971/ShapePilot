@@ -49,6 +49,7 @@ mod protect_ui;
 mod spellui;
 mod dblink;
 mod dbplace;
+mod dbwrite;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::emf;
@@ -243,6 +244,9 @@ pub struct ShapeApp {
     pub(crate) spell: spellui::Spell,
     /// Tables outside the drawing its shapes are linked to (1.21), and the windows for them.
     pub(crate) sources: Vec<link::Source>,
+    /// What those tables held last, and what was written into them (1.21.2).
+    pub(crate) seen: std::collections::BTreeMap<String, link::Seen>,
+    pub(crate) table_log: Vec<link::LogLine>,
     pub(crate) db: dblink::Db,
     protect_win: Option<protect_ui::ProtectWin>,
     key_win: Option<protect_ui::KeyWin>,
@@ -438,6 +442,8 @@ impl ShapeApp {
             guard: String::new(),
             spell: spellui::Spell::default(),
             sources: Vec::new(),
+            seen: Default::default(),
+            table_log: Vec::new(),
             db: dblink::Db::default(),
             protect_win: None,
             key_win: None,
