@@ -49,5 +49,9 @@ and order; requirements per version live outside this repository.
   through `data::update` (all or none, never over a value that is not the one shown). `Meta::seen` is what the tables held
   last, `Meta::table_log` the log; both are beside the shapes (undo leaves them) and not part of versions or signatures.
   Tests against servers need `SHAPEPILOT_TEST_PG` / `SHAPEPILOT_TEST_MY` (CI starts both).
+- Dimensions (1.22): `crates/shapes/src/dim.rs` (a group with `Shape::dim`; its members are drawn from it and never edited
+  by hand; `follow` runs after each frame, `renumber_all`/`rehang` keep it on the right shapes when ids change) and
+  `crates/ui-shape/src/dimui.rs` (tools, input bar, window, signs). The CAD tab is the last one and shown only with
+  `view.cad_tab`.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

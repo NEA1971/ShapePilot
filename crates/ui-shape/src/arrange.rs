@@ -176,11 +176,9 @@ impl ShapeApp {
         // `next_id` is the last id given out.
         let mut next = self.next_id + 1;
         let mut ids = Vec::new();
-        for mut s in shapes {
-            s.renumber(&mut next);
-            ids.push(s.id);
-            self.shapes.push(s);
-        }
+        crate::dim::renumber_all(&mut shapes, &mut next, false);
+        ids.extend(shapes.iter().map(|s| s.id));
+        self.shapes.extend(shapes);
         self.next_id = next - 1;
         self.sel = ids;
     }
@@ -220,13 +218,13 @@ impl ShapeApp {
         let mut sel = Vec::new();
         // `next_id` is the last id given out.
         let mut next = self.next_id + 1;
+        let mut map = std::collections::HashMap::new();
         for s in std::mem::take(&mut self.shapes) {
             if self.sel.contains(&s.id) && s.kind == Kind::Group {
-                for mut m in s.members() {
-                    m.renumber(&mut next);
-                    sel.push(m.id);
-                    out.push(m);
-                }
+                let mut members = s.members();
+                map.extend(crate::dim::renumber_all(&mut members, &mut next, true));
+                sel.extend(members.iter().map(|m| m.id));
+                out.extend(members);
             } else {
                 if self.sel.contains(&s.id) {
                     sel.push(s.id);
@@ -235,6 +233,8 @@ impl ShapeApp {
             }
         }
         self.next_id = next - 1;
+        // Dimensions outside the groups that hang on their members.
+        crate::dim::rehang(&mut out, &map, true);
         self.shapes = out;
         self.sel = sel;
     }

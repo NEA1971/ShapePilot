@@ -61,6 +61,15 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("cline.angle", "Legt eine Konstruktionslinie durch einen Punkt unter einem Winkel.", "Places a construction line through a point at an angle."),
     ("cline.horizontal", "Legt eine waagerechte Konstruktionslinie.", "Places a horizontal construction line."),
     ("cline.vertical", "Legt eine senkrechte Konstruktionslinie.", "Places a vertical construction line."),
+    ("dim.linear", "Bemaßt den waagerechten oder senkrechten Abstand zweier Punkte.", "Dimensions the horizontal or vertical distance of two points."),
+    ("dim.aligned", "Bemaßt den direkten Abstand zweier Punkte, die Maßlinie läuft parallel dazu.", "Dimensions the direct distance of two points, with the line parallel to it."),
+    ("dim.angle", "Bemaßt den Winkel zwischen zwei Schenkeln.", "Dimensions the angle between two legs."),
+    ("dim.radius", "Bemaßt den Radius eines Kreises oder Bogens.", "Dimensions the radius of a circle or arc."),
+    ("dim.diameter", "Bemaßt den Durchmesser eines Kreises oder Bogens.", "Dimensions the diameter of a circle or arc."),
+    ("dim.chain", "Reiht Maße auf einer gemeinsamen Maßlinie aneinander.", "Puts dimensions one after the other on the same line."),
+    ("dim.baseline", "Bemaßt mehrere Punkte vom selben Bezugspunkt aus, Maßlinie über Maßlinie.", "Dimensions several points from the same base point, line above line."),
+    ("dim.settings", "Texte und Aussehen des markierten Maßes und die Vorgaben der Zeichnung.", "Texts and look of the selected dimension, and the drawing's defaults."),
+    ("view.cad_tab", "Blendet den Reiter CAD mit Bemaßung und Konstruktion ein oder aus.", "Shows or hides the CAD tab with dimensions and construction."),
     ("cline.parallel", "Legt eine Konstruktionslinie parallel zu einer Linie im eingegebenen Abstand.", "Places a construction line parallel to a line at the entered distance."),
     ("cline.bisector", "Legt eine Konstruktionslinie auf die Winkelhalbierende zweier Linien.", "Places a construction line on the bisector of two lines."),
     // Schrift und Absatz
@@ -276,6 +285,16 @@ pub const LONG: &[(&str, &str, &str)] = &[
         "data.refresh",
         "Geändert werden nur die Shape-Daten der Zeichnung, nie die Tabelle. Eigene Änderungen, die noch nicht zurückgeschrieben sind, bleiben stehen. Kommen Zeilen hinzu, wird ihre Zahl gemeldet; Shapes entstehen daraus nur auf deinen Wunsch. Fehlt eine Zeile, behält das Shape seine letzten Werte, bekommt ein oranges Zeichen und steht im Fenster Externe Daten in einer Liste. Rückgängig nimmt die Änderungen je Seite zurück. Ist der Server nicht erreichbar, bleibt alles, wie es ist.",
         "Only the shape data of the drawing changes, never the table. Changes of your own not written back yet stay. New rows are counted in the message; they become shapes only when you ask for it. If a row is missing, the shape keeps its last values, gets an orange sign and is listed in the External Data window. Undo takes the changes back page by page. If the server cannot be reached, everything stays as it is.",
+    ),
+    (
+        "dim.linear",
+        "Klicke zwei Punkte an, dann die Lage der Maßlinie, oder tippe ihren Abstand in mm auf dem Blatt und drücke Enter. Liegt die Maßlinie über oder unter den Punkten, wird waagerecht gemessen, daneben senkrecht. Punkte rasten an Ecken, Mitten und Mittelpunkten der Shapes ein; das Maß hängt dann daran und ändert sich mit. Der Wert zeigt die wirkliche Größe nach dem Maßstab der Seite. Das Werkzeug bleibt an, bis du Esc drückst.",
+        "Click two points, then the place of the dimension line, or type its distance in mm on paper and press Enter. With the line above or below the points it measures across, beside them up. Points snap to corners, middles and centres of shapes; the dimension then hangs on them and changes with them. The value is the real size by the page's scale. The tool stays on until you press Esc.",
+    ),
+    (
+        "dim.settings",
+        "Oben stehen die Texte des markierten Maßes: ein Zusatz davor oder danach, zum Beispiel „ca.“, oder ein eigener Wert statt des gemessenen. Ein eigener Wert folgt der Zeichnung nicht mehr und wird am Bildschirm mit einem orangen Stift gekennzeichnet. Unten stehen die Vorgaben für alle Maße der Zeichnung; mit „Eigenes Aussehen“ weicht ein einzelnes Maß davon ab. Ein Doppelklick auf ein Maß öffnet das Fenster ebenfalls.",
+        "At the top are the texts of the selected dimension: something before or after the value, or a value of your own instead of the measured one. Such a value no longer follows the drawing and has an orange pencil on screen. Below are the defaults for all dimensions of the drawing; with “Look of its own” a single one differs. A double click on a dimension opens this window too.",
     ),
     (
         "data.write_back",

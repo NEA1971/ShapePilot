@@ -902,3 +902,48 @@ fn a_table_row_dragged_with_the_mouse_links_or_makes_a_shape() {
     assert_eq!((new.text.as_str(), new.row.map(|r| r.key)), ("3", Some("3".to_string())));
     assert!((new.pin.0 - 150.0).abs() < 6.0 && (new.pin.1 - 30.0).abs() < 6.0, "{:?}", new.pin);
 }
+
+#[test]
+fn dimensions_with_the_mouse() {
+    let mut h = H::new();
+    let id = h.add(Shape::from_drag(0, Kind::Rect, (40.0, 60.0), (100.0, 90.0)));
+    h.app.run("dim.linear");
+    h.frame(vec![]);
+    // Near the corners, then below: the points snap to the corners.
+    for p in [(40.3, 60.2), (99.8, 60.3), (70.0, 45.0)] {
+        let q = h.at(p);
+        h.click(q);
+    }
+    let text = |h: &H| h.app.shapes.iter().find(|s| s.dim.is_some()).and_then(|s| s.children.last()).map(|t| t.text.clone()).unwrap_or_default();
+    assert_eq!((h.app.shapes.len(), text(&h).as_str()), (2, "60"));
+    h.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+    assert!(h.app.dims.tool.is_none());
+    let line = |h: &H| {
+        let s = h.app.shapes.iter().find(|s| s.dim.is_some()).expect("dimension");
+        (s.pin.0 + s.dim.as_deref().expect("dim").pos.0, s.pin.1 + s.dim.as_deref().expect("dim").pos.1)
+    };
+    let y = line(&h).1;
+    // The rectangle dragged: the dimension goes along, also after letting go.
+    h.app.toggles.remove("snap.enabled");
+    let (a, b) = (h.at((70.0, 75.0)), h.at((90.0, 85.0)));
+    drag(&mut h, a, b);
+    h.frame(vec![]);
+    let up = h.app.shapes.iter().find(|s| s.id == id).map_or(0.0, |s| s.pin.1) - 75.0;
+    assert!(up > 5.0 && (line(&h).1 - y - up).abs() < 1e-6, "{up} {:?} {y}", line(&h));
+    assert_eq!(text(&h), "60");
+    // The dimension dragged by its line: only that moves.
+    let l = line(&h);
+    let (a, b) = (h.at((l.0 - 15.0, l.1)), h.at((l.0 + 5.0, l.1 - 8.0)));
+    drag(&mut h, a, b);
+    h.frame(vec![]);
+    assert!(l.1 - line(&h).1 > 5.0 && (l.0 - line(&h).0).abs() < 20.0, "{l:?} {:?}", line(&h));
+    assert_eq!((text(&h).as_str(), h.app.dim_signs().len()), ("60", 0));
+    // A double click opens its window.
+    let l = line(&h);
+    let q = h.at((l.0 - 15.0, l.1));
+    h.double_click(q);
+    h.frame(vec![]);
+    assert!(h.app.dims.open);
+    let r = h.ctx.memory(|m| m.area_rect(egui::Id::new("sp_dim"))).expect("window");
+    assert!(r.height() < 620.0 && r.width() < 420.0, "{r:?}");
+}

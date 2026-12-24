@@ -188,12 +188,7 @@ fn place(s: &mut Shape, from: P, slot: Slot) {
 /// glue to anything outside is let go.
 fn copy_unit(unit: &[Shape], next: &mut u64) -> Vec<Shape> {
     let mut out: Vec<Shape> = unit.to_vec();
-    let mut map: HashMap<u64, u64> = HashMap::new();
-    for s in &mut out {
-        let old = s.id;
-        s.renumber(next);
-        map.insert(old, s.id);
-    }
+    let map: HashMap<u64, u64> = crate::dim::renumber_all(&mut out, next, false);
     for s in &mut out {
         if let Some(l) = s.link.as_mut() {
             for end in [&mut l.begin, &mut l.end] {

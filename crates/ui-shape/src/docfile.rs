@@ -449,6 +449,7 @@ impl ShapeApp {
             sources: self.sources.clone(),
             seen: self.seen.clone(),
             table_log: self.table_log.clone(),
+            dims: self.dims.style.clone(),
             guard: self.guard.clone(),
             ..Meta::default()
         };
@@ -573,6 +574,9 @@ impl ShapeApp {
         self.sources = d.meta.sources;
         self.seen = d.meta.seen;
         self.table_log = d.meta.table_log;
+        self.dims = Default::default();
+        self.dims.style = d.meta.dims;
+        self.dims.style.sanitize();
         self.db.write = None;
         self.db.greet = self.sources.iter().any(|s| s.on_open);
         self.tsheet.fresh = true;

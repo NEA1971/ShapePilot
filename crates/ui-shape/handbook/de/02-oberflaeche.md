@@ -26,6 +26,8 @@ Das ShapePilot-Fenster ist von oben nach unten so aufgebaut:
 | Ansicht | Lineale, Raster, Zoom, Ansicht drehen, Fenster, Seitenleisten, Darstellung des Menübands |
 | Extras | Fangen und Kleben, Lineal und Raster, Einstellungen, Sprache, CAD-Oberfläche |
 
+Den Reiter **CAD** mit Bemaßung und Konstruktion blendest du bei Bedarf über **Ansicht › Darstellung › CAD-Bereich** ein.
+
 Der Reiter **Datei** öffnet eine eigene Seite statt einer Knopfleiste; **Zurück** oder [Esc] kehrt zur Zeichnung zurück.
 
 ### Darstellung

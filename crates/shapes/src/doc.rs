@@ -65,6 +65,9 @@ pub struct Meta {
     /// What was written into them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub table_log: Vec<crate::link::LogLine>,
+    /// How dimensions look (1.22).
+    #[serde(skip_serializing_if = "crate::dim::DimStyle::is_default")]
+    pub dims: crate::dim::DimStyle,
     /// A version opened to look at ("Version 0.2 Entwurf"): the window holds no file.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub view_only: String,
@@ -79,7 +82,7 @@ pub struct Meta {
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new(), styles: Vec::new(), protect: false, data_sets: Vec::new(), reports: Vec::new(), sources: Vec::new(), seen: Default::default(), table_log: Vec::new(), view_only: String::new(), view_version: None, guard: String::new() }
+        Meta { format: FORMAT, program: String::new(), template: false, current: 0, props: DocProps::default(), pages: Vec::new(), styles: Vec::new(), protect: false, data_sets: Vec::new(), reports: Vec::new(), sources: Vec::new(), seen: Default::default(), table_log: Vec::new(), dims: Default::default(), view_only: String::new(), view_version: None, guard: String::new() }
     }
 }
 

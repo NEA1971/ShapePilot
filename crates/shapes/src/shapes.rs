@@ -144,6 +144,9 @@ pub struct Shape {
     /// The row of a table outside the drawing it shows (1.21).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row: Option<crate::link::DataLink>,
+    /// A dimension (1.22): the group's members are drawn from this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dim: Option<Box<crate::dim::Dim>>,
 }
 
 /// How a control handle may be dragged.
@@ -477,6 +480,7 @@ impl Shape {
                 base_size: None,
                 spell: String::new(),
                 row: None,
+                dim: None,
             },
         }
     }
@@ -524,6 +528,7 @@ impl Shape {
                 base_size: None,
                 spell: String::new(),
                 row: None,
+                dim: None,
         }
     }
 
@@ -614,7 +619,7 @@ impl Shape {
     }
 
     /// A point of `pts`/`children` (own coordinates at base size) on the page.
-    fn inner_to_page(&self, p: P) -> P {
+    pub(crate) fn inner_to_page(&self, p: P) -> P {
         let (sx, sy) = self.scale();
         self.to_page((p.0 * sx, p.1 * sy))
     }
@@ -783,6 +788,9 @@ impl Shape {
         if let Some(b) = &mut self.tb {
             b.pin = m(b.pin);
             b.angle = norm_angle(-b.angle);
+        }
+        if let Some(d) = &mut self.dim {
+            d.flip(horizontal);
         }
         for c in &mut self.children {
             c.flip(horizontal, (0.0, 0.0));
@@ -1499,6 +1507,9 @@ impl Shape {
     fn sanitize_own(&mut self) {
         if let Some(t) = &mut self.frame {
             t.sanitize();
+        }
+        if let Some(d) = &mut self.dim {
+            d.sanitize();
         }
         let fin = |v: f64| if v.is_finite() { v.clamp(-1e9, 1e9) } else { 0.0 };
         self.pin = (fin(self.pin.0), fin(self.pin.1));

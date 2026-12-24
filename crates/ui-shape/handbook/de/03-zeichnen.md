@@ -212,6 +212,44 @@ Linien, deren Enden weniger als 0,5 mm auseinanderliegen, gelten dabei als gesch
 
 > **Für Visio-Umsteiger:** Die Operationen entsprechen den Shape-Vorgängen in Visio (Registerkarte **Entwicklertools**). „Trimmen“ heißt dort „Zuschneiden“; in ShapePilot ist „Zuschneiden“ das Werkzeug für Bilder.
 
+## Bemaßung
+
+Maße zeigen die wirkliche Größe nach dem Maßstab der Seite. Sie hängen an den Shapes, an denen du sie gesetzt hast, und ändern sich mit ihnen.
+
+Die Werkzeuge stehen im Reiter **CAD**. Er ist anfangs ausgeblendet; **Ansicht › Darstellung › CAD-Bereich** schaltet ihn ein.
+
+### So geht's: Ein Maß setzen
+
+1. Wähle **CAD › Bemaßung › Waagerecht/senkrecht**.
+2. Klicke die beiden Punkte an. Sie rasten an Ecken, Mitten und Mittelpunkten der Shapes ein.
+3. Klicke die Lage der Maßlinie an, oder tippe ihren Abstand in mm auf dem Blatt und drücke [Enter]. Er zählt vom näheren der beiden Punkte, auf der Seite des Mauszeigers.
+
+Liegt die Maßlinie über oder unter den Punkten, wird waagerecht gemessen, links oder rechts daneben senkrecht. Das Werkzeug bleibt für das nächste Maß an; [Esc] beginnt von vorn, ein zweites [Esc] beendet es.
+
+### Die Maßarten
+
+| Maß | Klicks |
+|---|---|
+| Waagerecht/senkrecht | zwei Punkte, Lage der Maßlinie |
+| Ausgerichtet | zwei Punkte, Lage der Maßlinie; gemessen wird der direkte Abstand |
+| Kettenmaß | wie oben, danach je Klick ein weiteres Maß auf derselben Maßlinie |
+| Bezugsmaß | wie oben, danach je Klick ein weiteres Maß vom ersten Punkt aus, Linie über Linie |
+| Winkel | Scheitelpunkt, je ein Punkt auf den beiden Schenkeln, Lage des Bogens |
+| Radius, Durchmesser | Kreis oder Bogen, Lage des Maßes |
+
+### Maße ändern
+
+- **Verschieben:** Ziehst du an einem Maß, wandert nur die Maßlinie; die gemessenen Punkte bleiben.
+- **Shape ändern:** Verschiebst, drehst oder vergrößerst du ein Shape, geht das Maß mit. Löschst du es, bleibt das Maß stehen und zeigt auf dem Bildschirm eine orange, durchgestrichene Kette.
+- **Texte:** Ein Doppelklick auf das Maß öffnet das Fenster **Bemaßung**. Dort gibst du einen Text davor oder danach ein, zum Beispiel „ca.“ (ein Leerzeichen dazwischen tippst du mit), oder einen **eigenen Wert**. Ein eigener Wert folgt der Zeichnung nicht mehr und trägt deshalb auf dem Bildschirm einen orangen Stift.
+- **Zerlegen:** **Gruppierung aufheben** macht aus dem Maß einzelne Linien und Text.
+
+### Aussehen
+
+**CAD › Bemaßung › Maße einstellen…** legt Schrift, Farbe, Linienstärke, Enden (Pfeile oder Schrägstriche), Einheit, Nachkommastellen und Hilfslinien für alle Maße der Zeichnung fest. Vorgabe sind Millimeter ohne Nachkommastellen und gefüllte Pfeile. Mit **Eigenes Aussehen** weicht ein einzelnes Maß davon ab. Ob ein Komma oder ein Punkt steht, richtet sich nach der Zeichnungssprache.
+
+Maße liegen auf der Ebene **Bemaßung**, die ShapePilot beim ersten Maß anlegt. So blendest du alle gemeinsam aus. Gedruckt und ins PDF übernommen werden sie wie andere Shapes; nach Visio und draw.io gehen sie als Linien und Text.
+
 ## Format übertragen
 
 **Start › Zwischenablage › Format übertragen** übernimmt Linie, Füllung und Text des markierten Shapes; ein Klick auf ein anderes Shape überträgt das Format, weitere Klicks auf weitere Shapes ebenso. [Esc] beendet.

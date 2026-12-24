@@ -38,6 +38,16 @@ pub enum ObjDrag {
     Control { id: u64, idx: usize, orig: Vec<Shape> },
 }
 
+impl ObjDrag {
+    /// The shapes as they were when the drag began.
+    pub(crate) fn orig(&self) -> Option<&[Shape]> {
+        match self {
+            ObjDrag::Move { orig, .. } | ObjDrag::Handle { orig, .. } | ObjDrag::Conn { orig, .. } | ObjDrag::TextBlock { orig, .. } | ObjDrag::EditPt { orig, .. } | ObjDrag::Control { orig, .. } => Some(orig),
+            ObjDrag::Draw { .. } | ObjDrag::Rubber { .. } | ObjDrag::Link { .. } => None,
+        }
+    }
+}
+
 /// What a drag with the text block tool does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum TbMode {
@@ -170,6 +180,7 @@ impl ShapeApp {
             self.status = None;
         }
         self.end_cline_tool();
+        self.dims.tool = None;
         self.draw_tool = kind;
         self.link_tool = false;
         self.link_hop = false;
@@ -289,8 +300,10 @@ impl ShapeApp {
     /// The best shape snap point near `raw` within `reach` mm: corners/ends (snap.to_vertices),
     /// middles and centres (snap.to_geometry), crossings (snap.to_intersections).
     pub(crate) fn snap_to_shapes(&self, raw: (f32, f32), reach: f32, exclude: &[u64]) -> Option<((f32, f32), PointKind)> {
-        let ends = self.toggles.contains("snap.to_vertices");
-        let geo = self.toggles.contains("snap.to_geometry");
+        // Dimensions are measured between points of shapes: these always count then.
+        let dim = self.dims.tool.is_some();
+        let ends = dim || self.toggles.contains("snap.to_vertices");
+        let geo = dim || self.toggles.contains("snap.to_geometry");
         let cross = self.toggles.contains("snap.to_intersections");
         let conn = self.toggles.contains("snap.to_connection_points");
         if !(ends || geo || cross || conn) {
@@ -301,7 +314,7 @@ impl ShapeApp {
         let near: Vec<&Shape> = self
             .shapes
             .iter()
-            .filter(|s| !exclude.contains(&s.id) && self.page.layers.snaps(&s.layers) && self.page.layers.visible(&s.layers))
+            .filter(|s| s.dim.is_none() && !exclude.contains(&s.id) && self.page.layers.snaps(&s.layers) && self.page.layers.visible(&s.layers))
             .filter(|s| {
                 let (x0, y0, x1, y1) = s.bounds();
                 r.0 >= x0 - reach && r.0 <= x1 + reach && r.1 >= y0 - reach && r.1 <= y1 + reach
@@ -559,6 +572,10 @@ impl ShapeApp {
         let press_raw = press.map(|p| self.canvas.view.to_page(center, (p.x, p.y)));
         let cursor = self.canvas.cursor.map(p64);
         let ctx = ui.ctx().clone();
+
+        if self.dim_input(&ctx, resp) {
+            return true;
+        }
 
         // Reihe: the dialog waits for a click on the centre or the path.
         if self.array.as_ref().is_some_and(|a| a.pick.is_some()) {
@@ -996,6 +1013,12 @@ impl ShapeApp {
                 self.jump_to_view(v);
                 return true;
             }
+            // A dimension: its texts and look.
+            if self.shapes.iter().any(|s| s.id == id && s.dim.is_some()) {
+                self.sel = vec![id];
+                self.dims.open = true;
+                return true;
+            }
             // A frame: its settings.
             if self.shapes.iter().any(|s| s.id == id && s.frame.is_some()) {
                 self.sel = vec![id];
@@ -1077,11 +1100,15 @@ impl ShapeApp {
                     self.shapes = orig.clone();
                     self.fresh_copy_names(&mut moved);
                     let mut new_sel = Vec::new();
-                    for mut s in moved {
-                        s.id = self.new_id();
-                        new_sel.push(s.id);
-                        self.shapes.push(s);
+                    let mut map = std::collections::HashMap::new();
+                    for s in &mut moved {
+                        let id = self.new_id();
+                        map.insert(s.id, id);
+                        s.id = id;
+                        new_sel.push(id);
                     }
+                    crate::dim::rehang(&mut moved, &map, true);
+                    self.shapes.extend(moved);
                     self.sel = new_sel;
                 }
                 // Moved shapes stick where their connection points lie on others; connectors glue.

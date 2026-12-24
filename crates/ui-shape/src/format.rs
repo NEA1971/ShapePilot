@@ -1570,6 +1570,9 @@ impl ShapeApp {
     }
 
     fn kind_name(&self, s: &Shape) -> String {
+        if s.dim.is_some() {
+            return self.t("kind.dim");
+        }
         self.t(match s.kind {
             Kind::Rect => "kind.rect",
             Kind::Ellipse => "kind.ellipse",

@@ -176,6 +176,7 @@ impl ShapeApp {
             self.paint_shapes(&painter, center);
             self.paint_spelling(&painter, center);
             self.paint_rows(&painter, center);
+            self.paint_dim_signs(&painter, &crate::connect::screen(self.canvas.view, center));
             let (pw, ph) = size;
             let a = self.canvas.view.to_screen(center, (0.0, ph));
             let b = self.canvas.view.to_screen(center, (pw, 0.0));
@@ -191,6 +192,7 @@ impl ShapeApp {
             self.paint_open_group(&painter, center);
             self.paint_array_preview(&painter, center);
             self.paint_place_preview(&painter, center);
+            self.paint_dim_tool(&painter, &crate::connect::screen(self.canvas.view, center));
             self.paint_selection(&painter, center);
             self.paint_text_block(&painter, center);
             self.paint_edit_points(&painter, center);
