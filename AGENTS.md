@@ -61,5 +61,9 @@ and order; requirements per version live outside this repository.
   `crates/shapes/src/vecpic.rs` (media format `spv`). Windows and background work: `crates/ui-shape/src/cadio.rs`; pages for
   the CAD and draw.io export come from `flat_pages` in `docfile.rs`. `SHAPEPILOT_CAD_IN` / `SHAPEPILOT_CAD_OUT` let the crate's
   tests read files of other programs and leave theirs behind. CAD files of the owner never go into the repository.
+- The command line (1.22.3): `crates/ui-shape/src/cmdwords.rs` (names and short forms in both languages, suggestions, reading
+  points and lengths; a new name goes into `WORDS` and into the manual's table, a test compares them) and `cmdline.rs` (drawing
+  and changing step by step in `Work`; `cmd_result` makes the shapes for the preview and for Enter alike; dimension, construction
+  line and CAD tools started there get their input through `cmd_enter_tool`, their own bars stay hidden).
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

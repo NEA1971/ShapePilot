@@ -286,6 +286,82 @@ Gesperrte Shapes und Ebenen, Verbinder, Maße sowie Shapes, deren Größe oder L
 
 > **Der Unterschied zu „Versatz…“ und „Trimmen“:** Diese beiden arbeiten auf der ganzen Auswahl. „Versatz…“ legt Kopien innen und außen an, „Trimmen“ zerlegt Linien an allen Schnittpunkten in Einzelstücke.
 
+## Befehlszeile
+
+In der Befehlszeile rufst du Befehle beim Namen auf und tippst Punkte und Längen ein, wie in einem CAD-Programm. Sie liegt über der Statusleiste und ist anfangs aus. Einschalten lässt sie sich mit **Ansicht › Darstellung › Befehlszeile** oder im Reiter **CAD**; {k:cmdline.focus} blendet sie ein und setzt den Textcursor hinein. Solange du nicht in der Zeile stehst, wirkt die Tastatur wie sonst auch.
+
+### So geht's: Einen Linienzug mit genauen Maßen zeichnen
+
+1. Klicke in die Befehlszeile und tippe `L`. Darüber erscheinen Vorschläge mit Kurzform und Erklärung; [Pfeil oben] und [Pfeil unten] wählen aus, [Tab] schreibt den Namen aus.
+2. Drücke [Enter]. Die Zeile fragt nach dem ersten Punkt. Klicke auf das Blatt oder tippe `100;50` und [Enter].
+3. Zeige mit der Maus nach rechts, tippe `500` und [Enter]: Die Linie wird 500 lang.
+4. Tippe `@0;300` und [Enter] für eine Linie senkrecht nach oben.
+5. [Enter] in der leeren Zeile beendet den Befehl, `S` schließt die Linien zum Anfang.
+
+### Punkte und Längen
+
+| Eingabe | Bedeutung |
+|---|---|
+| `100;50` | fester Punkt, gemessen vom Nullpunkt der Lineale |
+| `@10;0` | 10 rechts vom vorigen Punkt; nach links und unten mit Minus |
+| `@50<45` | 50 vom vorigen Punkt in Richtung 45° |
+| `50<45` | 50 vom Nullpunkt in Richtung 45° |
+| `500` | Länge in Richtung der Maus |
+| `<45` | legt nur die Richtung fest; danach die Länge tippen oder klicken |
+| `1,2 m` | andere Einheit: mm, cm, m oder Zoll |
+
+Das Komma ist das Dezimalzeichen, zwischen X und Y steht ein Strichpunkt. Alle Werte gelten in wirklicher Größe nach dem Maßstab und in der Einheit der Seite. Nur der Abstand einer Maßlinie zählt in mm auf dem Blatt. Winkel zählen von „nach rechts“ gegen den Uhrzeigersinn. Ortho ([F8]) und Winkelfang ([F10]) wirken auch hier, das Fangen an Punkten eines Shapes geht vor.
+
+### Bedienung
+
+- **Auswahl in eckigen Klammern:** Bei „[Schließen/Zurück]“ genügt der Anfangsbuchstabe, oder du klickst das Wort an.
+- **[Enter] in der leeren Zeile** beendet den laufenden Befehl. Läuft keiner, wiederholt es den letzten.
+- **[Esc]** bricht den Befehl ab. Schon gezeichnete Linien bleiben, ein angefangener Linienzug fällt weg.
+- **[Pfeil oben]** in der leeren Zeile holt frühere Eingaben zurück.
+- **Markierte Shapes:** Verschieben, Kopieren, Drehen, Spiegeln, Skalieren und Löschen gelten für das, was markiert ist. Ist nichts markiert, fragt die Zeile danach: Shapes auf dem Blatt markieren, dann [Enter].
+- **Meldungen:** Der kleine Pfeil rechts zeigt die letzten Eingaben und Meldungen über der Zeile.
+
+### Die Befehle
+
+Es gelten immer deutsche und englische Namen, groß oder klein geschrieben. Bedeutet eine Kurzform in beiden Sprachen etwas anderes, gilt die Sprache der Oberfläche.
+
+| Name | Kurz | Englisch | Zweck |
+|---|---|---|---|
+| `LINIE` | `L` | `LINE, L` | Linien Punkt für Punkt, jede ein eigenes Shape |
+| `PLINIE` | `PL` | `PLINE, PL` | ein Linienzug als ein Shape |
+| `RECHTECK` | `RE` | `RECTANG, REC` | zwei gegenüberliegende Ecken |
+| `KREIS` | `K` | `CIRCLE, C` | Mittelpunkt, dann Radius oder Durchmesser |
+| `BOGEN` | `B` | `ARC, A` | Anfangspunkt, ein Punkt auf dem Bogen, Endpunkt |
+| `ELLIPSE` | `EL` | `ELLIPSE, EL` | Mittelpunkt, Ende einer Achse, halbe Länge der anderen |
+| `TEXT` | `T` | `TEXT, T` | Mitte des Textes, dann schreibst du auf dem Blatt |
+| `VERSCHIEBEN` | `S` | `MOVE, M` | Basispunkt und Zielpunkt |
+| `KOPIEREN` | `KO` | `COPY, CO` | Basispunkt, dann beliebig viele Zielpunkte |
+| `DREHEN` | `DH` | `ROTATE, RO` | Drehpunkt und Winkel, auf Wunsch als Kopie |
+| `SPIEGELN` | `SP` | `MIRROR, MI` | zwei Punkte der Spiegelachse, Original behalten oder löschen |
+| `SKALIEREN` | `V` | `SCALE, SC` | Basispunkt und Faktor; mit „Bezug“ aus alter und neuer Länge |
+| `LÖSCHEN` | `LÖ` | `ERASE, E` | die markierten Shapes |
+| `VERSETZEN` | `VS` | `OFFSET, O` | parallele Kopie in einem Abstand |
+| `STUTZEN` | `SU` | `TRIM, TR` | ein Stück bis zur nächsten Kreuzung entfernen |
+| `DEHNEN` | `DE` | `EXTEND, EX` | ein Ende bis zum nächsten Shape verlängern |
+| `ABRUNDEN` | `AB` | `FILLET, F` | eine Ecke mit Radius |
+| `FASEN` | `FA` | `CHAMFER, CHA` | eine Ecke abschrägen |
+| `VERBINDEN` | `VB` | `JOIN, J` | markierte Linien zu einem Linienzug |
+| `BEMASSUNG` | `BEM` | `DIMLINEAR, DIM` | Maß waagerecht oder senkrecht |
+| `BEMAUSGERICHTET` | `BAU` | `DIMALIGNED, DAL` | Maß entlang zweier Punkte |
+| `BEMWINKEL` | `BWI` | `DIMANGULAR, DAN` | Winkelmaß |
+| `BEMRADIUS` | `BRA` | `DIMRADIUS, DRA` | Radius |
+| `BEMDURCHMESSER` | `BDU` | `DIMDIAMETER, DDI` | Durchmesser |
+| `BEMWEITER` | `BWE` | `DIMCONTINUE, DCO` | Kettenmaß |
+| `BEMBASISLINIE` | `BBA` | `DIMBASELINE, DBA` | Bezugsmaß |
+| `KONSTRUKTIONSLINIE` | `KL` | `XLINE, XL` | endlose Linie durch zwei Punkte |
+| `REIHE` | `RH` | `ARRAY, AR` | öffnet das Fenster für Reihen |
+| `GRUPPE` | `G` | `GROUP, G` | gruppiert die markierten Shapes |
+| `ZOOM` | `Z` | `ZOOM, Z` | Prozentwert, ganze Seite, Breite oder Fenster |
+| `ZURÜCK` | `ZU` | `UNDO, U` | nimmt den letzten Schritt zurück |
+| `WIEDERHOLEN` | `WI` | `REDO` | stellt ihn wieder her |
+
+Auch jeder andere ShapePilot-Befehl startet über seinen Namen, zum Beispiel `Seite einrichten` oder `Raster`. Er tut dann dasselbe wie sein Knopf im Menüband.
+
 ## Format übertragen
 
 **Start › Zwischenablage › Format übertragen** übernimmt Linie, Füllung und Text des markierten Shapes; ein Klick auf ein anderes Shape überträgt das Format, weitere Klicks auf weitere Shapes ebenso. [Esc] beendet.

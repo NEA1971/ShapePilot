@@ -203,6 +203,8 @@ pub const COMMANDS: &[Cmd] = &[
     c("view.clines", "sp-clines"),
     c("view.connection_points", "crosshair"),
     c("view.cad_tab", "drafting-compass"),
+    c("view.cmdline", "square-terminal"),
+    c("cmdline.focus", "text-cursor-input"),
     c("view.data_links", "link-2"),
     c("view.page_breaks", "scissors-line-dashed"),
     c("view.zoom_in", "zoom-in"),
@@ -285,7 +287,7 @@ pub const COMMANDS: &[Cmd] = &[
 
 /// Switches that are kept as on/off state (Snap & Glue, grid, ortho, polar, stencil window).
 pub fn is_toggle(id: &str) -> bool {
-    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "view.rulers" | "view.guides" | "view.clines" | "view.connection_points" | "view.data_links" | "view.cad_tab" | "draw.ortho" | "draw.polar")
+    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "view.rulers" | "view.guides" | "view.clines" | "view.connection_points" | "view.data_links" | "view.cad_tab" | "view.cmdline" | "draw.ortho" | "draw.polar")
 }
 
 /// The commands that work in this version; the others are shown greyed out.
@@ -296,6 +298,7 @@ pub fn is_active(id: &str) -> bool {
         || id.starts_with("cline.")
         || id.starts_with("dim.")
         || id.starts_with("cad.")
+        || id == "cmdline.focus"
         || id.starts_with("window.")
         || matches!(
             id,
@@ -743,7 +746,7 @@ pub const TABS: &[Tab] = &[
             Group { title: "grp.dock", items: &[IconRows(&[&["dock.left", "dock.right"], &["dock.top", "dock.bottom"]])] },
             Group {
                 title: "grp.display",
-                items: &[Small(&["view.ribbon_full", "view.ribbon_simple", "view.classic_menu"]), Large("view.cad_tab")],
+                items: &[Small(&["view.ribbon_full", "view.ribbon_simple", "view.classic_menu"]), Large("view.cad_tab"), Small(&["view.cmdline"])],
             },
         ],
     },
@@ -784,6 +787,7 @@ pub const TABS: &[Tab] = &[
                 title: "grp.snap",
                 items: &[IconRows(&[&["snap.enabled", "snap.to_vertices", "snap.to_geometry", "snap.to_intersections"], &["snap.to_grid", "snap.to_extensions", "draw.ortho", "draw.polar"]])],
             },
+            Group { title: "grp.cmdline", items: &[Small(&["view.cmdline", "cmdline.focus"])] },
             Group { title: "grp.cad_files", items: &[Small(&["insert.cad", "file.export_cad"])] },
         ],
     },
@@ -889,6 +893,8 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("view.clines"),
             M("view.connection_points"),
             M("view.cad_tab"),
+            M("view.cmdline"),
+            M("cmdline.focus"),
             M("view.data_links"),
             M("view.page_breaks"),
             S,

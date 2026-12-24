@@ -40,7 +40,7 @@ impl CadTool {
     }
 
     /// Has a length to type.
-    fn field(self) -> Option<usize> {
+    pub(crate) fn field(self) -> Option<usize> {
         match self {
             CadTool::Parallel => Some(0),
             CadTool::Round => Some(1),
@@ -451,21 +451,28 @@ impl ShapeApp {
         }
     }
 
+    /// What the tool asks for (text id).
+    pub(crate) fn cad_prompt(&self) -> &'static str {
+        match (self.cad_now(), self.cad.first.is_some()) {
+            (Some(CadTool::Trim), _) => "cad.p_trim",
+            (Some(CadTool::Extend), _) => "cad.p_extend",
+            (Some(CadTool::Parallel), false) => "cad.p_line",
+            (Some(CadTool::Parallel), true) => "cad.p_side",
+            (_, false) => "cad.p_corner",
+            (_, true) => "cad.p_second",
+        }
+    }
+
     /// The input bar above the drawing while a tool is at work.
     pub(crate) fn cad_bar(&mut self, ui: &mut Ui) {
+        if self.cmd_leads() {
+            return;
+        }
         let (Some(tool), Some(base)) = (self.cad_now(), self.cad.tool) else { return };
         let lang = self.lang;
         let mut finish = false;
         let unit = self.dims.style.unit.symbol();
-        let picked = self.cad.first.is_some();
-        let prompt = match (tool, picked) {
-            (CadTool::Trim, _) => "cad.p_trim",
-            (CadTool::Extend, _) => "cad.p_extend",
-            (CadTool::Parallel, false) => "cad.p_line",
-            (CadTool::Parallel, true) => "cad.p_side",
-            (_, false) => "cad.p_corner",
-            (_, true) => "cad.p_second",
-        };
+        let prompt = self.cad_prompt();
         let focus = std::mem::take(&mut self.cad.focus);
         let input = &mut self.cad.input;
         egui::Panel::top("sp_cad_bar").show(ui, |ui| {
@@ -475,14 +482,7 @@ impl ShapeApp {
                 ui.label(RichText::new(tr(lang, tool.cmd())).strong());
                 ui.separator();
                 if let Some(text) = tool.field().and_then(|i| input.get_mut(i)) {
-                    ui.label(tr(
-                        lang,
-                        match tool {
-                            CadTool::Parallel => "cad.distance",
-                            CadTool::Round => "cad.radius",
-                            _ => "cad.length",
-                        },
-                    ));
+                    ui.label(tr(lang, field_text(tool)));
                     let r = ui.add(egui::TextEdit::singleline(text).id_salt("sp_cad_in").desired_width(70.0));
                     if focus {
                         r.request_focus();
@@ -505,6 +505,15 @@ impl ShapeApp {
             self.cad.tool = None;
             self.cad.first = None;
         }
+    }
+}
+
+/// The name of the tool's length (text id).
+pub(crate) fn field_text(tool: CadTool) -> &'static str {
+    match tool {
+        CadTool::Parallel => "cad.distance",
+        CadTool::Round => "cad.radius",
+        _ => "cad.length",
     }
 }
 

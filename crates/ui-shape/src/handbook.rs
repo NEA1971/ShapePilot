@@ -1252,12 +1252,20 @@ mod tests {
             ("cad.round", "genau bearbeiten"),
             ("cad.bevel", "genau bearbeiten"),
             ("dim.linear", "Maß setzen"),
+            ("view.cmdline", "Befehlszeile"),
             ("insert.cad", "DXF- oder DWG-Datei einfügen"),
             ("file.export_cad", "Als DXF oder DWG exportieren"),
             ("ops.offset", "Operationen"),
             ("ops.trim", "Operationen"),
         ] {
             assert!(at(id).contains(want), "{id}: {}", at(id));
+        }
+        // The list of the command line's names is the one the program has.
+        let list = sections().iter().find(|s| s.label.contains("Die Befehle")).map(|s| s.raw.clone()).unwrap_or_default();
+        for w in crate::cmdwords::WORDS {
+            for n in [w.de.first(), w.de_short.first(), w.en.first(), w.en_short.first()].into_iter().flatten() {
+                assert!(list.contains(n), "{n} is missing");
+            }
         }
     }
 

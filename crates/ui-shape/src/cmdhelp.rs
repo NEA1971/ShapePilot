@@ -74,6 +74,8 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("dim.chain", "Reiht Maße auf einer gemeinsamen Maßlinie aneinander.", "Puts dimensions one after the other on the same line."),
     ("dim.baseline", "Bemaßt mehrere Punkte vom selben Bezugspunkt aus, Maßlinie über Maßlinie.", "Dimensions several points from the same base point, line above line."),
     ("dim.settings", "Texte und Aussehen des markierten Maßes und die Vorgaben der Zeichnung.", "Texts and look of the selected dimension, and the drawing's defaults."),
+    ("view.cmdline", "Blendet die Befehlszeile über der Statusleiste ein oder aus: Befehle beim Namen aufrufen, Punkte und Längen eintippen.", "Shows or hides the command line above the status bar: call commands by name, type points and lengths."),
+    ("cmdline.focus", "Setzt den Textcursor in die Befehlszeile und blendet sie ein, falls sie aus ist.", "Puts the text cursor into the command line, showing it if it is off."),
     ("view.cad_tab", "Blendet den Reiter CAD mit Bemaßung und Konstruktion ein oder aus.", "Shows or hides the CAD tab with dimensions and construction."),
     ("cline.parallel", "Legt eine Konstruktionslinie parallel zu einer Linie im eingegebenen Abstand.", "Places a construction line parallel to a line at the entered distance."),
     ("cline.bisector", "Legt eine Konstruktionslinie auf die Winkelhalbierende zweier Linien.", "Places a construction line on the bisector of two lines."),
@@ -291,6 +293,11 @@ pub const LONG: &[(&str, &str, &str)] = &[
         "data.refresh",
         "Geändert werden nur die Shape-Daten der Zeichnung, nie die Tabelle. Eigene Änderungen, die noch nicht zurückgeschrieben sind, bleiben stehen. Kommen Zeilen hinzu, wird ihre Zahl gemeldet; Shapes entstehen daraus nur auf deinen Wunsch. Fehlt eine Zeile, behält das Shape seine letzten Werte, bekommt ein oranges Zeichen und steht im Fenster Externe Daten in einer Liste. Rückgängig nimmt die Änderungen je Seite zurück. Ist der Server nicht erreichbar, bleibt alles, wie es ist.",
         "Only the shape data of the drawing changes, never the table. Changes of your own not written back yet stay. New rows are counted in the message; they become shapes only when you ask for it. If a row is missing, the shape keeps its last values, gets an orange sign and is listed in the External Data window. Undo takes the changes back page by page. If the server cannot be reached, everything stays as it is.",
+    ),
+    (
+        "view.cmdline",
+        "Tippe den Namen eines Befehls oder seine Kurzform, deutsch oder englisch: LINIE, L oder LINE. Beim Tippen erscheinen Vorschläge. Die Zeile fragt dann Schritt für Schritt; jeden Punkt kannst du klicken oder eintippen: 100;50 ist ein fester Punkt, @10;0 liegt 10 rechts vom vorigen, @50<45 ist 50 lang in Richtung 45°. Eine Zahl allein ist die Länge in Richtung der Maus. Enter bestätigt, Esc bricht ab, Enter in der leeren Zeile wiederholt den letzten Befehl.",
+        "Type the name of a command or its short form, German or English: LINE, L or LINIE. Suggestions appear while you type. The line then asks step by step; each point can be clicked or typed: 100;50 is a fixed point, @10;0 lies 10 to the right of the last one, @50<45 is 50 long in direction 45°. A number alone is the length towards the pointer. Enter confirms, Esc cancels, Enter in the empty line repeats the last command.",
     ),
     (
         "insert.cad",

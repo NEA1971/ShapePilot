@@ -488,6 +488,10 @@ impl ShapeApp {
 
     /// The input bar above the drawing while a construction line tool is at work.
     pub(crate) fn cline_bar(&mut self, ui: &mut Ui) {
+        // The command line takes the input of the tools started in it.
+        if self.cmd_leads() {
+            return;
+        }
         let Some(d) = self.canvas.tool.clone() else { return };
         let lang = self.lang;
         let mut enter = false;

@@ -69,7 +69,7 @@ pub(crate) struct Draft {
     pub(crate) pts: Vec<Anchor>,
     /// Chain and baseline after their first dimension: the direction and the line of the last.
     run: Option<(bool, P)>,
-    input: String,
+    pub(crate) input: String,
     focus: bool,
 }
 
@@ -79,11 +79,11 @@ impl Draft {
     }
 
     /// The points are there; the next click says where the line runs.
-    fn placing(&self) -> bool {
+    pub(crate) fn placing(&self) -> bool {
         self.run.is_none() && self.pts.len() == Dim::wants(self.tool.kind())
     }
 
-    fn prompt(&self) -> &'static str {
+    pub(crate) fn prompt(&self) -> &'static str {
         match (self.tool, self.pts.len()) {
             _ if self.run.is_some() => "dim.p_next",
             (DimTool::Radius | DimTool::Diameter, 0) => "dim.p_circle",
@@ -396,6 +396,9 @@ impl ShapeApp {
 
     /// The input bar above the drawing while a tool is at work.
     pub(crate) fn dim_bar(&mut self, ui: &mut Ui) {
+        if self.cmd_leads() {
+            return;
+        }
         let Some(d) = self.dims.tool.clone() else { return };
         let lang = self.lang;
         let (mut enter, mut finish) = (false, false);

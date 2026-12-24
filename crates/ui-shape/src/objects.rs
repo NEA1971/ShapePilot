@@ -575,6 +575,9 @@ impl ShapeApp {
         let cursor = self.canvas.cursor.map(p64);
         let ctx = ui.ctx().clone();
 
+        if self.cmd_input(&ctx, resp) {
+            return true;
+        }
         if self.cad_input(&ctx, resp, raw) {
             return true;
         }
@@ -1229,7 +1232,7 @@ impl ShapeApp {
     }
 
     /// A text box made by a click: it grows with its text.
-    fn add_click_text(&mut self, c: shapes::P) {
+    pub(crate) fn add_click_text(&mut self, c: shapes::P) {
         self.add_shape(Shape::from_drag(0, Kind::Text, (c.0 - 2.5, c.1 - 3.0), (c.0 + 2.5, c.1 + 3.0)), false);
         if let Some(s) = self.shapes.last_mut() {
             s.style.text.wrap = false;

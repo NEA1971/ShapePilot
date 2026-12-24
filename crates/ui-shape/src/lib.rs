@@ -19,6 +19,8 @@ pub mod commands;
 mod dialogs;
 mod cadio;
 mod cadui;
+mod cmdline;
+mod cmdwords;
 mod dimui;
 mod keys;
 pub mod docfile;
@@ -256,6 +258,8 @@ pub struct ShapeApp {
     pub(crate) dims: dimui::DimUi,
     pub(crate) cad: cadui::CadUi,
     pub(crate) cadio: cadio::CadIo,
+    /// The command line (1.22.3).
+    pub(crate) cmd: cmdline::CmdLine,
     protect_win: Option<protect_ui::ProtectWin>,
     key_win: Option<protect_ui::KeyWin>,
     pw_ask: Option<protect_ui::PwAsk>,
@@ -456,6 +460,7 @@ impl ShapeApp {
             dims: dimui::DimUi::default(),
             cad: cadui::CadUi::default(),
             cadio: cadio::CadIo::default(),
+            cmd: Default::default(),
             protect_win: None,
             key_win: None,
             pw_ask: None,
@@ -613,6 +618,8 @@ impl ShapeApp {
             + if self.default_oldest_top { "1" } else { "0" }
             + ";spends="
             + if self.sp_ends { "1" } else { "0" }
+            + ";cmdlog="
+            + if self.cmd.show_log { "1" } else { "0" }
             + ";spbase="
             + if self.sp_to_base { "1" } else { "0" }
             + ";turntext="
@@ -659,6 +666,7 @@ impl ShapeApp {
                 "dlang" => self.default_english = v.trim() != "de",
                 "drevold" => self.default_oldest_top = v.trim() == "1",
                 "spends" => self.sp_ends = v.trim() == "1",
+                "cmdlog" => self.cmd.show_log = v.trim() == "1",
                 "spbase" => self.sp_to_base = v.trim() == "1",
                 "turntext" => self.turn_texts = v.trim() != "0",
                 "dlogo" => self.default_logo = v.trim().replace("%3B", ";").replace("%25", "%"),
@@ -772,6 +780,9 @@ impl ShapeApp {
             }
         }
         self.status_bar(ui);
+        if !self.backstage {
+            self.cmd_panel(ui);
+        }
         if self.backstage && self.mode != Mode::ClassicMenu {
             self.backstage_page(ui, &mut clicked);
         } else {
@@ -847,9 +858,14 @@ impl ShapeApp {
             return;
         }
         // The shortcuts (the user's own or the defaults); the file ones work while typing too.
+        self.cmd_keys(ctx);
+        // The command line lets the function keys through, and all others while it is empty.
+        let line = self.cmd.focused;
+        let idle = self.cmd_idle_focus();
         let typing = ctx.egui_wants_keyboard_input();
         for (id, c) in keys::bindings() {
-            if typing && !matches!(id, "file.save" | "file.save_as" | "file.new" | "file.open" | "file.print" | "tools.spell") {
+            let through = line && !matches!(id, "edit.copy" | "edit.cut" | "edit.paste") && (idle || (!c.ctrl && !c.alt));
+            if typing && !through && !matches!(id, "file.save" | "file.save_as" | "file.new" | "file.open" | "file.print" | "tools.spell") {
                 continue;
             }
             if commands::is_active(id) && ctx.input_mut(|i| keys::take(i, c)) {
@@ -1001,6 +1017,9 @@ impl ShapeApp {
             if !self.toggles.remove(id) {
                 self.toggles.insert(id.to_string());
             }
+            if id == "view.cmdline" {
+                self.cmd.focus = self.toggles.contains(id);
+            }
             if id == "view.cad_tab" {
                 // Switched on it opens, switched off the first tab does.
                 let cad = commands::TABS.iter().position(|t| t.title == "tab.cad").unwrap_or(0);
@@ -1027,6 +1046,11 @@ impl ShapeApp {
         }
         if let Some(tool) = cadui::CadTool::from_cmd(id) {
             self.start_cad_tool(tool);
+            return;
+        }
+        if id == "cmdline.focus" {
+            self.toggles.insert("view.cmdline".to_string());
+            self.cmd.focus = true;
             return;
         }
         if id == "dim.settings" {

@@ -2,7 +2,7 @@ file-plus folder-open clock save save-all file-output file-cog printer info log-
 rotate-ccw refresh-cw squares-unite squares-intersect squares-subtract combine puzzle merge square-round-corner mouse-pointer-click lock sliders-horizontal pencil-ruler chevrons-up chevrons-down scan-search folder-tree panel-left panel-right panel-top crop stamp text-cursor rotate-cw-square paperclip grid-2x2-check move-diagonal-2 corner-down-right compass radius align-vertical-justify-start align-vertical-justify-center align-vertical-justify-end settings-2 pencil-line rotate-3d eye
 
 pin-off
-chevron-right
+chevron-right square-terminal
 ellipsis-vertical
 list
 plus

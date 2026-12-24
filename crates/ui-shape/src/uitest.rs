@@ -983,3 +983,79 @@ fn trimming_and_rounding_with_the_mouse() {
     h.click(q);
     assert_eq!(h.app.sel, [r]);
 }
+
+fn press(h: &mut H, k: egui::Key) {
+    key(h, k, k, Modifiers::NONE);
+}
+
+fn typed(h: &mut H, text: &str) {
+    h.frame(vec![Event::Text(text.into())]);
+}
+
+/// The command line as a user works with it: keys, suggestions, mouse and typing mixed.
+#[test]
+fn the_command_line_by_keyboard_and_mouse() {
+    use egui::Key;
+    let mut h = H::new();
+    crate::keys::set_overrides(&std::collections::BTreeMap::new());
+    key(&mut h, Key::Space, Key::Space, Modifiers::COMMAND);
+    h.frame(vec![]);
+    assert!(h.app.cmd_shown() && h.app.cmd.focused, "the key shows the line and goes there");
+    // Suggestions: down to the second one, Tab writes its name.
+    typed(&mut h, "li");
+    press(&mut h, Key::Tab);
+    assert_eq!(h.app.cmd.input, "LINIE");
+    press(&mut h, Key::Enter);
+    h.frame(vec![]);
+    // A click, then typed, and a click again: the line keeps the keyboard.
+    let p = h.at((20.0, 20.0));
+    h.click(p);
+    assert!(h.app.cmd.focused);
+    typed(&mut h, "@30;0");
+    press(&mut h, Key::Enter);
+    h.frame(vec![]);
+    assert_eq!(h.app.shapes.len(), 1);
+    let p = h.at((50.0, 60.0));
+    h.click(p);
+    assert_eq!(h.app.shapes.len(), 2);
+    // Ctrl+Z in between: only the last line; function keys act.
+    key(&mut h, Key::Z, Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.shapes.len(), 1);
+    let ortho = h.app.toggles.contains("draw.ortho");
+    press(&mut h, Key::F8);
+    assert_ne!(h.app.toggles.contains("draw.ortho"), ortho);
+    press(&mut h, Key::Escape);
+    h.frame(vec![]);
+    assert!(h.app.cmd.focused && h.app.shapes.len() == 1);
+    // The arrow brings back what was typed.
+    press(&mut h, Key::ArrowUp);
+    assert_eq!(h.app.cmd.input, "@30;0");
+    press(&mut h, Key::ArrowUp);
+    assert_eq!(h.app.cmd.input, "LINIE");
+    press(&mut h, Key::Escape);
+    h.frame(vec![]);
+    assert!(h.app.cmd.input.is_empty() && h.app.cmd.focused);
+    // Moving with the selection made while it asks.
+    typed(&mut h, "s");
+    press(&mut h, Key::Enter);
+    h.frame(vec![]);
+    let on = h.at((35.0, 20.0));
+    h.app.sel.clear();
+    h.frame(vec![]);
+    h.click(on);
+    assert_eq!(h.app.sel.len(), 1);
+    press(&mut h, Key::Enter);
+    h.frame(vec![]);
+    typed(&mut h, "0;0");
+    press(&mut h, Key::Enter);
+    typed(&mut h, "@0;5");
+    press(&mut h, Key::Enter);
+    h.frame(vec![]);
+    assert!((h.app.shapes[0].pin.1 - 25.0).abs() < 0.6, "{:?}", h.app.shapes[0].pin);
+    // Esc in the empty line gives the keyboard back; then nothing typed goes there.
+    press(&mut h, Key::Escape);
+    h.frame(vec![]);
+    assert!(!h.app.cmd.focused);
+    typed(&mut h, "x");
+    assert!(h.app.cmd.input.is_empty());
+}

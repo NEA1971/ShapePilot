@@ -186,7 +186,7 @@ fn place(s: &mut Shape, from: P, slot: Slot) {
 
 /// Fresh ids for a copy of `unit`; connectors glued inside the unit stay glued to the copies,
 /// glue to anything outside is let go.
-fn copy_unit(unit: &[Shape], next: &mut u64) -> Vec<Shape> {
+pub(crate) fn copy_unit(unit: &[Shape], next: &mut u64) -> Vec<Shape> {
     let mut out: Vec<Shape> = unit.to_vec();
     let map: HashMap<u64, u64> = crate::dim::renumber_all(&mut out, next, false);
     for s in &mut out {
