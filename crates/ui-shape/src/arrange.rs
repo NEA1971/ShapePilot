@@ -336,6 +336,13 @@ impl ShapeApp {
                 s.flip(horizontal, c);
             }
         }
+        // Connector ends glued to a place of a mirrored shape (a line keeps its own axis).
+        let ids: Vec<u64> = self.shapes.iter().filter(|s| self.sel.contains(&s.id) && s.kind != Kind::Line).map(|s| s.id).collect();
+        for l in self.shapes.iter_mut().filter_map(|s| s.link.as_mut()) {
+            for g in [&mut l.begin, &mut l.end].into_iter().flatten().filter(|g| ids.contains(&g.shape)) {
+                g.flip(horizontal);
+            }
+        }
     }
 
     /// Turn the selection by `deg` around its middle.

@@ -66,9 +66,13 @@ and order; requirements per version live outside this repository.
   and changing step by step in `Work`; `cmd_result` makes the shapes for the preview and for Enter alike; dimension, construction
   line and CAD tools started there get their input through `cmd_enter_tool`, their own bars stay hidden).
 - Ortho and Polar (1.22.4): `keep_direction` and `direction_step` in `objects.rs`, used wherever a point or a move has a
-  direction. Switches shown but without effect are listed in `commands::NO_EFFECT`; take one out when it works.
+  direction.
 - Visio and draw.io (1.22.5): a turned shape or group is read straight and turned at the end (`Xf::turn`, `turned` in
   `visio.rs`), so it keeps size and angle; `Shape::path` is empty for a straight line, use `Shape::outline` or `ends`.
   Fill patterns become a light fill and are counted (`patterns`). `uitest.rs` compares both formats there and back.
+- Snapping and gluing (1.22.6): `snap_all` in `canvas.rs` gives the order; points of shapes come from `snap_to_shapes`
+  (`objects.rs`), edges, boxes around shapes and helper lines ("Shape-Erweiterungen") from `crates/ui-shape/src/snapext.rs`.
+  A connector end glued to a place without a connection point is `Glue::at` (parts of half the size; `edge` keeps it on the
+  outline); Visio gets connection points for them (`glue::places_as_points`). Every switch shown has an effect.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

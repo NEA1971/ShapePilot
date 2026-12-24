@@ -518,26 +518,6 @@ pub const TOGGLES_DEFAULT: &[&str] = &[
 pub const STATUS_TOGGLES: &[&str] =
     &["snap.enabled", "glue.enabled", "view.grid", "snap.to_grid", "snap.to_intersections", "snap.to_extensions", "draw.ortho", "draw.polar"];
 
-/// Switches that are offered but do nothing yet; the interface says so.
-pub const NO_EFFECT: &[&str] = &[
-    "snap.to_alignment_box",
-    "snap.to_handles",
-    "snap.to_extensions",
-    "glue.to_geometry",
-    "glue.to_handles",
-    "glue.to_vertices",
-    "ext.tangent",
-    "ext.endpoint",
-    "ext.midpoint",
-    "ext.linear",
-    "ext.alignment_box",
-    "ext.center_axes",
-    "ext.horz_endpoint",
-    "ext.vert_endpoint",
-    "ext.ellipse_center",
-    "ext.isometric",
-];
-
 /// Options in the right-click menu of a status bar switch.
 pub fn toggle_options(id: &str) -> &'static [&'static str] {
     match id {

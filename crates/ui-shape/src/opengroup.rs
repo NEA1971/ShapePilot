@@ -105,6 +105,14 @@ fn close_into(shapes: &mut Vec<Shape>, og: &OpenGroup) -> Closed {
         let Some(l) = s.link.as_mut() else { continue };
         for end in [&mut l.begin, &mut l.end] {
             if let Some(gl) = end.as_mut()
+                && gl.at.is_some()
+                && offset.contains_key(&gl.shape)
+                && let Some((_, q)) = crate::glue::glue_pos(&members, gl)
+            {
+                *gl = crate::glue::Glue::place(&g, q, gl.edge);
+                continue;
+            }
+            if let Some(gl) = end.as_mut()
                 && gl.line.is_none()
                 && gl.on.is_none()
                 && let Some(off) = offset.get(&gl.shape)
@@ -182,6 +190,18 @@ impl ShapeApp {
         for s in &mut self.shapes {
             let Some(l) = s.link.as_mut() else { continue };
             for end in [&mut l.begin, &mut l.end] {
+                if let Some(gl) = end.as_mut()
+                    && gl.shape == id
+                    && gl.at.is_some()
+                {
+                    // At a place of the group: at the member whose outline is nearest.
+                    if let Some((_, q)) = crate::glue::glue_pos(std::slice::from_ref(&g), gl)
+                        && let Some(new) = crate::glue::place_near(members.iter(), q, gl.edge)
+                    {
+                        *gl = new;
+                    }
+                    continue;
+                }
                 if let Some(gl) = end.as_mut()
                     && gl.shape == id
                     && gl.line.is_none()

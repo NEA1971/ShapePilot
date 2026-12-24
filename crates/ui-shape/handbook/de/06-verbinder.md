@@ -11,10 +11,11 @@ Verbinder sind Linien, deren Enden an Shapes kleben. Verschiebst du ein verbunde
 3. Ziehe von einem Verbindungspunkt zum zweiten Shape. Wird das Ende grün, klebt es.
 4. Lass los. Der Verbinder ist fertig; das Werkzeug bleibt aktiv für den nächsten. [Esc] beendet es.
 
-Es gibt zwei Arten zu kleben:
+Es gibt drei Arten zu kleben:
 
 - **An einem Verbindungspunkt:** Das Ende sitzt fest auf diesem Punkt.
 - **Am ganzen Shape:** Lässt du das Ende irgendwo auf dem Shape statt auf einem Punkt los, klebt es am Shape als Ganzes. Der Verbinder wählt dann bei jeder Verschiebung selbst die günstigste Seite.
+- **An einer Stelle des Umrisses:** Mit **Kleben an Shape-Geometrie**, **Shape-Griffe** oder **Eckpunkte** (**Extras › Ausrichten und Kleben…**, nach der Installation aus) klebt das Ende genau dort, wo du es an einer Kante, einem Griff oder einer Ecke loslässt. Es geht beim Verschieben, Drehen, Spiegeln und bei Größenänderung mit. Liegt ein Verbindungspunkt in Reichweite, geht er vor.
 
 ### Shapes verbinden auf einmal
 

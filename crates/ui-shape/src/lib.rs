@@ -42,6 +42,7 @@ mod viewport;
 mod background;
 mod opengroup;
 mod sizepos;
+mod snapext;
 mod array;
 mod pagemove;
 mod pageturn;
@@ -182,6 +183,8 @@ pub struct ShapeApp {
     pub toggles: std::collections::BTreeSet<String>,
     /// Angle step of polar snap in degrees.
     pub polar_step: u16,
+    /// Angles (degrees) of the helper lines from where a line begins ("Isometrische Hilfslinien").
+    pub iso_angles: Vec<f32>,
     /// The side bars and what they show.
     pub bars: sidebar::Sidebars,
     /// The status bar switches that are shown.
@@ -414,6 +417,7 @@ impl ShapeApp {
             qat: commands::QAT_DEFAULT.iter().map(|s| s.to_string()).collect(),
             toggles: commands::TOGGLES_DEFAULT.iter().map(|s| s.to_string()).collect(),
             polar_step: 15,
+            iso_angles: vec![30.0, 90.0, 150.0],
             bars: sidebar::Sidebars::default(),
             status_toggles: commands::STATUS_TOGGLES.iter().map(|s| s.to_string()).collect(),
             show_measures: true,
@@ -618,6 +622,8 @@ impl ShapeApp {
             + if self.default_oldest_top { "1" } else { "0" }
             + ";spends="
             + if self.sp_ends { "1" } else { "0" }
+            + ";iso="
+            + &self.iso_angles.iter().map(f32::to_string).collect::<Vec<_>>().join(",")
             + ";cmdlog="
             + if self.cmd.show_log { "1" } else { "0" }
             + ";spbase="
@@ -666,6 +672,7 @@ impl ShapeApp {
                 "dlang" => self.default_english = v.trim() != "de",
                 "drevold" => self.default_oldest_top = v.trim() == "1",
                 "spends" => self.sp_ends = v.trim() == "1",
+                "iso" => self.iso_angles = snapext::iso_from_code(v),
                 "cmdlog" => self.cmd.show_log = v.trim() == "1",
                 "spbase" => self.sp_to_base = v.trim() == "1",
                 "turntext" => self.turn_texts = v.trim() != "0",
@@ -1978,12 +1985,6 @@ impl ShapeApp {
             if cmd_button(ui, lang, settings, Look::Menu, commands::is_active(settings), false).clicked() {
                 *clicked = Some(settings.to_string());
                 ui.close();
-            }
-            let idle: Vec<&str> = std::iter::once(&id).chain(commands::toggle_options(id)).filter(|o| commands::NO_EFFECT.contains(o)).map(|o| tr(lang, o)).collect();
-            if !idle.is_empty() {
-                ui.add_space(2.0);
-                ui.set_max_width(320.0);
-                ui.label(egui::RichText::new(format!("{}: {}", tr(lang, "toggle.idle_list"), idle.join(", "))).small().weak());
             }
         });
     }

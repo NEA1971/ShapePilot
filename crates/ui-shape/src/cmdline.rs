@@ -272,7 +272,7 @@ impl ShapeApp {
         self.dims.tool.is_some() || self.cad.tool.is_some() || self.canvas.tool.is_some()
     }
 
-    fn cmd_busy(&self) -> bool {
+    pub(crate) fn cmd_busy(&self) -> bool {
         self.cmd.work.is_some() || self.cmd_leads()
     }
 
@@ -415,6 +415,11 @@ impl ShapeApp {
             Entry::Polar { rel, len, angle } => Some(along(if rel { from? } else { z }, self.cmd_len(len), angle)),
             Entry::Angle(_) | Entry::One(_) => None,
         }
+    }
+
+    /// The last point given to the command at work.
+    pub(crate) fn cmd_last_point(&self) -> Option<P> {
+        self.cmd.work.as_ref().and_then(|w| w.pts.last().copied())
     }
 
     /// Where the next point goes for the pointer at `c`: along a typed direction, or by Ortho and

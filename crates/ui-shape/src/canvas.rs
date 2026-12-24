@@ -99,6 +99,8 @@ pub struct Canvas {
     pub last_angle: f32,
     /// Kind of shape point the pointer snapped to, shown next to it.
     pub snap_kind: Option<crate::shapes::PointKind>,
+    /// Helper lines the pointer snapped to (from, to), drawn dashed.
+    pub snap_rays: Vec<(crate::shapes::P, crate::shapes::P)>,
 }
 
 impl Default for Canvas {
@@ -122,6 +124,7 @@ impl Default for Canvas {
             hover_line: None,
             last_angle: 0.0,
             snap_kind: None,
+            snap_rays: Vec::new(),
         }
     }
 }
@@ -253,11 +256,13 @@ impl ShapeApp {
         self.canvas.cursor = None;
         self.canvas.snapped = (false, false);
         self.canvas.snap_kind = None;
+        self.canvas.snap_rays.clear();
         let busy = self.canvas.drag != Drag::None || self.obj_drag.is_some();
         if let Some(p) = resp.hover_pos().or_else(|| if busy { pointer } else { None }) {
             let raw = self.canvas.view.to_page(center, (p.x, p.y));
             let exclude = self.snap_exclude();
-            let (snapped, flags, kind) = self.snap_full(raw, &exclude);
+            let (snapped, flags, kind, rays) = self.snap_all(raw, &exclude);
+            self.canvas.snap_rays = rays;
             self.canvas.cursor = Some(snapped);
             self.canvas.snapped = flags;
             self.canvas.snap_kind = kind;
@@ -526,20 +531,42 @@ impl ShapeApp {
         (p, f)
     }
 
-    /// Snap with everything that is switched on: shape points first (not the shapes in
-    /// `exclude`), then intersections and construction lines, then guides, grid and ruler.
+    /// Snap with everything that is switched on, see [`Self::snap_all`].
     pub(crate) fn snap_full(&self, raw: (f32, f32), exclude: &[u64]) -> ((f32, f32), (bool, bool), Option<crate::shapes::PointKind>) {
+        let (p, f, k, _) = self.snap_all(raw, exclude);
+        (p, f, k)
+    }
+
+    /// Snap with everything that is switched on: shape points first (not the shapes in
+    /// `exclude`), then where helper lines and edges cross, construction lines, edges and helper
+    /// lines (where the grid or a guide crosses them, if near), then guides, grid and ruler.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn snap_all(&self, raw: (f32, f32), exclude: &[u64]) -> ((f32, f32), (bool, bool), Option<crate::shapes::PointKind>, Vec<(crate::shapes::P, crate::shapes::P)>) {
         if !self.toggles.contains("snap.enabled") {
-            return (raw, (false, false), None);
+            return (raw, (false, false), None, Vec::new());
         }
         let zoom = self.canvas.view.zoom.max(page::ZOOM_MIN);
         let reach = self.snap_px.clamp(2.0, 50.0) / zoom;
         if let Some((p, k)) = self.snap_to_shapes(raw, reach, exclude) {
-            return (p, (true, true), Some(k));
+            return (p, (true, true), Some(k), Vec::new());
+        }
+        let out = self.snap_axes(raw, reach, zoom);
+        let (crossing, along) = self.snap_along((f64::from(raw.0), f64::from(raw.1)), f64::from(reach), exclude, out.map(|v| v.map(f64::from)));
+        let found = |h: crate::snapext::Hit| ((h.at.0 as f32, h.at.1 as f32), (true, true), h.kind, h.rays);
+        if let Some(h) = crossing {
+            return found(h);
         }
         if let Some(p) = self.snap_to_lines(raw, reach) {
-            return (p, (true, true), None);
+            return (p, (true, true), None, Vec::new());
         }
+        if let Some(h) = along {
+            return found(h);
+        }
+        ((out[0].unwrap_or(raw.0), out[1].unwrap_or(raw.1)), (out[0].is_some(), out[1].is_some()), None, Vec::new())
+    }
+
+    /// The values of guides, grid and ruler near `raw`, across and up.
+    fn snap_axes(&self, raw: (f32, f32), reach: f32, zoom: f32) -> [Option<f32>; 2] {
         let raw_axis = |axis: usize| if axis == 0 { raw.0 } else { raw.1 };
         let mut out = [None::<f32>, None::<f32>];
         // Guides and guide-cross arms (the nearest one), except the one being dragged.
@@ -577,7 +604,7 @@ impl ShapeApp {
                 }
             }
         }
-        ((out[0].unwrap_or(raw.0), out[1].unwrap_or(raw.1)), (out[0].is_some(), out[1].is_some()), None)
+        out
     }
 
     /// Distance between labelled ruler ticks, in page mm.

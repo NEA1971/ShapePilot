@@ -1642,6 +1642,10 @@ pub fn export_vsdx_masters(
     to_png: &dyn Fn(&[u8]) -> Option<Vec<u8>>,
 ) -> Result<(Vec<u8>, ExportReport), String> {
     STYLE_IDS.with(|ids| *ids.borrow_mut() = styles.iter().map(|s| s.id).collect());
+    // Visio glues to connection points only: other glued places become some.
+    let pointed: Vec<Option<Vec<Shape>>> = pages.iter().map(|p| crate::glue::places_as_points(p.shapes)).collect();
+    let pages: Vec<OutPage<'_>> = pages.iter().zip(&pointed).map(|(p, v)| OutPage { name: p.name, settings: p.settings, shapes: v.as_deref().unwrap_or(p.shapes), background: p.background }).collect();
+    let pages = pages.as_slice();
     if pages.is_empty() {
         return Err("keine Seiten".into());
     }

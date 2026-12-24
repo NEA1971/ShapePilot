@@ -145,19 +145,44 @@ Konstruktionslinien verschiebst du durch Ziehen; ein Doppelklick öffnet ihre Ei
 **Fangen** lässt den Mauszeiger auf besonderen Punkten einrasten, **Kleben** verbindet Shapes und Verbinder dauerhaft mit dem Ziel, sodass sie mitgehen. Beides stellst du unter **Extras › Ausrichten und Kleben…** ein, die wichtigsten Schalter stehen auch in **Extras › Ausrichten** und in der Statusleiste:
 
 - **Fangen** ([F3]) schaltet das Fangen insgesamt ein oder aus.
-- **Fangen an:** Linealteilungen, Raster ([F9]), Shape-Geometrie, Führungslinien, Konstruktionslinien, Schnittpunkte, Eckpunkte, Verbindungspunkte.
-- **Kleben an:** Führungslinien und Verbindungspunkte. Lässt du ein Verbinderende auf der Fläche eines Shapes los, klebt es am ganzen Shape.
-- **Noch ohne Wirkung** sind einige Schalter, die ShapePilot schon anzeigt: Fangen an Ausrichtungsrahmen, Shape-Griffen und Shape-Erweiterungen (mit allen ihren Unterpunkten) sowie Kleben an Shape-Geometrie, Shape-Griffen und Eckpunkten. In den Einstellungen tragen sie ein Sternchen.
+- **Fangen an:**
+  - **Linealteilungen**, **Raster** ([F9]), **Führungslinien**, **Konstruktionslinien**
+  - **Shape-Geometrie:** überall auf Kanten und Kurven, dazu ihre Mitten und die Mitte des Shapes
+  - **Eckpunkte** und **Schnittpunkte** von Kanten und Linien
+  - **Ausrichtungsrahmen:** Seiten und Ecken des Rechtecks um ein Shape; bei gedrehten Shapes ist es mitgedreht
+  - **Shape-Griffe:** die acht Größengriffe, auch bei Shapes, die nicht markiert sind
+  - **Verbindungspunkte**
+  - **Shape-Erweiterungen:** Hilfslinien, die von Shapes ausgehen (nächster Abschnitt)
+- **Kleben an:** Führungslinien und Verbindungspunkte, dazu für Verbinderenden Shape-Geometrie, Shape-Griffe und Eckpunkte (Kapitel 6). Lässt du ein Verbinderende auf der Fläche eines Shapes los, klebt es am ganzen Shape.
 - **Fangstärke:** wie nah der Zeiger einem Punkt kommen muss, damit er einrastet.
 
-Ist der Zeiger gefangen, wird die Koordinate in der Statusleiste rot.
+Punkte gehen immer vor Kanten. Liegt an einer Kante eine Rasterlinie in der Nähe, rastet der Zeiger dort ein, wo sie die Kante kreuzt. Neben dem Zeiger steht, woran er gefangen ist, zum Beispiel „Kante“ oder „Mittelpunkt“, und die Koordinate in der Statusleiste wird rot.
+
+### Shape-Erweiterungen
+
+**Shape-Erweiterungen** sind gestrichelte Hilfslinien, die von Shapes in der Nähe des Mauszeigers ausgehen. Sie erscheinen nur, während du zeichnest oder etwas ziehst, und nur, wenn der Zeiger ihnen nahe kommt. Der Schalter steht in der Statusleiste; ein Rechtsklick darauf zeigt die einzelnen Arten:
+
+| Art | Hilfslinie oder Punkt |
+|---|---|
+| Tangente an Kurven | dorthin, wo die gezeichnete Linie einen Kreis, eine Ellipse oder einen Bogen berührt; außerdem geradeaus über die Enden eines Bogens hinaus |
+| Segment-Endpunkt, Segment-Mittelpunkt | Enden und Mitten von Linien und Kanten |
+| Lineare Verlängerung | Linien und Kanten über ihr Ende hinaus |
+| Verlängerung Ausrichtungsrahmen | die Seiten des Rechtecks um ein Shape |
+| Mittelachsen | die beiden Achsen durch die Mitte eines Shapes |
+| Waagerechte, Senkrechte Linie am Endpunkt | durch Enden und Ecken |
+| Ellipsen-Mittelpunkt | Mitte von Ellipsen, Kreisen und Bögen |
+| Isometrische Hilfslinien | vom Anfang der gezeichneten Linie in festen Winkeln |
+
+Kommen sich zwei Hilfslinien nahe, rastet der Zeiger an ihrem Kreuzungspunkt ein. So setzt du zum Beispiel ein Shape genau unter das eine und neben das andere. Lineare Verlängerung und Mittelachsen sind von Anfang an gewählt; der Schalter selbst ist nach der Installation aus.
+
+Die Winkel der isometrischen Hilfslinien stehen unter **Extras › Ausrichten und Kleben…**: zu Beginn 30°, 90° und 150°, höchstens zehn.
 
 ### Ortho und Winkelfang
 
 - **Ortho** ([F8]): Linien und Polylinien zeichnen, Linienenden ziehen und Shapes verschieben nur waagerecht oder senkrecht.
 - **Winkelfang** ([F10]): dasselbe in festen Winkelschritten – 5°, 15°, 30°, 45° oder 90°; die Schrittweite wählst du per Rechtsklick auf den Schalter in der Statusleiste.
 
-Sind beide an, gilt Ortho. Rastet der Mauszeiger an einem Punkt eines Shapes ein, geht das vor: So triffst du eine Ecke auch dann genau, wenn sie nicht auf gleicher Höhe liegt. Rechtecke, Ellipsen und Bögen ändern beide Schalter nicht. Die [Umschalt]-Taste wirkt unabhängig davon wie bisher.
+Sind beide an, gilt Ortho. Rastet der Mauszeiger an einem Punkt eines Shapes ein, geht das vor: So triffst du eine Ecke auch dann genau, wenn sie nicht auf gleicher Höhe liegt. Kanten und Hilfslinien ändern die Richtung dagegen nicht. Rechtecke, Ellipsen und Bögen ändern beide Schalter nicht. Die [Umschalt]-Taste wirkt unabhängig davon wie bisher.
 
 ## Ausrichten, Verteilen und Vervielfältigen
 

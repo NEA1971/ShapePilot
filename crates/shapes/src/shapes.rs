@@ -385,6 +385,67 @@ pub enum PointKind {
     Intersection,
     /// A connection point.
     Conn,
+    /// Somewhere on an edge or a curve.
+    Edge,
+    /// A corner of the box around a shape.
+    BoxCorner,
+    /// Somewhere on a side of the box around a shape.
+    BoxSide,
+    /// A handle for changing the size.
+    Handle,
+    /// Somewhere on a helper line going out from a shape.
+    Extension,
+    /// Where a line touches a curve.
+    Tangent,
+}
+
+impl PointKind {
+    /// Whether the kind is one place, not anywhere along a line.
+    pub fn is_point(self) -> bool {
+        !matches!(self, PointKind::Edge | PointKind::BoxSide | PointKind::Extension)
+    }
+}
+
+/// The nearest place on an outline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EdgeFoot {
+    pub at: P,
+    /// The straight edge it lies on; `None` on a curve.
+    pub edge: Option<(P, P)>,
+}
+
+/// The nearest point to `p` on the piece from `a` to `b`.
+fn foot_on(a: P, b: P, p: P) -> P {
+    let v = (b.0 - a.0, b.1 - a.1);
+    let l2 = v.0 * v.0 + v.1 * v.1;
+    if l2 < 1e-18 {
+        return a;
+    }
+    let f = (((p.0 - a.0) * v.0 + (p.1 - a.1) * v.1) / l2).clamp(0.0, 1.0);
+    (a.0 + v.0 * f, a.1 + v.1 * f)
+}
+
+/// The nearest point to `l` on the ellipse with the half axes `a`, `b` around the origin.
+fn foot_on_ellipse(a: f64, b: f64, l: P) -> P {
+    if a < 1e-9 || b < 1e-9 {
+        return foot_on((-a, -b), (a, b), l);
+    }
+    if (a - b).abs() < 1e-9 {
+        let r = l.0.hypot(l.1);
+        return if r < 1e-12 { (a, 0.0) } else { (l.0 / r * a, l.1 / r * a) };
+    }
+    let at = |t: f64| (a * t.cos(), b * t.sin());
+    let d = |t: f64| dist(at(t), l);
+    let step = std::f64::consts::TAU / 72.0;
+    let mut t = (0..72).map(|i| f64::from(i) * step).min_by(|x, y| d(*x).total_cmp(&d(*y))).unwrap_or(0.0);
+    // Narrow it down around the nearest of these (golden section).
+    let (mut lo, mut hi) = (t - step, t + step);
+    for _ in 0..60 {
+        let k = (hi - lo) * 0.381_966_011_250_105;
+        if d(lo + k) < d(hi - k) { hi -= k } else { lo += k }
+        t = (lo + hi) / 2.0;
+    }
+    at(t)
 }
 
 /// A handle of a selected shape.
@@ -1282,6 +1343,42 @@ impl Shape {
             }
         }
         v
+    }
+
+    /// The nearest place on the outline (of a group: on those of its members).
+    pub fn edge_foot(&self, p: P) -> Option<EdgeFoot> {
+        if self.kind == Kind::Group {
+            return self.leaves().iter().filter_map(|s| s.edge_foot(p)).min_by(|a, b| dist(a.at, p).total_cmp(&dist(b.at, p)));
+        }
+        if self.kind == Kind::Ellipse {
+            let at = self.to_page(foot_on_ellipse(self.w / 2.0, self.h / 2.0, self.to_local(p)));
+            return Some(EdgeFoot { at, edge: None });
+        }
+        let (edge, at) = self.segments().into_iter().map(|(a, b)| ((a, b), foot_on(a, b, p))).min_by(|a, b| dist(a.1, p).total_cmp(&dist(b.1, p)))?;
+        if self.kind == Kind::Arc
+            && let Some((c, r)) = self.circle()
+        {
+            // On the circle itself, not on the pieces it is drawn with (its ends stay ends).
+            let d = dist(p, c);
+            let q = if d > 1e-9 { (c.0 + (p.0 - c.0) / d * r, c.1 + (p.1 - c.1) / d * r) } else { at };
+            let at = if dist(q, at) <= r * 0.01 { q } else { at };
+            return Some(EdgeFoot { at, edge: None });
+        }
+        Some(EdgeFoot { at, edge: Some(edge) })
+    }
+
+    /// The circle an arc lies on: its centre and radius.
+    pub fn circle(&self) -> Option<(P, f64)> {
+        let pts: Vec<P> = self.pts.iter().map(|p| self.inner_to_page(*p)).collect();
+        match (self.kind, pts.as_slice()) {
+            (Kind::Arc, [a, m, b]) => circle3(*a, *m, *b),
+            _ => None,
+        }
+    }
+
+    /// The eight handles for the size on the page (a line: its two ends; a connector: none).
+    pub fn box_handles(&self) -> Vec<P> {
+        self.handles(0.0).into_iter().filter(|(h, _)| self.link.is_none() && matches!(h, Handle::Size(..) | Handle::LineEnd(_))).map(|x| x.1).collect()
     }
 
     /// Points to snap to, with their kind.

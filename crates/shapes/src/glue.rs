@@ -79,27 +79,49 @@ pub struct Glue {
     /// the middle of the third piece, a whole number a corner).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<f64>,
+    /// Glued to a place of the shape that is no connection point (a corner, a handle, anywhere on
+    /// its outline): from its middle along its own axes, in parts of half its width and height.
+    /// `point` is [`REF_POINT`] then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<P>,
+    /// The place lies on the outline and stays on it when the outline changes.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub edge: bool,
 }
 
 impl Glue {
+    /// Glued to the place `q` (on the page) of shape `s`; with `edge` always on its outline.
+    pub fn place(s: &Shape, q: P, edge: bool) -> Glue {
+        let l = s.to_local(q);
+        let part = |v: f64, half: f64| if half > 1e-9 { v / half } else { 0.0 };
+        Glue { at: Some((part(l.0, s.w / 2.0), part(l.1, s.h / 2.0))), edge, ..Glue::point(s.id, REF_POINT) }
+    }
+
+    /// Mirror the place when its shape is mirrored.
+    pub fn flip(&mut self, horizontal: bool) {
+        if let Some(p) = &mut self.at {
+            *p = if horizontal { (-p.0, p.1) } else { (p.0, -p.1) };
+        }
+    }
+
     /// Glued to connection point `point` of shape `shape`.
     pub fn point(shape: u64, point: usize) -> Glue {
-        Glue { shape, point, dynamic: false, line: None, on: None }
+        Glue { shape, point, dynamic: false, line: None, on: None, at: None, edge: false }
     }
 
     /// Glued to a guide or construction line.
     pub fn line(line: LineRef) -> Glue {
-        Glue { shape: 0, point: 0, dynamic: false, line: Some(line), on: None }
+        Glue { shape: 0, point: 0, dynamic: false, line: Some(line), on: None, at: None, edge: false }
     }
 
     /// Glued to the shape `shape` as a whole (the point nearest the other end is taken).
     pub fn dynamic(shape: u64, point: usize) -> Glue {
-        Glue { shape, point, dynamic: true, line: None, on: None }
+        Glue { shape, point, dynamic: true, line: None, on: None, at: None, edge: false }
     }
 
     /// Glued onto connector `shape` at place `on` along its way.
     pub fn on_link(shape: u64, on: f64) -> Glue {
-        Glue { shape, point: 0, dynamic: false, line: None, on: Some(on) }
+        Glue { shape, point: 0, dynamic: false, line: None, on: Some(on), at: None, edge: false }
     }
 }
 
@@ -535,6 +557,12 @@ pub fn glue_pos<'a>(shapes: &'a [Shape], g: &Glue) -> Option<(&'a Shape, P)> {
     if let Some(on) = g.on {
         return s.link.as_ref().map(|_| (s, point_on(&s.path(), on)));
     }
+    if let Some(f) = g.at {
+        let p = s.to_page((f.0 * s.w / 2.0, f.1 * s.h / 2.0));
+        let foot = if g.edge { s.edge_foot(p).map(|e| e.at) } else { None };
+        // On the outline already: exactly there.
+        return Some((s, foot.filter(|q| (q.0 - p.0).hypot(q.1 - p.1) > 1e-6).unwrap_or(p)));
+    }
     let p = match s.conn_points().get(g.point) {
         Some(p) => *p,
         None if g.dynamic => s.pin,
@@ -678,6 +706,115 @@ pub fn nearest_point(s: &Shape, toward: P) -> (P, usize) {
 /// The connection point at `p` of the topmost shape that is no connector and not in `skip`.
 pub fn glue_at(shapes: &[Shape], p: P, skip: &[u64]) -> Option<Glue> {
     shapes.iter().rev().filter(|s| s.link.is_none() && !skip.contains(&s.id)).find_map(|s| s.conn_points().iter().position(|q| near(*q, p)).map(|i| Glue::point(s.id, i)))
+}
+
+/// What a connector end may glue to besides connection points.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    pub vertices: bool,
+    pub handles: bool,
+    pub edges: bool,
+}
+
+/// The place of a shape (no connector, frame or dimension, not in `skip`) within `reach` of `p`
+/// where a connector end glues: corners and handles first, then the outline.
+pub fn place_at(shapes: &[Shape], p: P, reach: f64, which: Places, skip: &[u64]) -> Option<(Glue, P)> {
+    if which == Places::default() {
+        return None;
+    }
+    let mut spot: Option<(Glue, f64)> = None;
+    let mut edge: Option<(Glue, f64)> = None;
+    let d = |q: P| (q.0 - p.0).hypot(q.1 - p.1);
+    for s in shapes.iter().rev().filter(|s| s.link.is_none() && s.frame.is_none() && s.dim.is_none() && !skip.contains(&s.id)) {
+        let (x0, y0, x1, y1) = s.bounds();
+        if p.0 < x0 - reach || p.0 > x1 + reach || p.1 < y0 - reach || p.1 > y1 + reach {
+            continue;
+        }
+        if which.vertices {
+            for (q, _) in s.snap_points().into_iter().filter(|x| x.1 == crate::shapes::PointKind::End) {
+                if d(q) <= reach && spot.as_ref().is_none_or(|b| d(q) < b.1) {
+                    spot = Some((Glue::place(s, q, true), d(q)));
+                }
+            }
+        }
+        if which.handles {
+            for q in s.box_handles() {
+                if d(q) <= reach && spot.as_ref().is_none_or(|b| d(q) < b.1) {
+                    spot = Some((Glue::place(s, q, false), d(q)));
+                }
+            }
+        }
+        if which.edges
+            && let Some(f) = s.edge_foot(p)
+            && d(f.at) <= reach
+            && edge.as_ref().is_none_or(|b| d(f.at) < b.1)
+        {
+            edge = Some((Glue::place(s, f.at, true), d(f.at)));
+        }
+    }
+    let g = spot.or(edge)?.0;
+    let q = glue_pos(shapes, &g)?.1;
+    Some((g, q))
+}
+
+/// The nearest shape of `shapes` for a place at `q` (its outline decides), as glue there.
+pub fn place_near<'a>(shapes: impl Iterator<Item = &'a Shape>, q: P, edge: bool) -> Option<Glue> {
+    shapes
+        .filter(|s| s.link.is_none())
+        .filter_map(|s| s.edge_foot(q).map(|f| (s, (f.at.0 - q.0).hypot(f.at.1 - q.1))))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(s, _)| Glue::place(s, q, edge))
+}
+
+/// `shapes` with every glued place made a connection point of its shape, for formats that glue
+/// to connection points only; `None` if there is none.
+pub fn places_as_points(shapes: &[Shape]) -> Option<Vec<Shape>> {
+    let has = |g: &Option<Glue>| g.as_ref().is_some_and(|g| g.at.is_some());
+    if !shapes.iter().any(|s| s.link.as_ref().is_some_and(|l| has(&l.begin) || has(&l.end))) {
+        return None;
+    }
+    let mut v = shapes.to_vec();
+    for i in 0..v.len() {
+        for end in 0..2 {
+            let Some(g) = v[i].link.as_ref().and_then(|l| if end == 0 { l.begin.clone() } else { l.end.clone() }).filter(|g| g.at.is_some()) else { continue };
+            let Some((_, q)) = glue_pos(&v, &g) else { continue };
+            let Some(j) = v.iter().position(|s| s.id == g.shape) else { continue };
+            let n = match v[j].conn_points().iter().position(|x| near(*x, q)) {
+                Some(n) => n,
+                None => {
+                    let mut own = v[j].own_conn_points();
+                    let n = own.len();
+                    own.push(q);
+                    v[j].set_conn_page(&own);
+                    // The points of a group's members come after its own: they move up.
+                    for s in &mut v {
+                        if let Some(l) = s.link.as_mut() {
+                            for x in [&mut l.begin, &mut l.end].into_iter().flatten() {
+                                if x.shape == g.shape && x.line.is_none() && x.on.is_none() && x.at.is_none() && x.point >= n && x.point != REF_POINT {
+                                    x.point += 1;
+                                }
+                            }
+                        }
+                        for st in &mut s.stuck {
+                            if st.line.is_none() && st.to == g.shape && st.point >= n && st.point != REF_POINT {
+                                st.point += 1;
+                            }
+                        }
+                    }
+                    n
+                }
+            };
+            if let Some(l) = v[i].link.as_mut() {
+                let new = Some(Glue::point(g.shape, n));
+                if end == 0 {
+                    l.begin = new;
+                } else {
+                    l.end = new;
+                }
+            }
+        }
+    }
+    Some(v)
 }
 
 /// The topmost shape (no connector, not in `skip`) whose box holds `p`.

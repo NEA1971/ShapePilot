@@ -500,9 +500,7 @@ impl ShapeApp {
                 for pair in ids.chunks(2) {
                     for id in pair {
                         let mut on = toggles.contains(*id);
-                        let idle = crate::commands::NO_EFFECT.contains(id);
-                        let label = if idle { RichText::new(format!("{} *", tr(lang, id))).weak() } else { RichText::new(tr(lang, id)) };
-                        if ui.checkbox(&mut on, label).changed() {
+                        if ui.checkbox(&mut on, tr(lang, id)).changed() {
                             *flip = Some(*id);
                         }
                     }
@@ -537,12 +535,10 @@ impl ShapeApp {
             ui.label(tr(lang, "sg.strength"));
             ui.add(egui::Slider::new(&mut self.snap_px, 2.0..=50.0).suffix(" px"));
         });
-        ui.label(RichText::new(tr(lang, "sg.hint")).small().weak());
         head(ui, "glue");
         grid(ui, "sp_set_glue0", &["glue.enabled"], &mut flip, &self.toggles);
         ui.add_space(4.0);
         grid(ui, "sp_set_glue", &["glue.to_geometry", "glue.to_guides", "glue.to_handles", "glue.to_vertices", "glue.to_connection_points"], &mut flip, &self.toggles);
-        ui.label(RichText::new(tr(lang, "sg.hint")).small().weak());
         head(ui, "ext");
         grid(
             ui,
@@ -551,7 +547,31 @@ impl ShapeApp {
             &mut flip,
             &self.toggles,
         );
-        ui.label(RichText::new(tr(lang, "sg.hint")).small().weak());
+        ui.label(RichText::new(tr(lang, "sg.ext_hint")).small().weak());
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr(lang, "sg.iso"));
+            let mut drop = None;
+            let mut done = false;
+            for (i, a) in self.iso_angles.iter_mut().enumerate() {
+                let r = ui.add(egui::DragValue::new(a).range(0.0..=180.0).speed(1.0).max_decimals(1).suffix("°"));
+                done |= r.lost_focus() || r.drag_stopped();
+                if crate::widgets::icon_button(ui, "x", true).on_hover_text(tr(lang, "sg.iso_drop")).clicked() {
+                    drop = Some(i);
+                }
+                ui.add_space(4.0);
+            }
+            if let Some(i) = drop {
+                self.iso_angles.remove(i);
+            }
+            if done {
+                self.iso_angles = crate::snapext::tidy_angles(std::mem::take(&mut self.iso_angles));
+            }
+            if self.iso_angles.len() < crate::snapext::ISO_MAX && ui.button(tr(lang, "sg.iso_add")).clicked() {
+                // The first free one in steps of 15°.
+                let free = (0..180).step_by(15).map(|a| a as f32).find(|a| !self.iso_angles.iter().any(|b| (a - b).abs() < 0.01));
+                self.iso_angles.push(free.unwrap_or(1.0));
+            }
+        });
         if let Some(id) = flip {
             self.run(id);
         }

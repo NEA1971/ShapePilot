@@ -369,6 +369,12 @@ impl ShapeApp {
             if let Some(link) = &mut s.link {
                 for g in [&mut link.begin, &mut link.end] {
                     let Some(x) = g.as_mut().filter(|g| ids.contains(&g.shape) && g.line.is_none() && g.on.is_none()) else { continue };
+                    if x.at.is_some() {
+                        // A place: on the nearest of the new outlines.
+                        let q = crate::glue::glue_pos(old, x).map(|p| moved.iter().find(|m| near(m.0, p.1)).map_or(p.1, |m| m.1));
+                        *g = q.and_then(|q| crate::glue::place_near(now.iter(), q, x.edge));
+                        continue;
+                    }
                     if x.dynamic {
                         // It looks for its place itself, as long as there is one.
                         if !is.iter().any(|(i, v)| *i == x.shape && !v.is_empty()) {

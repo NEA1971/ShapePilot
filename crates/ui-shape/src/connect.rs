@@ -59,8 +59,9 @@ impl ShapeApp {
     }
 
     /// What a connector end at `p` glues to (the other end at `toward`), and where the end goes:
-    /// a connection point; else a guide or construction line it lies on; else, with `dynamic`, the
-    /// shape it lies on (the end goes to the point nearest `toward`).
+    /// a connection point; else a corner, handle or edge near it, if switched on; else a guide or
+    /// construction line it lies on; else, with `dynamic` (placed by hand), the shape it lies on
+    /// (the end goes to the point nearest `toward`).
     fn end_glue(&self, p: P, toward: P, skip: &[u64], dynamic: bool) -> (Option<Glue>, P) {
         if !self.toggles.contains("glue.enabled") {
             return (None, p);
@@ -73,6 +74,22 @@ impl ShapeApp {
             && let Some(g) = glue::glue_at(&self.shapes, p, skip)
         {
             return (Some(g), p);
+        }
+        let on = |t: &str| self.toggles.contains(t);
+        let places = glue::Places { vertices: on("glue.to_vertices"), handles: on("glue.to_handles"), edges: on("glue.to_geometry") };
+        if places != glue::Places::default() {
+            // By hand within reach, a connection point still first; else only right on it.
+            let reach = if dynamic { self.snap_reach() } else { 1e-3 };
+            if dynamic && on("glue.to_connection_points") {
+                let near = self.shapes.iter().rev().filter(|s| s.link.is_none() && s.frame.is_none() && !skip.contains(&s.id)).flat_map(|s| s.conn_points().into_iter().enumerate().map(|(i, q)| (s.id, i, q)));
+                let d = |q: P| (q.0 - p.0).hypot(q.1 - p.1);
+                if let Some((id, i, q)) = near.filter(|x| d(x.2) <= reach).min_by(|a, b| d(a.2).total_cmp(&d(b.2))) {
+                    return (Some(Glue::point(id, i)), q);
+                }
+            }
+            if let Some((g, q)) = glue::place_at(&self.shapes, p, reach, places, skip) {
+                return (Some(g), q);
+            }
         }
         // Onto another connector (its corners, else its pieces): only when an end is placed by hand.
         if dynamic

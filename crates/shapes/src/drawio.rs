@@ -700,18 +700,31 @@ impl Pager<'_> {
             let (p, q) = self.cell_box(cell?)?;
             Some((p.0 + fx * (q.0 - p.0), p.1 + fy * (q.1 - p.1)))
         };
-        let fa = fixed("exitX", "exitY", c.source.as_ref());
-        let fb = fixed("entryX", "entryY", c.target.as_ref());
+        let fa = fixed("exitX", "exitY", c.source.as_ref()).map(|p| (p, st.get("exitPerimeter") != Some("0")));
+        let fb = fixed("entryX", "entryY", c.target.as_ref()).map(|p| (p, st.get("entryPerimeter") != Some("0")));
         let mut glued = 0usize;
-        let mut end = |e: Option<(usize, u64, bool)>, loose: Option<P>, toward: P, fix: Option<P>| -> (Option<P>, Option<Glue>) {
+        let mut end = |e: Option<(usize, u64, bool)>, loose: Option<P>, toward: P, fix: Option<(P, bool)>| -> (Option<P>, Option<Glue>) {
             let Some((k, _, top)) = e else { return (loose, None) };
             let t = &shapes[k];
             let (p, n) = match fix {
-                Some(f) => {
+                Some((f, perimeter)) => {
+                    // Given in the box before it is turned.
+                    let f = t.to_page((f.0 - t.pin.0, f.1 - t.pin.1));
+                    let foot = t.edge_foot(f).map(|e| e.at);
+                    let f = if perimeter { foot.unwrap_or(f) } else { f };
+                    // Files give these parts with few digits.
+                    let near = (0.006 * t.w.max(t.h)).max(0.3);
                     let pts = t.conn_points();
                     match pts.iter().enumerate().min_by(|a, b| dist(*a.1, f).total_cmp(&dist(*b.1, f))) {
-                        Some((n, q)) => (*q, n),
-                        None => crate::glue::nearest_point(t, toward),
+                        Some((n, q)) if dist(*q, f) <= near => (*q, n),
+                        // Not at a connection point: glued right there.
+                        _ => {
+                            let edge = foot.is_some_and(|q| dist(q, f) <= near);
+                            let g = Glue::place(t, f, edge);
+                            let p = crate::glue::glue_pos(std::slice::from_ref(t), &g).map_or(f, |x| x.1);
+                            glued += 1;
+                            return (Some(p), Some(g));
+                        }
                     }
                 }
                 None => crate::glue::nearest_point(t, toward),
@@ -1124,6 +1137,11 @@ fn f(v: f64) -> String {
     if s == "-0" { "0".into() } else { s }
 }
 
+/// A part of a size (0 to 1), fine enough for large shapes.
+fn part(v: f64) -> String {
+    if v.is_finite() { format!("{}", (v.clamp(0.0, 1.0) * 1e6).round() / 1e6) } else { "0".into() }
+}
+
 fn style_text(s: &Shape, st: &mut String) {
     let t = &s.style.text;
     st.push_str(&format!("fontColor={};fontSize={};", hex(t.color), f(t.size_pt / 0.72)));
@@ -1273,10 +1291,12 @@ fn write_edge(o: &mut Out<'_>, s: &Shape, parent: &str, origin: (f64, f64), shap
         let Some(t) = shapes.iter().find(|t| t.id == g.shape) else { return };
         let Some(cell) = o.cell_of.get(&t.id) else { return };
         term.push_str(&format!(" {key}=\"{cell}\""));
-        if !g.dynamic && t.angle.abs() < 1e-6 && t.w > 1e-9 && t.h > 1e-9 {
-            let fx = (at.0 - (t.pin.0 - t.w / 2.0)) / t.w;
-            let fy = ((t.pin.1 + t.h / 2.0) - at.1) / t.h;
-            st.push_str(&format!("{x}={};{y}={};{x0}Perimeter=0;", f(fx.clamp(0.0, 1.0)), f(fy.clamp(0.0, 1.0)), x0 = &x[..x.len() - 1]));
+        if !g.dynamic && t.w > 1e-9 && t.h > 1e-9 {
+            // In the box of the shape as it is before it is turned.
+            let l = t.to_local(at);
+            let fx = l.0 / t.w + 0.5;
+            let fy = 0.5 - l.1 / t.h;
+            st.push_str(&format!("{x}={};{y}={};{x0}Perimeter=0;", part(fx), part(fy), x0 = &x[..x.len() - 1]));
         }
     };
     if let Some(l) = &s.link {

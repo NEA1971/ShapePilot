@@ -73,6 +73,11 @@ pub fn kind_text(k: PointKind) -> &'static str {
         PointKind::Center => "snapk.center",
         PointKind::Intersection => "snapk.cross",
         PointKind::Conn => "snapk.conn",
+        PointKind::Edge => "snapk.edge",
+        PointKind::BoxCorner | PointKind::BoxSide => "snapk.box",
+        PointKind::Handle => "snapk.handle",
+        PointKind::Extension => "snapk.ext",
+        PointKind::Tangent => "snapk.tangent",
     }
 }
 
@@ -300,7 +305,8 @@ impl ShapeApp {
     }
 
     /// The best shape snap point near `raw` within `reach` mm: corners/ends (snap.to_vertices),
-    /// middles and centres (snap.to_geometry), crossings (snap.to_intersections).
+    /// middles and centres (snap.to_geometry), crossings (snap.to_intersections), box corners,
+    /// handles and the points of shape extensions. Edges: [`ShapeApp::snap_along`].
     pub(crate) fn snap_to_shapes(&self, raw: (f32, f32), reach: f32, exclude: &[u64]) -> Option<((f32, f32), PointKind)> {
         // Dimensions are measured between points of shapes: these always count then.
         let dim = self.dims.tool.is_some();
@@ -308,9 +314,6 @@ impl ShapeApp {
         let geo = dim || self.toggles.contains("snap.to_geometry");
         let cross = self.toggles.contains("snap.to_intersections");
         let conn = self.toggles.contains("snap.to_connection_points");
-        if !(ends || geo || cross || conn) {
-            return None;
-        }
         let r = p64(raw);
         let reach = f64::from(reach);
         let near: Vec<&Shape> = self
@@ -335,7 +338,7 @@ impl ShapeApp {
                     PointKind::End => ends,
                     PointKind::Mid | PointKind::Center => geo,
                     PointKind::Intersection => cross,
-                    PointKind::Conn => conn,
+                    _ => conn,
                 };
                 if on {
                     offer(p, k);
@@ -356,6 +359,7 @@ impl ShapeApp {
                 }
             }
         }
+        self.offer_more_points(r, reach, exclude, &mut offer);
         best.map(|(p, k, _)| (p32(p), k))
     }
 
@@ -684,9 +688,10 @@ impl ShapeApp {
                         let (delta, free) = match self.snap_on_delta(orig, &self.sel, raw_delta, self.snap_reach()) {
                             Some((d, on_shape)) => (d, on_shape),
                             None => {
-                                let (sp, _, kind) = self.snap_full(p32(moved), &self.snap_exclude());
+                                let (sp, _, kind, rays) = self.snap_all(p32(moved), &self.snap_exclude());
+                                self.canvas.snap_rays = rays;
                                 let at = p64(sp);
-                                ((at.0 - base.0, at.1 - base.1), kind.is_some())
+                                ((at.0 - base.0, at.1 - base.1), kind.is_some_and(PointKind::is_point))
                             }
                         };
                         // Shift: only across or only up, as the pointer went most.
@@ -1546,6 +1551,14 @@ impl ShapeApp {
             _ => {}
         }
         self.paint_glue(painter, &crate::connect::screen(v, center));
+        // Helper lines the pointer snapped to.
+        for (a, b) in &self.canvas.snap_rays {
+            let line = [*a, *b].map(|p| {
+                let s = v.to_screen(center, p32(p));
+                pos2(s.0, s.1)
+            });
+            painter.extend(EShape::dashed_line(&line, Stroke::new(1.2, Color32::from_rgb(200, 70, 30)), 6.0, 4.0));
+        }
         // Kind of snap point next to the pointer.
         if let (Some(k), Some(c)) = (self.canvas.snap_kind, self.canvas.cursor) {
             let s = v.to_screen(center, c);
@@ -1573,7 +1586,7 @@ impl ShapeApp {
     /// shape the pointer snaps to goes first.
     pub(crate) fn keep_direction(&self, from: shapes::P, c: shapes::P) -> shapes::P {
         match self.direction_step() {
-            Some(step) if self.canvas.snap_kind.is_none() => {
+            Some(step) if !self.canvas.snap_kind.is_some_and(PointKind::is_point) => {
                 let d = (c.0 - from.0, c.1 - from.1);
                 let v = in_steps(d, d, step);
                 (from.0 + v.0, from.1 + v.1)
