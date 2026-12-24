@@ -921,7 +921,8 @@ fn paint_vector(painter: &egui::Painter, s: &Shape, pic: &crate::media::Picture,
 /// their widths times `k`, with opacity `own`.
 pub(crate) fn paint_vec(painter: &egui::Painter, pieces: &[cadcraft_shapes::vecpic::Piece], a: Pos2, [ex, ey]: [egui::Vec2; 2], k: f32, own: f32, exact: bool) {
     let at = |q: &[f32; 2]| a + ex * q[0] + ey * q[1];
-    let clip = painter.clip_rect().expand(4.0);
+    // Page view and print paint with an empty clip: nothing is out of sight there.
+    let clip = Some(painter.clip_rect()).filter(|c| c.is_positive()).map(|c| c.expand(4.0));
     let col = |p: &cadcraft_shapes::vecpic::Piece| Color32::from_rgba_unmultiplied(p.color[0], p.color[1], p.color[2], (f32::from(p.alpha) * own) as u8);
     let mut areas = egui::epaint::Mesh::default();
     for q in pieces {
@@ -948,7 +949,7 @@ pub(crate) fn paint_vec(painter: &egui::Painter, pieces: &[cadcraft_shapes::vecp
                         pts.push(x);
                     }
                 }
-                if !exact && !r.expand(w).intersects(clip) {
+                if !exact && clip.is_some_and(|c| !r.expand(w).intersects(c)) {
                     continue;
                 }
                 if pts.len() < 2 {

@@ -326,7 +326,7 @@ Ab 5000 Objekten empfiehlt das Fenster das feste Bild, weil ShapePilot damit sch
 
 - **Ebenen** werden Ebenen gleichen Namens. Gibt es eine solche schon, kommen die Shapes dorthin.
 - **Blöcke** werden Gruppen mit dem Namen des Blocks, ihre **Attribute** Shape-Daten.
-- **Maße** werden ShapePilot-Maße, wenn die Zeichnung im Maßstab der Seite eingefügt wird und ShapePilot die Maßart kennt. Sie hängen noch nicht an Shapes. Alle anderen werden Linien und Text. Von Hand eingetragene Maßzahlen bleiben erhalten.
+- **Maße** werden ShapePilot-Maße, wenn die Zeichnung im Maßstab der Seite eingefügt wird und ShapePilot die Maßart kennt. Treffen ihre Punkte Ecken, Mitten oder Mittelpunkte der eingefügten Shapes, hängen sie daran und gehen mit. Alle anderen werden Linien und Text. Von Hand eingetragene Maßzahlen bleiben erhalten.
 - **Endlose Linien** werden Konstruktionslinien der Seite.
 
 3D-Körper, Bilder, die nur neben der CAD-Datei liegen, und Verweise auf andere Zeichnungen fehlen. Eine Meldung nach dem Einfügen nennt, was ausgelassen wurde. Fehlt eine CAD-Schrift auf deinem Rechner, sehen Texte etwas anders aus.

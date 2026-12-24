@@ -808,6 +808,19 @@ mod tests {
         a.insert_cad();
         let p = a.shapes.last().expect("picture");
         assert!(p.image.as_ref().is_some_and(|i| i.id.ends_with(".spv")) && p.pin == (50.0, 60.0) && p.w > 35.0 && p.w < 45.0, "{p:?}");
+        // Its lines are there on the screen's way to paper (page view, print on Windows) and in the PDF.
+        a.shapes = a.shapes.split_off(a.shapes.len() - 1);
+        for exact in [false, true] {
+            let ctx = egui::Context::default();
+            let mut n = 0;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let out = a.capture_page_at(ui.ctx(), 0, crate::output::ColorMode::Color, 1, 4.0, exact).1;
+                n = out.iter().filter(|s| matches!(&s.shape, egui::Shape::Path(p) if p.stroke.width > 0.0)).count();
+                n += out.iter().filter(|s| matches!(s.shape, egui::Shape::LineSegment { .. })).count();
+            });
+            out.textures_delta.clear();
+            assert!(n >= 8, "exact {exact}: {n}");
+        }
         // It is saved with the drawing.
         let bytes = crate::doc::write(&a.drawing()).expect("written");
         assert!(crate::doc::read(&bytes).is_ok());
