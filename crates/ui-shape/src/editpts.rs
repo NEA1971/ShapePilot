@@ -160,15 +160,10 @@ impl ShapeApp {
     pub(crate) fn pt_constrain(&self, start: &[shapes::P], idx: usize, c: shapes::P, shift: bool) -> shapes::P {
         let before = if idx > 0 { start.get(idx - 1) } else { start.get(idx + 1) };
         let Some(b) = before.copied() else { return c };
-        let step = if shift {
-            45.0
-        } else if self.toggles.contains("draw.ortho") {
-            90.0
-        } else if self.toggles.contains("draw.polar") {
-            f64::from(self.polar_step.max(1))
-        } else {
-            return c;
-        };
+        if !shift {
+            return self.keep_direction(b, c);
+        }
+        let step: f64 = 45.0;
         let (dx, dy) = (c.0 - b.0, c.1 - b.1);
         let len = dx.hypot(dy);
         let ang = (dy.atan2(dx).to_degrees() / step).round() * step;

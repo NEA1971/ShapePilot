@@ -425,19 +425,7 @@ impl ShapeApp {
             let u = along((0.0, 0.0), 1.0, a);
             return along(from, (c.0 - from.0) * u.0 + (c.1 - from.1) * u.1, a);
         }
-        if !w.directed() || self.canvas.snap_kind.is_some() {
-            return c;
-        }
-        let step = if self.toggles.contains("draw.ortho") {
-            90.0
-        } else if self.toggles.contains("draw.polar") {
-            f64::from(self.polar_step.max(1))
-        } else {
-            return c;
-        };
-        let a = (angle(from, c) / step).round() * step;
-        let u = along((0.0, 0.0), 1.0, a);
-        along(from, (c.0 - from.0) * u.0 + (c.1 - from.1) * u.1, a)
+        if w.directed() { self.keep_direction(from, c) } else { c }
     }
 
     /// The value a typed entry gives for the step at work.

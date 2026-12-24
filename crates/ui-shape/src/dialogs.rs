@@ -500,7 +500,9 @@ impl ShapeApp {
                 for pair in ids.chunks(2) {
                     for id in pair {
                         let mut on = toggles.contains(*id);
-                        if ui.checkbox(&mut on, tr(lang, id)).changed() {
+                        let idle = crate::commands::NO_EFFECT.contains(id);
+                        let label = if idle { RichText::new(format!("{} ({})", tr(lang, id), tr(lang, "toggle.idle"))).weak() } else { RichText::new(tr(lang, id)) };
+                        if ui.checkbox(&mut on, label).changed() {
                             *flip = Some(*id);
                         }
                     }

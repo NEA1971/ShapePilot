@@ -1059,3 +1059,72 @@ fn the_command_line_by_keyboard_and_mouse() {
     typed(&mut h, "x");
     assert!(h.app.cmd.input.is_empty());
 }
+
+fn drag_mm(h: &mut H, a: P, b: P) {
+    h.pause();
+    let (p, q) = (h.at(a), h.at(b));
+    h.frame(vec![Event::PointerMoved(p)]);
+    h.button(p, true, Modifiers::NONE);
+    for i in 1..=8 {
+        h.frame(vec![Event::PointerMoved(p + (q - p) * (i as f32 / 8.0))]);
+    }
+    h.button(q, false, Modifiers::NONE);
+    h.frame(vec![]);
+}
+
+/// Ortho and Polar while drawing and moving with the mouse (1.22.4).
+#[test]
+fn ortho_and_polar_with_the_mouse() {
+    let mut h = H::new();
+    let near = |a: P, b: P| (a.0 - b.0).hypot(a.1 - b.1) < 1e-3;
+    h.app.toggles.insert("draw.ortho".into());
+    // A line runs exactly across or up, wherever the pointer is.
+    h.app.run("draw.line");
+    drag_mm(&mut h, (20.0, 20.0), (60.0, 27.0));
+    let (a, b) = h.app.shapes[0].ends();
+    assert!(near(a, (20.0, 20.0)) && (b.1 - 20.0).abs() < 1e-3 && b.0 > 55.0, "{a:?} {b:?}");
+    // So do the pieces of a polyline.
+    h.app.run("draw.polyline");
+    for p in [(20.0, 60.0), (50.0, 66.0), (44.0, 90.0)] {
+        let p = h.at(p);
+        h.click(p);
+    }
+    press(&mut h, egui::Key::Enter);
+    let v = h.app.shapes[1].path();
+    assert!((v[0].1 - v[1].1).abs() < 1e-3 && (v[1].0 - v[2].0).abs() < 1e-3, "{v:?}");
+    // Moving: a rectangle keeps its height on the page.
+    let id = h.add(Shape::from_drag(0, Kind::Rect, (100.0, 20.0), (120.0, 30.0)));
+    let at = |h: &H| h.app.shapes.iter().find(|s| s.id == id).map_or((0.0, 0.0), |s| s.pin);
+    drag_mm(&mut h, (110.0, 25.0), (140.0, 34.0));
+    assert!((at(&h).1 - 25.0).abs() < 1e-3 && at(&h).0 > 135.0, "{:?}", at(&h));
+    // By Polar in steps; both off: anywhere.
+    h.app.toggles.remove("draw.ortho");
+    h.app.toggles.insert("draw.polar".into());
+    h.app.polar_step = 45;
+    let from = at(&h);
+    drag_mm(&mut h, from, (from.0 + 30.0, from.1 + 24.0));
+    let d = (at(&h).0 - from.0, at(&h).1 - from.1);
+    assert!((d.0 - d.1).abs() < 1e-3 && d.0 > 20.0, "{d:?}");
+    h.app.toggles.remove("draw.polar");
+    let from = at(&h);
+    drag_mm(&mut h, from, (from.0 + 30.0, from.1 + 10.0));
+    let d = (at(&h).0 - from.0, at(&h).1 - from.1);
+    assert!((d.0 - 30.0).abs() < 3.0 && (d.1 - 10.0).abs() < 3.0, "{d:?}");
+}
+
+/// A point of a shape goes before Ortho; a rectangle is not bent by it.
+#[test]
+fn points_of_shapes_go_before_ortho() {
+    let mut h = H::new();
+    h.app.toggles.insert("draw.ortho".into());
+    h.app.toggles.insert("snap.to_vertices".into());
+    h.add(Shape::from_drag(0, Kind::Rect, (100.0, 50.0), (130.0, 70.0)));
+    h.app.run("draw.line");
+    drag_mm(&mut h, (20.0, 40.0), (100.2, 50.2));
+    let b = h.app.shapes[1].ends().1;
+    assert!((b.0 - 100.0).abs() < 1e-3 && (b.1 - 50.0).abs() < 1e-3, "{b:?}");
+    h.app.run("draw.rectangle");
+    drag_mm(&mut h, (20.0, 100.0), (60.0, 120.0));
+    let s = &h.app.shapes[2];
+    assert!(s.w > 35.0 && s.h > 15.0);
+}

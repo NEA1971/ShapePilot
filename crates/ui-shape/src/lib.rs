@@ -1969,8 +1969,12 @@ impl ShapeApp {
                 *clicked = Some(settings.to_string());
                 ui.close();
             }
-            ui.add_space(2.0);
-            ui.label(egui::RichText::new(tr(lang, "toggle.dev_hint")).small().weak());
+            let idle: Vec<&str> = std::iter::once(&id).chain(commands::toggle_options(id)).filter(|o| commands::NO_EFFECT.contains(o)).map(|o| tr(lang, o)).collect();
+            if !idle.is_empty() {
+                ui.add_space(2.0);
+                ui.set_max_width(320.0);
+                ui.label(egui::RichText::new(format!("{}: {}", tr(lang, "toggle.idle_list"), idle.join(", "))).small().weak());
+            }
         });
     }
 

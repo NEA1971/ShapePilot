@@ -145,17 +145,19 @@ Konstruktionslinien verschiebst du durch Ziehen; ein Doppelklick öffnet ihre Ei
 **Fangen** lässt den Mauszeiger auf besonderen Punkten einrasten, **Kleben** verbindet Shapes und Verbinder dauerhaft mit dem Ziel, sodass sie mitgehen. Beides stellst du unter **Extras › Ausrichten und Kleben…** ein, die wichtigsten Schalter stehen auch in **Extras › Ausrichten** und in der Statusleiste:
 
 - **Fangen** ([F3]) schaltet das Fangen insgesamt ein oder aus.
-- **Fangen an:** Linealteilungen, Raster ([F9]), Ausrichtungsrahmen, Shape-Erweiterungen, Shape-Geometrie, Führungslinien, Konstruktionslinien, Schnittpunkte, Shape-Griffe, Eckpunkte, Verbindungspunkte.
-- **Kleben an:** Shape-Geometrie, Führungslinien, Shape-Griffe, Eckpunkte, Verbindungspunkte.
-- **Shape-Erweiterungen** sind gedachte Linien, die von Shapes ausgehen: Tangenten an Kurven, Segment-End- und -Mittelpunkte, lineare Verlängerungen, Verlängerungen des Ausrichtungsrahmens, Mittelachsen, waagerechte und senkrechte Linien durch Endpunkte, Mittelpunkte von Ellipsen sowie isometrische Linien in bis zu zehn frei wählbaren Winkeln.
+- **Fangen an:** Linealteilungen, Raster ([F9]), Shape-Geometrie, Führungslinien, Konstruktionslinien, Schnittpunkte, Eckpunkte, Verbindungspunkte.
+- **Kleben an:** Führungslinien und Verbindungspunkte. Lässt du ein Verbinderende auf der Fläche eines Shapes los, klebt es am ganzen Shape.
+- **Noch ohne Wirkung** sind einige Schalter, die ShapePilot schon anzeigt: Fangen an Ausrichtungsrahmen, Shape-Griffen und Shape-Erweiterungen (mit allen ihren Unterpunkten) sowie Kleben an Shape-Geometrie, Shape-Griffen und Eckpunkten. In den Einstellungen sind sie so gekennzeichnet.
 - **Fangstärke:** wie nah der Zeiger einem Punkt kommen muss, damit er einrastet.
 
 Ist der Zeiger gefangen, wird die Koordinate in der Statusleiste rot.
 
 ### Ortho und Winkelfang
 
-- **Ortho** ([F8]): Zeichnen und Verschieben nur waagerecht oder senkrecht.
-- **Winkelfang** ([F10]): Linien rasten in festen Winkelschritten ein – 5°, 15°, 30°, 45° oder 90°; die Schrittweite wählst du per Rechtsklick auf den Schalter in der Statusleiste.
+- **Ortho** ([F8]): Linien und Polylinien zeichnen, Linienenden ziehen und Shapes verschieben nur waagerecht oder senkrecht.
+- **Winkelfang** ([F10]): dasselbe in festen Winkelschritten – 5°, 15°, 30°, 45° oder 90°; die Schrittweite wählst du per Rechtsklick auf den Schalter in der Statusleiste.
+
+Sind beide an, gilt Ortho. Rastet der Mauszeiger an einem Punkt eines Shapes ein, geht das vor: So triffst du eine Ecke auch dann genau, wenn sie nicht auf gleicher Höhe liegt. Rechtecke, Ellipsen und Bögen ändern beide Schalter nicht. Die [Umschalt]-Taste wirkt unabhängig davon wie bisher.
 
 ## Ausrichten, Verteilen und Vervielfältigen
 

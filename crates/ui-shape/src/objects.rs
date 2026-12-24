@@ -663,7 +663,11 @@ impl ShapeApp {
             match d {
                 ObjDrag::Draw { kind, a, .. } => {
                     if let Some(c) = cursor {
-                        let b = if mods.shift { constrain(kind, a, c) } else { c };
+                        let b = match kind {
+                            _ if mods.shift => constrain(kind, a, c),
+                            Kind::Line => self.keep_direction(a, c),
+                            _ => c,
+                        };
                         self.obj_drag = Some(ObjDrag::Draw { kind, a, b });
                     }
                 }
@@ -676,19 +680,23 @@ impl ShapeApp {
                         let raw_delta = (r.0 - grab.0, r.1 - grab.1);
                         // A connection point of the moved shapes landing on one of another shape
                         // snaps on (and sticks there when dropped); otherwise the reference point snaps.
-                        let delta = match self.snap_on_delta(orig, &self.sel, raw_delta, self.snap_reach()) {
-                            Some(d) => d,
+                        // `free`: it landed on a point of a shape, which goes before Ortho and Polar.
+                        let (delta, free) = match self.snap_on_delta(orig, &self.sel, raw_delta, self.snap_reach()) {
+                            Some((d, on_shape)) => (d, on_shape),
                             None => {
-                                let (sp, _, _) = self.snap_full(p32(moved), &self.snap_exclude());
+                                let (sp, _, kind) = self.snap_full(p32(moved), &self.snap_exclude());
                                 let at = p64(sp);
-                                (at.0 - base.0, at.1 - base.1)
+                                ((at.0 - base.0, at.1 - base.1), kind.is_some())
                             }
                         };
                         // Shift: only across or only up, as the pointer went most.
                         let delta = if mods.shift {
                             if raw_delta.0.abs() >= raw_delta.1.abs() { (delta.0, 0.0) } else { (0.0, delta.1) }
                         } else {
-                            delta
+                            match self.direction_step() {
+                                Some(step) if !free => in_steps(delta, raw_delta, step),
+                                _ => delta,
+                            }
                         };
                         let at = (base.0 + delta.0, base.1 + delta.1);
                         // Only the moved shapes change here; what is glued to them follows after the frame.
@@ -716,7 +724,12 @@ impl ShapeApp {
                             Handle::Bend => self.bend_link(&mut s, c),
                             Handle::Piece(k) => crate::glue::move_piece(&mut s, usize::from(k), c),
                             Handle::Corner(k) => crate::glue::move_corner(&mut s, usize::from(k), c, mods.command || mods.ctrl),
-                            Handle::LineEnd(e) => s.move_end(e, if mods.shift { constrain(Kind::Line, o.ends().0, c) } else { c }),
+                            Handle::LineEnd(e) => {
+                                // From the end that stays.
+                                let (a, b) = o.ends();
+                                let to = if mods.shift { constrain(Kind::Line, a, c) } else { self.keep_direction(if e == 0 { b } else { a }, c) };
+                                s.move_end(e, to);
+                            }
                             Handle::Rotate => {
                                 // Turn around the reference point by as much as the pointer turned
                                 // around it since the handle was taken.
@@ -925,6 +938,7 @@ impl ShapeApp {
                     // Shift: 45° steps from the last point.
                     let c = match self.click_pts.last() {
                         Some(l) if mods.shift => constrain(Kind::Line, *l, c),
+                        Some(l) if kind == Kind::Poly => self.keep_direction(*l, c),
                         _ => c,
                     };
                     self.click_tool(kind, c, resp.double_clicked());
@@ -1421,6 +1435,12 @@ impl ShapeApp {
         if !self.click_pts.is_empty() {
             let mut pts = self.click_pts.clone();
             if let Some(c) = self.canvas.cursor.map(p64) {
+                // As the click will put it.
+                let c = match pts.last() {
+                    Some(l) if painter.ctx().input(|i| i.modifiers.shift) => constrain(Kind::Line, *l, c),
+                    Some(l) if self.draw_tool == Some(Kind::Poly) => self.keep_direction(*l, c),
+                    _ => c,
+                };
                 pts.push(c);
             }
             let line: Vec<Pos2> = match (self.draw_tool, pts.as_slice()) {
@@ -1534,6 +1554,39 @@ impl ShapeApp {
             painter.galley(p, galley, Color32::WHITE);
         }
     }
+}
+
+impl ShapeApp {
+    /// The step of the directions allowed by Ortho (F8) or else Polar (F10), in degrees.
+    pub(crate) fn direction_step(&self) -> Option<f64> {
+        if self.toggles.contains("draw.ortho") {
+            Some(90.0)
+        } else if self.toggles.contains("draw.polar") {
+            Some(f64::from(self.polar_step.max(1)))
+        } else {
+            None
+        }
+    }
+
+    /// Where a line from `from` towards the pointer at `c` goes by Ortho and Polar. A point of a
+    /// shape the pointer snaps to goes first.
+    pub(crate) fn keep_direction(&self, from: shapes::P, c: shapes::P) -> shapes::P {
+        match self.direction_step() {
+            Some(step) if self.canvas.snap_kind.is_none() => {
+                let d = (c.0 - from.0, c.1 - from.1);
+                let v = in_steps(d, d, step);
+                (from.0 + v.0, from.1 + v.1)
+            }
+            _ => c,
+        }
+    }
+}
+
+/// The part of `d` in the direction nearest to that of `by` out of steps of `step` degrees.
+fn in_steps(d: shapes::P, by: shapes::P, step: f64) -> shapes::P {
+    let u = crate::cmdwords::along((0.0, 0.0), 1.0, (by.1.atan2(by.0).to_degrees() / step).round() * step);
+    let len = d.0 * u.0 + d.1 * u.1;
+    (len * u.0, len * u.1)
 }
 
 /// Square/circle or 45° steps with Shift while drawing.

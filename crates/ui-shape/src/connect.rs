@@ -157,8 +157,8 @@ impl ShapeApp {
 
     /// While shapes are moved by `delta` (from their places in `orig`): the move that puts one of
     /// their connection points exactly on one of another shape, or else on a guide or
-    /// construction line, if one is within `reach` mm.
-    pub(crate) fn snap_on_delta(&self, orig: &[Shape], moving: &[u64], delta: P, reach: f64) -> Option<P> {
+    /// construction line, if one is within `reach` mm; and whether it is a point of a shape.
+    pub(crate) fn snap_on_delta(&self, orig: &[Shape], moving: &[u64], delta: P, reach: f64) -> Option<(P, bool)> {
         if !self.toggles.contains("snap.enabled") {
             return None;
         }
@@ -187,6 +187,7 @@ impl ShapeApp {
                 }
             }
         }
+        let on_shape = best.is_some();
         if best.is_none() && self.toggles.contains("snap.to_guides") {
             for (_, l) in glue::page_lines(&self.page) {
                 for o in &own {
@@ -199,7 +200,7 @@ impl ShapeApp {
                 }
             }
         }
-        best.map(|b| b.0)
+        best.map(|b| (b.0, on_shape))
     }
 
     /// How far (mm) snapping reaches at the current zoom.
@@ -212,7 +213,7 @@ impl ShapeApp {
     pub(crate) fn snap_on_dropped(&mut self, id: u64) {
         let reach = self.snap_reach();
         let orig = self.shapes.clone();
-        if let Some(d) = self.snap_on_delta(&orig, &[id], (0.0, 0.0), reach)
+        if let Some((d, _)) = self.snap_on_delta(&orig, &[id], (0.0, 0.0), reach)
             && let Some(s) = self.shapes.iter_mut().find(|s| s.id == id)
         {
             s.shift(d);
