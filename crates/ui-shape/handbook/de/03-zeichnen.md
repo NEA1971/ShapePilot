@@ -147,7 +147,7 @@ Konstruktionslinien verschiebst du durch Ziehen; ein Doppelklick öffnet ihre Ei
 - **Fangen** ([F3]) schaltet das Fangen insgesamt ein oder aus.
 - **Fangen an:** Linealteilungen, Raster ([F9]), Shape-Geometrie, Führungslinien, Konstruktionslinien, Schnittpunkte, Eckpunkte, Verbindungspunkte.
 - **Kleben an:** Führungslinien und Verbindungspunkte. Lässt du ein Verbinderende auf der Fläche eines Shapes los, klebt es am ganzen Shape.
-- **Noch ohne Wirkung** sind einige Schalter, die ShapePilot schon anzeigt: Fangen an Ausrichtungsrahmen, Shape-Griffen und Shape-Erweiterungen (mit allen ihren Unterpunkten) sowie Kleben an Shape-Geometrie, Shape-Griffen und Eckpunkten. In den Einstellungen sind sie so gekennzeichnet.
+- **Noch ohne Wirkung** sind einige Schalter, die ShapePilot schon anzeigt: Fangen an Ausrichtungsrahmen, Shape-Griffen und Shape-Erweiterungen (mit allen ihren Unterpunkten) sowie Kleben an Shape-Geometrie, Shape-Griffen und Eckpunkten. In den Einstellungen tragen sie ein Sternchen.
 - **Fangstärke:** wie nah der Zeiger einem Punkt kommen muss, damit er einrastet.
 
 Ist der Zeiger gefangen, wird die Koordinate in der Statusleiste rot.

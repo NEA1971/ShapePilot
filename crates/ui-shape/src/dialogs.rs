@@ -501,7 +501,7 @@ impl ShapeApp {
                     for id in pair {
                         let mut on = toggles.contains(*id);
                         let idle = crate::commands::NO_EFFECT.contains(id);
-                        let label = if idle { RichText::new(format!("{} ({})", tr(lang, id), tr(lang, "toggle.idle"))).weak() } else { RichText::new(tr(lang, id)) };
+                        let label = if idle { RichText::new(format!("{} *", tr(lang, id))).weak() } else { RichText::new(tr(lang, id)) };
                         if ui.checkbox(&mut on, label).changed() {
                             *flip = Some(*id);
                         }
@@ -542,6 +542,7 @@ impl ShapeApp {
         grid(ui, "sp_set_glue0", &["glue.enabled"], &mut flip, &self.toggles);
         ui.add_space(4.0);
         grid(ui, "sp_set_glue", &["glue.to_geometry", "glue.to_guides", "glue.to_handles", "glue.to_vertices", "glue.to_connection_points"], &mut flip, &self.toggles);
+        ui.label(RichText::new(tr(lang, "sg.hint")).small().weak());
         head(ui, "ext");
         grid(
             ui,
@@ -550,6 +551,7 @@ impl ShapeApp {
             &mut flip,
             &self.toggles,
         );
+        ui.label(RichText::new(tr(lang, "sg.hint")).small().weak());
         if let Some(id) = flip {
             self.run(id);
         }
