@@ -1244,6 +1244,19 @@ mod tests {
         assert!(search("").is_empty());
         let s = section_for("shape.open_group").map(|s| s.label.clone()).unwrap_or_default();
         assert!(s.contains("Gruppe öffnen"), "{s}");
+        let at = |id: &str| section_for(id).map(|s| s.label.clone()).unwrap_or_default();
+        for (id, want) in [
+            ("cad.trim", "genau bearbeiten"),
+            ("cad.extend", "genau bearbeiten"),
+            ("cad.parallel", "genau bearbeiten"),
+            ("cad.round", "genau bearbeiten"),
+            ("cad.bevel", "genau bearbeiten"),
+            ("dim.linear", "Maß setzen"),
+            ("ops.offset", "Operationen"),
+            ("ops.trim", "Operationen"),
+        ] {
+            assert!(at(id).contains(want), "{id}: {}", at(id));
+        }
     }
 
     #[test]

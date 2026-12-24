@@ -204,8 +204,8 @@ Die Operationen unter **Shape › Operationen** bilden aus mehreren Shapes neue 
 | Schnittmenge | nur die Fläche, die alle gemeinsam haben |
 | Subtrahieren | das zuerst markierte minus alle übrigen |
 | Verbinden | einzelne Linien zu einem Linienzug |
-| Trimmen | Linien und Umrisse an ihren Schnittpunkten zerlegt |
-| Versatz… | eine Kopie des Umrisses im Abstand nach außen, innen oder beides |
+| **Trimmen** | Linien und Umrisse an ihren Schnittpunkten zerlegt |
+| **Versatz…** | eine Kopie des Umrisses im Abstand nach außen, innen oder beides |
 | Form schließen | ein offener Linienzug wird zur Fläche |
 
 Linien, deren Enden weniger als 0,5 mm auseinanderliegen, gelten dabei als geschlossene Fläche.
@@ -230,11 +230,11 @@ Liegt die Maßlinie über oder unter den Punkten, wird waagerecht gemessen, link
 
 | Maß | Klicks |
 |---|---|
-| Waagerecht/senkrecht | zwei Punkte, Lage der Maßlinie |
-| Ausgerichtet | zwei Punkte, Lage der Maßlinie; gemessen wird der direkte Abstand |
-| Kettenmaß | wie oben, danach je Klick ein weiteres Maß auf derselben Maßlinie |
-| Bezugsmaß | wie oben, danach je Klick ein weiteres Maß vom ersten Punkt aus, Linie über Linie |
-| Winkel | Scheitelpunkt, je ein Punkt auf den beiden Schenkeln, Lage des Bogens |
+| **Waagerecht/senkrecht** | zwei Punkte, Lage der Maßlinie |
+| **Ausgerichtet** | zwei Punkte, Lage der Maßlinie; gemessen wird der direkte Abstand |
+| **Kettenmaß** | wie oben, danach je Klick ein weiteres Maß auf derselben Maßlinie |
+| **Bezugsmaß** | wie oben, danach je Klick ein weiteres Maß vom ersten Punkt aus, Linie über Linie |
+| **Winkel** | Scheitelpunkt, je ein Punkt auf den beiden Schenkeln, Lage des Bogens |
 | Radius, Durchmesser | Kreis oder Bogen, Lage des Maßes |
 
 ### Maße ändern
@@ -256,11 +256,11 @@ Im Reiter **CAD**, Gruppe **Bearbeiten**, liegen fünf Werkzeuge für genaues Ar
 
 | Werkzeug | Klicks |
 |---|---|
-| Parallel versetzen | Linie oder Umriss, dann die Seite für die Kopie |
-| Stutzen | das Stück, das weg soll |
-| Dehnen | die Linie nahe dem Ende, das länger werden soll |
-| Abrunden | eine Ecke, oder nacheinander zwei Linien |
-| Fasen | eine Ecke, oder nacheinander zwei Linien |
+| **Parallel versetzen** | Linie oder Umriss, dann die Seite für die Kopie |
+| **Stutzen** | das Stück, das weg soll |
+| **Dehnen** | die Linie nahe dem Ende, das länger werden soll |
+| **Abrunden** | eine Ecke, oder nacheinander zwei Linien |
+| **Fasen** | eine Ecke, oder nacheinander zwei Linien |
 
 Abstand, Radius und Länge tippst du oben in der Leiste ein, in wirklicher Größe nach dem Maßstab der Seite und in der Einheit der Bemaßung. Der Wert bleibt für die nächsten Klicks stehen.
 
@@ -282,7 +282,7 @@ Beim Fasen gilt eine Länge für beide Seiten, an rechten Winkeln ergibt das 45�
 
 ### Was nicht geändert wird
 
-Gesperrte Shapes und Ebenen, Verbinder, Maße sowie Shapes, deren Größe oder Lage aus einer Formel kommt, bleiben unberührt. Shapes in einer Gruppe bearbeitest du nach **Gruppe öffnen**.
+Gesperrte Shapes und Ebenen, Verbinder, Maße sowie Shapes, deren Größe oder Lage aus einer Formel kommt, bleiben unberührt. Shapes in einer Gruppe bearbeitest du, wenn du die Gruppe vorher öffnest (Kapitel 5).
 
 > **Der Unterschied zu „Versatz…“ und „Trimmen“:** Diese beiden arbeiten auf der ganzen Auswahl. „Versatz…“ legt Kopien innen und außen an, „Trimmen“ zerlegt Linien an allen Schnittpunkten in Einzelstücke.
 
