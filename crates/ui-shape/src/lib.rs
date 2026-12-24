@@ -1880,13 +1880,10 @@ impl ShapeApp {
         // The message gets at most 40 % of the room (at least 120 px) so the values
         // after it stay visible.
         let room = (ui.available_width() * 0.4).max(120.0);
-        let r = ui.scope(|ui| {
+        ui.scope(|ui| {
             ui.set_max_width(room);
-            ui.add(egui::Label::new(msg.clone()).truncate())
+            ui.add(egui::Label::new(msg).truncate());
         });
-        if r.inner.rect.width() >= room - 1.0 {
-            r.inner.on_hover_text(msg);
-        }
         ui.separator();
         let sheet = format!("{} {}", self.t("page.prefix"), self.page_info().sheet);
         if ui.add(egui::Label::new(sheet).sense(egui::Sense::click())).on_hover_text(self.t("page.frame")).clicked() {
@@ -1952,8 +1949,8 @@ impl ShapeApp {
                 None if self.sel.len() > 1 => format!("{} {}", self.sel.len(), w("sb.selected")),
                 None => format!("{} –  {} –  {} –", w("sb.width"), w("sb.height"), w("sb.angle")),
             };
-            // Cut off with "…" where the switches begin; the tooltip has all of it.
-            ui.add(egui::Label::new(egui::RichText::new(&text).monospace().weak()).truncate()).on_hover_text(text);
+            // Cut off with "…" where the switches begin; the tooltip (egui's own) has all of it.
+            ui.add(egui::Label::new(egui::RichText::new(text).monospace().weak()).truncate());
         }
     }
 
