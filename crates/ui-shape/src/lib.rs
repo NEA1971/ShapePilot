@@ -1952,7 +1952,8 @@ impl ShapeApp {
                 None if self.sel.len() > 1 => format!("{} {}", self.sel.len(), w("sb.selected")),
                 None => format!("{} –  {} –  {} –", w("sb.width"), w("sb.height"), w("sb.angle")),
             };
-            ui.label(egui::RichText::new(text).monospace().weak());
+            // Cut off with "…" where the switches begin; the tooltip has all of it.
+            ui.add(egui::Label::new(egui::RichText::new(&text).monospace().weak()).truncate()).on_hover_text(text);
         }
     }
 
