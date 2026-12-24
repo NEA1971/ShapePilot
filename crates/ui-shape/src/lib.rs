@@ -1786,27 +1786,30 @@ impl ShapeApp {
     }
 
     fn backstage_page(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
-        egui::Panel::left("sp_backstage").exact_size(220.0).frame(egui::Frame::NONE.fill(accent()).inner_margin(egui::Margin::same(8))).show(ui, |ui| {
+        egui::Panel::left("sp_backstage").exact_size(290.0).frame(egui::Frame::NONE.fill(accent()).inner_margin(egui::Margin::same(8))).show(ui, |ui| {
             ui.visuals_mut().override_text_color = Some(Color32::WHITE);
             if widgets::icon_button(ui, "arrow-left", true).on_hover_text(self.t("backstage.back")).clicked() {
                 self.backstage = false;
             }
             ui.add_space(8.0);
-            for entry in commands::BACKSTAGE {
-                match entry {
-                    Some(id) => {
-                        let r = cmd_button(ui, self.lang, id, Look::Backstage, commands::is_active(id), false);
-                        if r.clicked() {
-                            *clicked = Some((*id).to_string());
+            // On a low screen the last entries would else be out of reach.
+            egui::ScrollArea::vertical().id_salt("sp_backstage_list").show(ui, |ui| {
+                for entry in commands::BACKSTAGE {
+                    match entry {
+                        Some(id) => {
+                            let r = cmd_button(ui, self.lang, id, Look::Backstage, commands::is_active(id), false);
+                            if r.clicked() {
+                                *clicked = Some((*id).to_string());
+                            }
+                        }
+                        None => {
+                            ui.add_space(4.0);
+                            ui.separator();
+                            ui.add_space(4.0);
                         }
                     }
-                    None => {
-                        ui.add_space(4.0);
-                        ui.separator();
-                        ui.add_space(4.0);
-                    }
                 }
-            }
+            });
         });
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::WHITE).inner_margin(egui::Margin::same(24))).show(ui, |ui| {
             let page = self.files.page;
