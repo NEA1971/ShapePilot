@@ -61,6 +61,11 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("cline.angle", "Legt eine Konstruktionslinie durch einen Punkt unter einem Winkel.", "Places a construction line through a point at an angle."),
     ("cline.horizontal", "Legt eine waagerechte Konstruktionslinie.", "Places a horizontal construction line."),
     ("cline.vertical", "Legt eine senkrechte Konstruktionslinie.", "Places a vertical construction line."),
+    ("cad.parallel", "Legt eine parallele Kopie einer Linie oder eines Umrisses im eingegebenen Abstand an.", "Places a parallel copy of a line or outline at the distance entered."),
+    ("cad.trim", "Entfernt das angeklickte Stück einer Linie bis zur nächsten Kreuzung.", "Takes away the clicked piece of a line up to the next crossing."),
+    ("cad.extend", "Verlängert eine Linie bis zum nächsten Shape oder zur nächsten Konstruktionslinie.", "Lengthens a line up to the next shape or construction line."),
+    ("cad.round", "Rundet eine einzelne Ecke ab oder verbindet zwei Linien mit einem Bogen.", "Rounds a single corner or joins two lines with an arc."),
+    ("cad.bevel", "Schrägt eine einzelne Ecke ab oder verbindet zwei Linien mit einer Schräge.", "Cuts off a single corner or joins two lines with a bevel."),
     ("dim.linear", "Bemaßt den waagerechten oder senkrechten Abstand zweier Punkte.", "Dimensions the horizontal or vertical distance of two points."),
     ("dim.aligned", "Bemaßt den direkten Abstand zweier Punkte, die Maßlinie läuft parallel dazu.", "Dimensions the direct distance of two points, with the line parallel to it."),
     ("dim.angle", "Bemaßt den Winkel zwischen zwei Schenkeln.", "Dimensions the angle between two legs."),
@@ -285,6 +290,31 @@ pub const LONG: &[(&str, &str, &str)] = &[
         "data.refresh",
         "Geändert werden nur die Shape-Daten der Zeichnung, nie die Tabelle. Eigene Änderungen, die noch nicht zurückgeschrieben sind, bleiben stehen. Kommen Zeilen hinzu, wird ihre Zahl gemeldet; Shapes entstehen daraus nur auf deinen Wunsch. Fehlt eine Zeile, behält das Shape seine letzten Werte, bekommt ein oranges Zeichen und steht im Fenster Externe Daten in einer Liste. Rückgängig nimmt die Änderungen je Seite zurück. Ist der Server nicht erreichbar, bleibt alles, wie es ist.",
         "Only the shape data of the drawing changes, never the table. Changes of your own not written back yet stay. New rows are counted in the message; they become shapes only when you ask for it. If a row is missing, the shape keeps its last values, gets an orange sign and is listed in the External Data window. Undo takes the changes back page by page. If the server cannot be reached, everything stays as it is.",
+    ),
+    (
+        "cad.parallel",
+        "Tippe den Abstand oben ein, in wirklicher Größe nach dem Maßstab der Seite. Klicke dann die Linie oder den Umriss an und danach die Seite, auf die die Kopie soll; die Vorschau zeigt sie schon vorher. Der Abstand bleibt für die nächste Linie stehen. Das Original bleibt, wie es ist. Die Kopie hat dessen Linie und Ebene, aber keinen Text und keine Shape-Daten.",
+        "Type the distance above, in real size by the page's scale. Then click the line or outline, and after that the side for the copy; the preview shows it beforehand. The distance stays for the next line. The original stays as it is. The copy has its line and layer, but no text and no shape data.",
+    ),
+    (
+        "cad.trim",
+        "Du brauchst keine Grenzen zu wählen: Unter dem Mauszeiger ist das Stück rot, das der Klick entfernt. Es reicht bis zur nächsten Kreuzung mit einem anderen Shape oder einer sichtbaren Konstruktionslinie. Verbinder und Maße gelten nicht als Grenze. Ein Rechteck oder Kreis wird durch das Stutzen zur offenen Linie; sein Text fällt dabei weg. Mit gedrückter Umschalttaste dehnst du, statt zu stutzen. Das Werkzeug bleibt an, bis du Esc drückst.",
+        "There is no need to choose boundaries: under the pointer the piece a click takes away is red. It reaches to the next crossing with another shape or a visible construction line. Connectors and dimensions are no boundary. A rectangle or circle becomes an open line when trimmed; its text is lost. Hold Shift to extend instead. The tool stays on until you press Esc.",
+    ),
+    (
+        "cad.extend",
+        "Klicke die Linie nahe dem Ende an, das länger werden soll. Es läuft in seiner Richtung weiter bis zum nächsten Shape oder zur nächsten sichtbaren Konstruktionslinie; ein Bogen folgt dabei seinem Kreis. Mit gedrückter Umschalttaste stutzt du, statt zu dehnen.",
+        "Click the line near the end to lengthen. It runs on in its direction up to the next shape or visible construction line; an arc follows its circle. Hold Shift to trim instead.",
+    ),
+    (
+        "cad.round",
+        "Tippe den Radius oben ein und klicke eine Ecke an, oder nacheinander zwei Linien. Zwei Linien werden dabei bis zur gemeinsamen Ecke gekürzt oder verlängert und zu einem Linienzug verbunden; es bleibt die Seite, die du anklickst. Der Bogen gehört zur Ecke: Ein neuer Klick mit anderem Radius ändert ihn, Radius 0 macht die Ecke wieder spitz. Ein Rechteck wird dabei zum Vieleck, Text, Füllung und Shape-Daten bleiben.",
+        "Type the radius above and click a corner, or two lines one after the other. Two lines are shortened or lengthened to their common corner and joined into one polyline; the side you click stays. The arc belongs to the corner: another click with a different radius changes it, radius 0 makes the corner sharp again. A rectangle becomes a polygon; text, fill and shape data stay.",
+    ),
+    (
+        "cad.bevel",
+        "Wie Abrunden, nur mit einer geraden Schräge. Eine Länge gilt für beide Seiten, an rechten Winkeln ergibt das 45°. Mit zwei Längen, zum Beispiel „5; 10“, wird die Schräge ungleich; die erste gilt für die zuerst angeklickte Linie. Länge 0 macht die Ecke wieder spitz.",
+        "Like rounding, but with a straight cut. One length is for both sides, which gives 45° at right angles. With two lengths, such as “5; 10”, the sides differ; the first is for the line clicked first. Length 0 makes the corner sharp again.",
     ),
     (
         "dim.linear",

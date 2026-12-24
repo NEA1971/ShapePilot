@@ -250,6 +250,42 @@ Liegt die Maßlinie über oder unter den Punkten, wird waagerecht gemessen, link
 
 Maße liegen auf der Ebene **Bemaßung**, die ShapePilot beim ersten Maß anlegt. So blendest du alle gemeinsam aus. Gedruckt und ins PDF übernommen werden sie wie andere Shapes; nach Visio und draw.io gehen sie als Linien und Text.
 
+## Linien und Ecken genau bearbeiten
+
+Im Reiter **CAD**, Gruppe **Bearbeiten**, liegen fünf Werkzeuge für genaues Arbeiten. Unter dem Mauszeiger siehst du vor dem Klick, was geschieht: Rot fällt weg, Blau kommt dazu. Jedes Werkzeug bleibt an, bis du [Esc] drückst; jeder Klick lässt sich einzeln rückgängig machen.
+
+| Werkzeug | Klicks |
+|---|---|
+| Parallel versetzen | Linie oder Umriss, dann die Seite für die Kopie |
+| Stutzen | das Stück, das weg soll |
+| Dehnen | die Linie nahe dem Ende, das länger werden soll |
+| Abrunden | eine Ecke, oder nacheinander zwei Linien |
+| Fasen | eine Ecke, oder nacheinander zwei Linien |
+
+Abstand, Radius und Länge tippst du oben in der Leiste ein, in wirklicher Größe nach dem Maßstab der Seite und in der Einheit der Bemaßung. Der Wert bleibt für die nächsten Klicks stehen.
+
+### So geht's: Eine Linie stutzen
+
+1. Wähle **CAD › Bearbeiten › Stutzen**.
+2. Zeige auf das Stück, das weg soll. Es wird rot, bis zur nächsten Kreuzung auf beiden Seiten.
+3. Klicke. Mit gedrückter Umschalttaste dehnst du, statt zu stutzen.
+
+Als Grenze gelten alle sichtbaren Shapes, auch in Gruppen, und sichtbare Konstruktionslinien. Verbinder und Maße zählen nicht. Ein gestutztes Rechteck oder ein gestutzter Kreis wird zur offenen Linie: Der Text fällt weg, die Füllung ist nicht mehr zu sehen. ShapePilot weist dich darauf hin.
+
+### Abrunden und Fasen
+
+Klickst du zwei Linien an, werden sie bis zur gemeinsamen Ecke gekürzt oder verlängert und zu einem Linienzug verbunden. Es bleibt jeweils die Seite, die du anklickst.
+
+Der Bogen oder die Schräge gehört zur Ecke. Klickst du sie mit einem anderen Wert noch einmal an, ändert sie sich; mit 0 wird die Ecke wieder spitz. Beim Vergrößern des Shapes bleibt der Radius gleich. Ein Rechteck wird dabei zum Vieleck, behält aber Text, Füllung und Shape-Daten.
+
+Beim Fasen gilt eine Länge für beide Seiten, an rechten Winkeln ergibt das 45°. Für ungleiche Seiten gibst du zwei Längen ein, zum Beispiel „5; 10“. Die erste gilt für die zuerst angeklickte Linie.
+
+### Was nicht geändert wird
+
+Gesperrte Shapes und Ebenen, Verbinder, Maße sowie Shapes, deren Größe oder Lage aus einer Formel kommt, bleiben unberührt. Shapes in einer Gruppe bearbeitest du nach **Gruppe öffnen**.
+
+> **Der Unterschied zu „Versatz…“ und „Trimmen“:** Diese beiden arbeiten auf der ganzen Auswahl. „Versatz…“ legt Kopien innen und außen an, „Trimmen“ zerlegt Linien an allen Schnittpunkten in Einzelstücke.
+
 ## Format übertragen
 
 **Start › Zwischenablage › Format übertragen** übernimmt Linie, Füllung und Text des markierten Shapes; ein Klick auf ein anderes Shape überträgt das Format, weitere Klicks auf weitere Shapes ebenso. [Esc] beendet.

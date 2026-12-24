@@ -192,6 +192,7 @@ impl ShapeApp {
             self.paint_open_group(&painter, center);
             self.paint_array_preview(&painter, center);
             self.paint_place_preview(&painter, center);
+            self.paint_cad_tool(&painter, &crate::connect::screen(self.canvas.view, center));
             self.paint_dim_tool(&painter, &crate::connect::screen(self.canvas.view, center));
             self.paint_selection(&painter, center);
             self.paint_text_block(&painter, center);

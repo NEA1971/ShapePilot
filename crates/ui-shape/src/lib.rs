@@ -17,6 +17,7 @@ mod editpts;
 mod masteredit;
 pub mod commands;
 mod dialogs;
+mod cadui;
 mod dimui;
 mod keys;
 pub mod docfile;
@@ -57,7 +58,7 @@ pub use cadcraft_shapes::emf;
 pub use cadcraft_shapes::formula;
 pub use cadcraft_shapes::frames;
 pub use cadcraft_shapes::certs;
-pub use cadcraft_shapes::dim;
+pub use cadcraft_shapes::{cad, dim};
 pub use cadcraft_shapes::glue;
 pub use cadcraft_shapes::link;
 pub use cadcraft_shapes::media;
@@ -252,6 +253,7 @@ pub struct ShapeApp {
     pub(crate) db: dblink::Db,
     /// Dimensions (1.22).
     pub(crate) dims: dimui::DimUi,
+    pub(crate) cad: cadui::CadUi,
     protect_win: Option<protect_ui::ProtectWin>,
     key_win: Option<protect_ui::KeyWin>,
     pw_ask: Option<protect_ui::PwAsk>,
@@ -450,6 +452,7 @@ impl ShapeApp {
             table_log: Vec::new(),
             db: dblink::Db::default(),
             dims: dimui::DimUi::default(),
+            cad: cadui::CadUi::default(),
             protect_win: None,
             key_win: None,
             pw_ask: None,
@@ -777,6 +780,7 @@ impl ShapeApp {
             self.master_bar(ui);
             self.cline_bar(ui);
             self.dim_bar(ui);
+            self.cad_bar(ui);
             self.pts_bar(ui);
             self.drawing_area(ui);
         }
@@ -855,6 +859,7 @@ impl ShapeApp {
             self.end_cline_tool();
         }
         self.dim_keys(ctx);
+        self.cad_keys(ctx);
         // Esc ends a drawing tool even when a field (stencil search …) still has the keyboard.
         let tool_on = self.draw_tool.is_some() || self.conn_tool || self.tb_tool || self.pts_tool || self.link_tool || self.opsui.tool.is_some();
         if typing && tool_on && self.text_edit.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
@@ -1014,6 +1019,10 @@ impl ShapeApp {
         }
         if let Some(tool) = dimui::DimTool::from_cmd(id) {
             self.start_dim_tool(tool);
+            return;
+        }
+        if let Some(tool) = cadui::CadTool::from_cmd(id) {
+            self.start_cad_tool(tool);
             return;
         }
         if id == "dim.settings" {
@@ -1283,7 +1292,7 @@ impl ShapeApp {
             "view.ribbon_simple" => self.mode == Mode::RibbonSimple,
             "view.classic_menu" => self.mode == Mode::ClassicMenu,
             "view.ribbon_collapse" => self.collapsed,
-            "tool.pointer" => self.dims.tool.is_none() && self.draw_tool.is_none() && self.canvas.tool.is_none() && !self.conn_tool && !self.tb_tool && !self.pts_tool && !self.link_tool && self.opsui.tool.is_none(),
+            "tool.pointer" => self.dims.tool.is_none() && self.cad.tool.is_none() && self.draw_tool.is_none() && self.canvas.tool.is_none() && !self.conn_tool && !self.tb_tool && !self.pts_tool && !self.link_tool && self.opsui.tool.is_none(),
             "tool.rotate" => self.opsui.tool == Some(shapeops::OpTool::Rotate),
             "draw.freeform" => self.opsui.tool == Some(shapeops::OpTool::Freeform),
             "draw.pencil" => self.opsui.tool == Some(shapeops::OpTool::Pencil),

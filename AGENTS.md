@@ -53,5 +53,8 @@ and order; requirements per version live outside this repository.
   by hand; `follow` runs after each frame, `renumber_all`/`rehang` keep it on the right shapes when ids change) and
   `crates/ui-shape/src/dimui.rs` (tools, input bar, window, signs). The CAD tab is the last one and shown only with
   `view.cad_tab`.
+- CAD editing (1.22.1): `crates/shapes/src/cad.rs` (parallel, trim, extend, corners, joining two lines; gives new shapes
+  back, errors are text ids) and `crates/ui-shape/src/cadui.rs` (tools; `cad_plan` works out what a click does, for the
+  preview and the click alike). A corner rounded or cut off is `Shape::corners`, not extra points; `Shape::outline` draws it.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

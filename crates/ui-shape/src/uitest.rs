@@ -947,3 +947,39 @@ fn dimensions_with_the_mouse() {
     let r = h.ctx.memory(|m| m.area_rect(egui::Id::new("sp_dim"))).expect("window");
     assert!(r.height() < 620.0 && r.width() < 420.0, "{r:?}");
 }
+
+#[test]
+fn trimming_and_rounding_with_the_mouse() {
+    let mut h = H::new();
+    let id = h.add(Shape::line(0, (40.0, 60.0), (100.0, 60.0)));
+    h.add(Shape::line(0, (70.0, 40.0), (70.0, 90.0)));
+    let r = h.add(Shape::from_drag(0, Kind::Rect, (110.0, 40.0), (150.0, 70.0)));
+    h.app.run("cad.trim");
+    h.frame(vec![]);
+    let q = h.at((90.0, 60.2));
+    h.click(q);
+    let w = |h: &H, id: u64| h.app.shapes.iter().find(|s| s.id == id).map_or(0.0, |s| s.w);
+    assert!((w(&h, id) - 30.0).abs() < 1e-6, "{}", w(&h, id));
+    // The radius is typed right away: the field has the keyboard.
+    h.app.run("cad.round");
+    h.app.cad.input[1].clear();
+    h.frame(vec![]);
+    h.frame(vec![]);
+    h.frame(vec![Event::Text("8".into())]);
+    let q = h.at((149.8, 69.8));
+    h.click(q);
+    let s = h.app.shapes.iter().find(|s| s.id == r).cloned().expect("shape");
+    assert_eq!(s.corners.iter().map(|c| (c.at, c.cut)).collect::<Vec<_>>(), [(2, crate::cad::Cut::Round(8.0))]);
+    // Esc: first out of the first click, then out of the tool; the pointer selects again.
+    let q = h.at((130.0, 40.0));
+    h.click(q);
+    assert!(h.app.cad.first.is_some());
+    let esc = || vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }];
+    h.frame(esc());
+    assert!(h.app.cad.first.is_none() && h.app.cad.tool.is_some());
+    h.frame(esc());
+    assert!(h.app.cad.tool.is_none());
+    let q = h.at((130.0, 55.0));
+    h.click(q);
+    assert_eq!(h.app.sel, [r]);
+}

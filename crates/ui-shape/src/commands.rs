@@ -72,6 +72,11 @@ pub const COMMANDS: &[Cmd] = &[
     c("cline.horizontal", "sp-cline-h"),
     c("cline.vertical", "sp-cline-v"),
     c("cline.parallel", "sp-cline-par"),
+    c("cad.parallel", "sp-cad-par"),
+    c("cad.trim", "sp-cad-trim"),
+    c("cad.extend", "sp-cad-extend"),
+    c("cad.round", "sp-cad-round"),
+    c("cad.bevel", "sp-cad-bevel"),
     c("dim.linear", "ruler-dimension-line"),
     c("dim.aligned", "sp-dim-aligned"),
     c("dim.angle", "sp-dim-angle"),
@@ -289,6 +294,7 @@ pub fn is_active(id: &str) -> bool {
         || id.starts_with("dock.")
         || id.starts_with("cline.")
         || id.starts_with("dim.")
+        || id.starts_with("cad.")
         || id.starts_with("window.")
         || matches!(
             id,
@@ -770,7 +776,7 @@ pub const TABS: &[Tab] = &[
                 title: "grp.clines",
                 items: &[IconRows(&[&["cline.two_points", "cline.angle", "cline.horizontal"], &["cline.vertical", "cline.parallel", "cline.bisector"]])],
             },
-            Group { title: "grp.cad_edit", items: &[Small(&["ops.offset", "ops.trim", "ops.join"])] },
+            Group { title: "grp.cad_edit", items: &[Large("cad.trim"), Small(&["cad.extend", "cad.parallel"]), Small(&["cad.round", "cad.bevel"]), Small(&["ops.offset", "ops.trim", "ops.join"])] },
             Group {
                 title: "grp.snap",
                 items: &[IconRows(&[&["snap.enabled", "snap.to_vertices", "snap.to_geometry", "snap.to_intersections"], &["snap.to_grid", "snap.to_extensions", "draw.ortho", "draw.polar"]])],
@@ -970,6 +976,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
                 "grp.clines",
                 &[M("cline.two_points"), M("cline.angle"), M("cline.horizontal"), M("cline.vertical"), M("cline.parallel"), M("cline.bisector")],
             ),
+            Sub("grp.cad_edit", &[M("cad.parallel"), M("cad.trim"), M("cad.extend"), M("cad.round"), M("cad.bevel")]),
             Sub(
                 "grp.dims",
                 &[M("dim.linear"), M("dim.aligned"), M("dim.angle"), M("dim.radius"), M("dim.diameter"), M("dim.chain"), M("dim.baseline"), S, M("dim.settings")],

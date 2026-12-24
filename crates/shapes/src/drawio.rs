@@ -1235,7 +1235,8 @@ fn write_points(o: &mut Out<'_>, pts: &[P], origin: (f64, f64)) {
 
 /// Write an open line or a connector as an edge.
 fn write_edge(o: &mut Out<'_>, s: &Shape, parent: &str, origin: (f64, f64), shapes: &[Shape]) {
-    let path = s.path();
+    // Corners rounded or cut on their own as they are drawn.
+    let path = if s.corners.is_empty() { s.path() } else { s.outline() };
     let (Some(&a), Some(&b)) = (path.first(), path.last()) else { return };
     let id = o.cell_id();
     let mut st = String::from("html=0;");
@@ -1349,7 +1350,7 @@ fn write_shape(o: &mut Out<'_>, s: &Shape, parent: &str, origin: (f64, f64), sha
         }
         _ => {
             // Any other closed outline: a stencil in the box around its points (already turned).
-            let pts: Vec<(f64, f64)> = s.path().into_iter().map(|p| o.px(p)).collect();
+            let pts: Vec<(f64, f64)> = s.outline().into_iter().map(|p| o.px(p)).collect();
             let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
             for p in &pts {
                 x0 = x0.min(p.0);

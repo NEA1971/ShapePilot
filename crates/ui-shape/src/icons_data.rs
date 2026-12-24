@@ -899,6 +899,34 @@ pub(crate) const ICONS: &[(&str, &[IconPath])] = &[
         IconPath { closed: false, pts: &[[9.00, 22.00], [22.00, 9.00]] },
         IconPath { closed: false, pts: &[[9.50, 9.50], [14.50, 14.50]] },
     ]),
+    ("sp-cad-par", &[
+        IconPath { closed: false, pts: &[[3.00, 15.00], [15.00, 3.00]] },
+        IconPath { closed: false, pts: &[[9.00, 21.00], [21.00, 9.00]] },
+        IconPath { closed: false, pts: &[[9.00, 9.00], [15.00, 15.00]] },
+        IconPath { closed: false, pts: &[[15.00, 11.50], [15.00, 15.00], [11.50, 15.00]] },
+    ]),
+    ("sp-cad-trim", &[
+        IconPath { closed: false, pts: &[[8.00, 3.00], [8.00, 21.00]] },
+        IconPath { closed: false, pts: &[[3.00, 12.00], [8.00, 12.00]] },
+        IconPath { closed: false, pts: &[[12.00, 12.00], [14.00, 12.00]] },
+        IconPath { closed: false, pts: &[[17.00, 12.00], [19.00, 12.00]] },
+        IconPath { closed: false, pts: &[[13.00, 5.00], [18.00, 9.00]] },
+        IconPath { closed: false, pts: &[[18.00, 5.00], [13.00, 9.00]] },
+    ]),
+    ("sp-cad-extend", &[
+        IconPath { closed: false, pts: &[[20.00, 3.00], [20.00, 21.00]] },
+        IconPath { closed: false, pts: &[[3.00, 12.00], [9.00, 12.00]] },
+        IconPath { closed: false, pts: &[[12.00, 12.00], [17.00, 12.00]] },
+        IconPath { closed: false, pts: &[[14.00, 9.00], [17.00, 12.00], [14.00, 15.00]] },
+    ]),
+    ("sp-cad-round", &[
+        IconPath { closed: false, pts: &[[4.00, 20.00], [4.00, 14.00], [4.15, 12.26], [4.60, 10.58], [5.34, 9.00], [6.34, 7.57], [7.57, 6.34], [9.00, 5.34], [10.58, 4.60], [12.26, 4.15], [14.00, 4.00], [20.00, 4.00]] },
+        IconPath { closed: false, pts: &[[4.00, 8.00], [4.00, 4.00], [8.00, 4.00]] },
+    ]),
+    ("sp-cad-bevel", &[
+        IconPath { closed: false, pts: &[[4.00, 20.00], [4.00, 13.00], [13.00, 4.00], [20.00, 4.00]] },
+        IconPath { closed: false, pts: &[[4.00, 8.00], [4.00, 4.00], [8.00, 4.00]] },
+    ]),
     ("sp-dim-aligned", &[
         IconPath { closed: false, pts: &[[4.00, 20.00], [20.00, 4.00]] },
         IconPath { closed: false, pts: &[[4.00, 15.00], [4.00, 20.00], [9.00, 20.00]] },

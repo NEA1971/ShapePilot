@@ -181,6 +181,8 @@ impl ShapeApp {
         }
         self.end_cline_tool();
         self.dims.tool = None;
+        self.cad.tool = None;
+        self.cad.first = None;
         self.draw_tool = kind;
         self.link_tool = false;
         self.link_hop = false;
@@ -573,6 +575,9 @@ impl ShapeApp {
         let cursor = self.canvas.cursor.map(p64);
         let ctx = ui.ctx().clone();
 
+        if self.cad_input(&ctx, resp, raw) {
+            return true;
+        }
         if self.dim_input(&ctx, resp) {
             return true;
         }

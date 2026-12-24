@@ -174,7 +174,7 @@ fn units(out: &mut Shape, own: &Shape, old: &Shape, new: &Shape) {
     let (w, h) = if size(own) == size(old) { size(new) } else { size(own) };
     out.w = w;
     out.h = h;
-    let geo = |s: &Shape| (s.kind, s.pts.clone(), s.closed, s.base);
+    let geo = |s: &Shape| (s.kind, s.pts.clone(), s.closed, s.base, s.corners.clone());
     let same_geo = geo(own) == geo(old);
     let paired = [own, old, new].iter().all(|s| s.kind == Kind::Group) && own.children.len() == old.children.len() && old.children.len() == new.children.len();
     let same_members = || own.children.len() == old.children.len() && own.children.iter().zip(&old.children).all(|(x, y)| plain(x) == plain(y));
@@ -195,6 +195,7 @@ fn units(out: &mut Shape, own: &Shape, old: &Shape, new: &Shape) {
     let take = if same_geo && same_members() { new } else { own };
     out.kind = take.kind;
     out.pts = take.pts.clone();
+    out.corners = take.corners.clone();
     out.closed = take.closed;
     out.base = take.base;
     out.children = take.children.clone();

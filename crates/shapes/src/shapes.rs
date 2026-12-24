@@ -147,6 +147,10 @@ pub struct Shape {
     /// A dimension (1.22): the group's members are drawn from this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dim: Option<Box<crate::dim::Dim>>,
+    /// Corners of a polyline/polygon rounded or cut off on their own (1.22.1); the others have the
+    /// radius of the style.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub corners: Vec<crate::cad::Corner>,
 }
 
 /// How a control handle may be dragged.
@@ -481,6 +485,7 @@ impl Shape {
                 spell: String::new(),
                 row: None,
                 dim: None,
+                corners: Vec::new(),
             },
         }
     }
@@ -529,6 +534,7 @@ impl Shape {
                 spell: String::new(),
                 row: None,
                 dim: None,
+                corners: Vec::new(),
         }
     }
 
@@ -624,6 +630,11 @@ impl Shape {
         self.to_page((p.0 * sx, p.1 * sy))
     }
 
+    /// A point of a member of a group or dimension (its own coordinates) on the page.
+    pub fn inner_at(&self, p: P) -> P {
+        self.inner_to_page(p)
+    }
+
     /// The points of a polyline/polygon or arc on the page (an arc as its drawn curve).
     pub fn path(&self) -> Vec<P> {
         let pts: Vec<P> = self.pts.iter().map(|p| self.inner_to_page(*p)).collect();
@@ -664,6 +675,7 @@ impl Shape {
                         n.text = c.text.clone();
                         n.style = c.style.clone();
                         n.refp = c.refp;
+                        n.corners = c.corners.clone();
                         n.tb = c.tb.clone();
                         if c.conn.is_some() {
                             let at: Vec<P> = c.own_conn_points().into_iter().map(|p| self.inner_to_page(p)).collect();
@@ -858,6 +870,7 @@ impl Shape {
                 .collect(),
             Kind::Rect if self.corner_radius() > 1e-9 => self.rounded(self.corner_radius()),
             Kind::Rect | Kind::Text | Kind::Group => self.corners().to_vec(),
+            Kind::Poly if !self.corners.is_empty() && self.pts.len() >= 3 => crate::cad::outline(&self.path(), self.closed, &self.corners, self.style.radius),
             Kind::Poly if self.style.radius > 1e-9 && self.pts.len() >= 3 => round_corners(&self.path(), self.style.radius, self.closed),
             Kind::Poly | Kind::Arc => {
                 let p = self.path();
@@ -950,6 +963,7 @@ impl Shape {
                 }
                 // In the shape's own turn, so a turned shape stays turned.
                 let local: Vec<P> = pts.iter().map(|p| self.to_local(*p)).collect();
+                let before = self.pts.len();
                 let (x0, y0, x1, y1) = bounds_of(&local);
                 let c = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
                 let pin = self.to_page(c);
@@ -958,6 +972,10 @@ impl Shape {
                 self.h = y1 - y0;
                 self.pts = local.iter().map(|p| (p.0 - c.0, p.1 - c.1)).collect();
                 self.base = (self.w, self.h);
+                // Other points than before: the corners are no longer theirs.
+                if self.kind == Kind::Poly && self.pts.len() != before {
+                    self.corners.clear();
+                }
                 self.kind = Kind::Poly;
                 self.closed = closed;
                 self.holes = holes
@@ -1002,7 +1020,10 @@ impl Shape {
         let mut outline = v[..outer.min(v.len())].to_vec();
         outline.truncate(outer);
         self.holes.clear();
+        let corners = self.corners.clone();
         self.set_edit_points(&outline);
+        // The corners behind the new point move up by one.
+        self.corners = corners.into_iter().map(|c| crate::cad::Corner { at: if c.at > after { c.at + 1 } else { c.at }, ..c }).collect();
         self.holes = holes.iter().map(|h| h.iter().map(|q| self.page_to_inner(*q)).collect()).collect();
         true
     }
@@ -1049,7 +1070,9 @@ impl Shape {
         let mut outline = v[..n.min(v.len())].to_vec();
         outline.remove(i);
         self.holes.clear();
+        let corners = self.corners.clone();
         self.set_edit_points(&outline);
+        self.corners = corners.into_iter().filter(|c| c.at != i).map(|c| crate::cad::Corner { at: if c.at > i { c.at - 1 } else { c.at }, ..c }).collect();
         self.holes = holes.iter().map(|h| h.iter().map(|q| self.page_to_inner(*q)).collect()).collect();
         true
     }
@@ -1286,7 +1309,9 @@ impl Shape {
             Kind::Poly => {
                 let pts: Vec<P> = self.pts.iter().map(|p| self.inner_to_page(*p)).collect();
                 let mut v: Vec<(P, PointKind)> = pts.iter().map(|p| (*p, PointKind::End)).collect();
-                for (a, b) in self.segments() {
+                // With corners of their own: the middles of the edges, not of the pieces of an arc.
+                let edges: Vec<(P, P)> = if self.corners.is_empty() { self.segments() } else { self.edit_edges().into_iter().map(|e| (e.1, e.2)).collect() };
+                for (a, b) in edges {
                     v.push((((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), PointKind::Mid));
                 }
                 v
@@ -1576,6 +1601,16 @@ impl Shape {
             for p in h.iter_mut() {
                 *p = (fin(p.0), fin(p.1));
             }
+        }
+        if self.kind != Kind::Poly {
+            self.corners.clear();
+        }
+        let n = self.pts.len();
+        self.corners.retain(|c| c.at < n);
+        self.corners.sort_by_key(|c| c.at);
+        self.corners.dedup_by_key(|c| c.at);
+        for c in &mut self.corners {
+            c.cut.sanitize();
         }
         self.holes.retain(|h| h.len() >= 3);
         if self.kind != Kind::Poly || !self.closed {
