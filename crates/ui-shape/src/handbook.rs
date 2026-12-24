@@ -1252,6 +1252,8 @@ mod tests {
             ("cad.round", "genau bearbeiten"),
             ("cad.bevel", "genau bearbeiten"),
             ("dim.linear", "Maß setzen"),
+            ("insert.cad", "DXF- oder DWG-Datei einfügen"),
+            ("file.export_cad", "Als DXF oder DWG exportieren"),
             ("ops.offset", "Operationen"),
             ("ops.trim", "Operationen"),
         ] {

@@ -1,0 +1,24 @@
+[package]
+name = "shapepilot-cad"
+description = "ShapePilot: CAD drawings (DXF, DWG) as shapes or as a picture, and shapes as CAD drawings (no egui)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+cadcraft-shapes = { workspace = true }
+# The CAD side comes from CADCraft: reading and writing the files, the model, how it is drawn.
+cadcraft-color = { workspace = true }
+cadcraft-doc = { workspace = true }
+cadcraft-fonts = { workspace = true }
+cadcraft-geom = { workspace = true }
+cadcraft-io = { workspace = true }
+cadcraft-render = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

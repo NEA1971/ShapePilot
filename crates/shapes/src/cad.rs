@@ -190,6 +190,35 @@ pub(crate) fn outline(v: &[P], closed: bool, corners: &[Corner], r: f64) -> Vec<
     drawn(v, closed, &cuts_of(v.len(), corners, r)).into_iter().map(|p| p.0).collect()
 }
 
+/// The corners of a box, polyline or polygon with their cuts as a CAD program writes them: points,
+/// each with the bulge of the piece that starts there (tangent of a quarter of the arc's angle,
+/// positive counter-clockwise), and whether it is closed. `None` for other kinds.
+pub fn bulged(s: &Shape) -> Option<(Vec<(P, f64)>, bool)> {
+    let (v, cuts, closed) = match s.kind {
+        Kind::Rect => (s.corners().to_vec(), cuts_of(4, &[], s.corner_radius()), true),
+        Kind::Poly => (s.path(), cuts_of(s.pts.len(), &s.corners, s.style.radius), s.closed),
+        _ => return None,
+    };
+    let n = v.len();
+    let back = fitted(&v, closed, &cuts);
+    let mut out = Vec::with_capacity(n * 2);
+    for (i, p) in v.iter().enumerate() {
+        let (ta, tb, ang) = back.get(i).copied().unwrap_or_default();
+        let (Some(a), Some(b)) = (v.get((i + n - 1) % n), v.get((i + 1) % n)) else { continue };
+        let (Some(u), Some(w), true) = (unit(sub(*a, *p)), unit(sub(*b, *p)), ta > EPS || tb > EPS) else {
+            out.push((*p, 0.0));
+            continue;
+        };
+        let bulge = match cuts.get(i) {
+            Some(Some(Cut::Round(_))) => ((PI - ang) / 4.0).tan() * cross(w, u).signum(),
+            _ => 0.0,
+        };
+        out.push((add(*p, u, ta), bulge));
+        out.push((add(*p, w, tb), 0.0));
+    }
+    Some((out, closed))
+}
+
 // ---- What can be worked on ----
 
 /// The way of a shape: points with their corners, or a piece of a circle.
@@ -1271,6 +1300,15 @@ mod tests {
         let mut m = n.clone();
         assert!(m.insert_edit_point(0, m.corners()[0]) && m.corners.iter().map(|c| c.at).eq([2, 3]));
         assert!(m.remove_edit_point(1) && m.corners == n.corners);
+    }
+
+    #[test]
+    fn corners_as_bulges() {
+        // A right angle turned left: a quarter circle counter-clockwise.
+        let v = cut_corner(&Shape::poly(1, &[(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)], false), 1, Cut::Round(5.0)).expect("round");
+        let (b, closed) = bulged(&v).expect("bulged");
+        assert!(!closed && b.len() == 4 && near(b[1].0, (15.0, 0.0)) && near(b[2].0, (20.0, 5.0)));
+        assert!((b[1].1 - (PI / 8.0).tan()).abs() < 1e-9 && b[2].1 == 0.0, "{b:?}");
     }
 
     #[test]

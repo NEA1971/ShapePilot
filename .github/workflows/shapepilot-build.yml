@@ -65,7 +65,7 @@ jobs:
         env:
           SHAPEPILOT_TEST_PG: 127.0.0.1:55432:liste:tester:geheim
           SHAPEPILOT_TEST_MY: 127.0.0.1:53306:liste:tester:geheim
-        run: cargo test --release --locked -p shapepilot-ui -p cadcraft-shapes -p shapepilot-spell -p shapepilot-data
+        run: cargo test --release --locked -p shapepilot-ui -p cadcraft-shapes -p shapepilot-spell -p shapepilot-data -p shapepilot-cad
       - name: Build
         run: cargo build --release --locked -p cadcraft --bin shapepilot
       - name: AppImage

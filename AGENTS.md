@@ -56,5 +56,10 @@ and order; requirements per version live outside this repository.
 - CAD editing (1.22.1): `crates/shapes/src/cad.rs` (parallel, trim, extend, corners, joining two lines; gives new shapes
   back, errors are text ids) and `crates/ui-shape/src/cadui.rs` (tools; `cad_plan` works out what a click does, for the
   preview and the click alike). A corner rounded or cut off is `Shape::corners`, not extra points; `Shape::outline` draws it.
+- DXF and DWG (1.22.2): `crates/cadfile` (`shapepilot-cad`, no interface; CADCraft's readers and writers and its model):
+  `read.rs` (a file as shapes or as one picture), `write.rs` (a page as a drawing, in real size). The picture of lines is
+  `crates/shapes/src/vecpic.rs` (media format `spv`). Windows and background work: `crates/ui-shape/src/cadio.rs`; pages for
+  the CAD and draw.io export come from `flat_pages` in `docfile.rs`. `SHAPEPILOT_CAD_IN` / `SHAPEPILOT_CAD_OUT` let the crate's
+  tests read files of other programs and leave theirs behind. CAD files of the owner never go into the repository.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

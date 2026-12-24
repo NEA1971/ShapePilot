@@ -578,6 +578,25 @@ pub fn make(id: u64, kind: DimKind, vertical: bool, pts: &[Anchor], pos: P, env:
     Some(build(id, &d, &p, pos, env))
 }
 
+/// The dimension `d` (its points and `pos` on the page) with all it says about texts and look.
+pub fn make_from(id: u64, d: &Dim, pos: P, env: &Env) -> Option<Shape> {
+    make(id, d.kind, d.vertical, &d.pts, pos, env)?;
+    let p: Vec<P> = d.pts.iter().map(|a| a.at).collect();
+    Some(build(id, d, &p, pos, env))
+}
+
+/// The measured points of a dimension and where its line runs, on the page.
+pub fn on_page(s: &Shape) -> Option<(Vec<P>, P)> {
+    let d = s.dim.as_deref()?;
+    Some((d.pts.iter().map(|a| s.inner_to_page(a.at)).collect(), s.inner_to_page(d.pos)))
+}
+
+/// What a dimension measures: mm of the real thing, or degrees.
+pub fn value(s: &Shape, ratio: f64) -> Option<f64> {
+    let (p, pos) = on_page(s)?;
+    Some(measure(s.dim.as_deref()?, &p, pos, ratio))
+}
+
 /// Whether a dimension of `a` and `b` with its line through `pos` measures up instead of across:
 /// the line lies above or below the points, or beside them.
 pub fn is_vertical(a: P, b: P, pos: P) -> bool {

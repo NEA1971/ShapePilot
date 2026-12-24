@@ -102,8 +102,71 @@ pub fn loading() -> bool {
     cache().slots.values().any(|s| matches!(s, Slot::Loading))
 }
 
+/// A picture of lines and areas, its visible part `v`, kept once worked out.
+pub(crate) fn vector(id: &str, v: [f64; 4]) -> Option<std::sync::Arc<cadcraft_shapes::vecpic::VecPic>> {
+    type Kept = Vec<(String, [f64; 4], std::sync::Arc<cadcraft_shapes::vecpic::VecPic>)>;
+    static KEPT: OnceLock<Mutex<Kept>> = OnceLock::new();
+    let mut kept = KEPT.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(k) = kept.iter().find(|k| k.0 == id && k.1 == v) {
+        return Some(k.2.clone());
+    }
+    let mut p = cadcraft_shapes::vecpic::VecPic::read(&media::get(id)?)?;
+    p.pieces = p.visible(v);
+    p.w *= v[2] - v[0];
+    p.h *= v[3] - v[1];
+    let p = std::sync::Arc::new(p);
+    // The latest few are enough: cropping makes new ones all the time.
+    if kept.len() >= 24 {
+        kept.remove(0);
+    }
+    kept.push((id.to_string(), v, p.clone()));
+    Some(p)
+}
+
+/// A picture of lines and areas as pixels, for programs that know no other pictures.
+fn vector_pixels(bytes: &[u8]) -> Option<(Vec<u8>, (u32, u32))> {
+    use resvg::tiny_skia as sk;
+    let p = cadcraft_shapes::vecpic::VecPic::read(bytes)?;
+    let (w, h) = p.px();
+    let mut pm = sk::Pixmap::new(w, h)?;
+    let k = f64::from(w) / p.w;
+    let at = |q: &[f32; 2]| ((f64::from(q[0]) * k) as f32, (f64::from(h) - f64::from(q[1]) * k) as f32);
+    for q in &p.pieces {
+        let mut paint = sk::Paint { anti_alias: q.width.is_some(), ..sk::Paint::default() };
+        paint.set_color_rgba8(q.color[0], q.color[1], q.color[2], q.alpha);
+        let mut pb = sk::PathBuilder::new();
+        match q.width {
+            Some(lw) => {
+                for (i, x) in q.pts.iter().map(at).enumerate() {
+                    if i == 0 { pb.move_to(x.0, x.1) } else { pb.line_to(x.0, x.1) }
+                }
+                let stroke = sk::Stroke { width: (f64::from(lw) * k).max(1.0) as f32, line_cap: sk::LineCap::Round, line_join: sk::LineJoin::Round, ..sk::Stroke::default() };
+                if let Some(path) = pb.finish() {
+                    pm.stroke_path(&path, &paint, &stroke, sk::Transform::identity(), None);
+                }
+            }
+            None => {
+                for t in q.pts.chunks_exact(3) {
+                    for (i, x) in t.iter().map(at).enumerate() {
+                        if i == 0 { pb.move_to(x.0, x.1) } else { pb.line_to(x.0, x.1) }
+                    }
+                    pb.close();
+                }
+                if let Some(path) = pb.finish() {
+                    pm.fill_path(&path, &paint, sk::FillRule::Winding, sk::Transform::identity(), None);
+                }
+            }
+        }
+    }
+    let px = pm.pixels().iter().flat_map(|c| { let c = c.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect();
+    Some((px, (w, h)))
+}
+
 /// RGBA pixels of a picture (first frame), and its size.
 pub fn rgba(bytes: &[u8]) -> Option<(Vec<u8>, (u32, u32))> {
+    if media::sniff(bytes) == Some("spv") {
+        return vector_pixels(bytes);
+    }
     let (w, h, px) = match media::sniff(bytes)? {
         "gif" => {
             let mut o = gif::DecodeOptions::new();
@@ -444,6 +507,10 @@ impl ShapeApp {
             if crate::doc::is_drawing(&path) || crate::doc::is_template(&path) {
                 self.guard(crate::docfile::After::Open(Some(path)));
                 continue;
+            }
+            if shapepilot_cad::is_cad(&path) {
+                self.insert_cad_file(&path, at);
+                break;
             }
             let bytes = match f.bytes() {
                 Ok(b) if b.len() <= media::MAX_BYTES => b,

@@ -119,7 +119,7 @@ impl ShapeApp {
         self.dim_env_for(&self.page)
     }
 
-    fn dim_env_for(&self, p: &page::PageSettings) -> Env {
+    pub(crate) fn dim_env_for(&self, p: &page::PageSettings) -> Env {
         // As the scale is given, not rounded to single precision (1:3).
         let (a, b) = (f64::from(p.scale.0), f64::from(p.scale.1));
         let ratio = if a.is_finite() && b.is_finite() && a > 0.0 && b > 0.0 { a / b } else { f64::from(p.ratio()) };

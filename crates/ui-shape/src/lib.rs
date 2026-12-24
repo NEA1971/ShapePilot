@@ -17,6 +17,7 @@ mod editpts;
 mod masteredit;
 pub mod commands;
 mod dialogs;
+mod cadio;
 mod cadui;
 mod dimui;
 mod keys;
@@ -254,6 +255,7 @@ pub struct ShapeApp {
     /// Dimensions (1.22).
     pub(crate) dims: dimui::DimUi,
     pub(crate) cad: cadui::CadUi,
+    pub(crate) cadio: cadio::CadIo,
     protect_win: Option<protect_ui::ProtectWin>,
     key_win: Option<protect_ui::KeyWin>,
     pw_ask: Option<protect_ui::PwAsk>,
@@ -453,6 +455,7 @@ impl ShapeApp {
             db: dblink::Db::default(),
             dims: dimui::DimUi::default(),
             cad: cadui::CadUi::default(),
+            cadio: cadio::CadIo::default(),
             protect_win: None,
             key_win: None,
             pw_ask: None,
@@ -794,6 +797,7 @@ impl ShapeApp {
         self.datax_windows(ui.ctx());
         self.db_frame(ui.ctx());
         self.dim_window(ui.ctx());
+        self.cad_frame(ui.ctx());
         self.system_frame(ui.ctx());
         self.frame_manager(ui.ctx());
         self.views_window(ui.ctx());
@@ -989,7 +993,7 @@ impl ShapeApp {
             }
         }
         // An encrypted drawing leaves unencrypted: ask once.
-        if self.open_pw.is_some() && !self.export_plain_ok && matches!(id, "file.export" | "file.export_visio" | "file.export_drawio" | "file.save_template") {
+        if self.open_pw.is_some() && !self.export_plain_ok && matches!(id, "file.export" | "file.export_visio" | "file.export_drawio" | "file.export_cad" | "file.save_template") {
             self.ask_pw(protect_ui::PwFor::ExportPlain(id.to_string()));
             return;
         }
@@ -1083,6 +1087,10 @@ impl ShapeApp {
             "file.export_visio" => {
                 self.backstage = false;
                 self.export_visio();
+            }
+            "file.export_cad" => {
+                self.backstage = false;
+                self.export_cad_window();
             }
             "file.export_drawio" => {
                 self.backstage = false;
@@ -1256,6 +1264,7 @@ impl ShapeApp {
             "tools.snap" => self.open_dialog(id),
             "insert.page" => self.add_page(),
             "insert.drawio" => self.insert_drawio(),
+            "insert.cad" => self.insert_cad_dialog(),
             "page.frame" => self.open_setup(false),
             "file.properties" => self.props_dlg = Some(self.doc.clone()),
             "file.versions" => self.open_versions(),

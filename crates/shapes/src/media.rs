@@ -139,6 +139,8 @@ pub fn sniff(b: &[u8]) -> Option<&'static str> {
         Some("webp")
     } else if b.starts_with(b"II*\0") || b.starts_with(b"MM\0*") {
         Some("tif")
+    } else if b.starts_with(crate::vecpic::MAGIC) {
+        Some("spv")
     } else {
         None
     }
@@ -153,6 +155,7 @@ pub fn dims(b: &[u8]) -> Option<(u32, u32)> {
     let le24 = |i: usize| b.get(i..i + 3).map(|x| u32::from(x[0]) | u32::from(x[1]) << 8 | u32::from(x[2]) << 16);
     let size = match sniff(b)? {
         "png" => (be32(16)?, be32(20)?),
+        "spv" => (le32(4)?, le32(8)?),
         "gif" => (le16(6)?, le16(8)?),
         "bmp" => (le32(18)?, (le32(22)? as i32).unsigned_abs()),
         "jpg" => {
@@ -186,7 +189,7 @@ pub fn dims(b: &[u8]) -> Option<(u32, u32)> {
 /// Whether an id is one this program gives out (hex hash, dot, format): safe as a file name.
 pub fn valid_id(id: &str) -> bool {
     let Some((hash, ext)) = id.split_once('.') else { return false };
-    hash.len() == 16 && hash.bytes().all(|c| c.is_ascii_hexdigit()) && (matches!(ext, "png" | "jpg" | "gif" | "bmp" | "webp" | "tif") || RAW_EXTS.contains(&ext))
+    hash.len() == 16 && hash.bytes().all(|c| c.is_ascii_hexdigit()) && (matches!(ext, "png" | "jpg" | "gif" | "bmp" | "webp" | "tif" | "spv") || RAW_EXTS.contains(&ext))
 }
 
 /// The format of a stored picture (its id's extension).

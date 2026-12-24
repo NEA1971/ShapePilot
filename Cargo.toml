@@ -6,7 +6,7 @@ exclude = ["vendor/wgpu-hal"]
 # default-members
 
 [workspace.package]
-version = "1.22.1"
+version = "1.22.2"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -34,6 +34,7 @@ shapepilot-winprint = { path = "crates/winprint" }
 shapepilot-winsign = { path = "crates/winsign" }
 shapepilot-spell = { path = "crates/spell" }
 shapepilot-data = { path = "crates/data" }
+shapepilot-cad = { path = "crates/cadfile" }
 cadcraft-shapes = { path = "crates/shapes" }
 cadcraft-ui-egui = { path = "crates/ui-egui" }
 cadcraft-mcp = { path = "crates/mcp" }

@@ -298,4 +298,37 @@ Gesperrte Shapes und Ebenen, Verbinder, Maße sowie Shapes, deren Größe oder L
 
 Vektorgrafiken im Format EMF oder WMF, wie sie aus Visio-Zeichnungen kommen, zeigt ShapePilot als Zeichnung aus Linien, Flächen und Text – auf dem Bildschirm, im Druck und im PDF. Was ShapePilot darin nicht versteht, wird weggelassen; am Bild steht dann auf dem Bildschirm der Hinweis „teilweise dargestellt“.
 
-Das Einfügen von CAD-Zeichnungen (DXF/DWG) folgt in einer späteren Version.
+## CAD-Zeichnungen einfügen
+
+ShapePilot liest DXF- und DWG-Dateien, wie sie AutoCAD und viele andere CAD-Programme schreiben. Den umgekehrten Weg beschreibt Kapitel 14.
+
+### So geht's: Eine DXF- oder DWG-Datei einfügen
+
+1. Wähle **Einfügen › Grafik › CAD-Zeichnung…** und dann die Datei, oder ziehe die Datei auf das Blatt.
+2. Ein Fenster zeigt die Zeichnung auf deinem Blatt. Stelle Maßstab, Art und Ebenen ein; die Vorschau geht mit.
+3. Klicke auf **Einfügen**. Die Zeichnung liegt in der Mitte des Blattes, beim Ziehen dort, wo du losgelassen hast, und ist markiert.
+
+### Was du einstellen kannst
+
+| Einstellung | Bedeutung |
+|---|---|
+| **Inhalt** | der Modellbereich oder eines der Layouts der Datei |
+| **bearbeitbare Shapes** | Linien, Bögen, Texte und Flächen werden einzelne Shapes, auf Wunsch alle in einer Gruppe |
+| **festes Bild** | ein einziges Shape, scharf in jeder Größe und im Druck; besser bei sehr großen Zeichnungen |
+| **Eine Einheit der Datei ist** | erscheint, damit du prüfen kannst, ob die Datei in mm, cm oder m gezeichnet ist |
+| **Maßstab** | der Maßstab der Seite, auf das Blatt eingepasst oder ein eigener |
+| **alles schwarz** | alle Farben werden schwarz; sonst wird nur Weiß zu Schwarz |
+| **Ebenen** | nur die angehakten kommen mit; in der Datei ausgeblendete sind anfangs abgewählt |
+
+Ab 5000 Objekten empfiehlt das Fenster das feste Bild, weil ShapePilot damit schneller bleibt.
+
+### Was aus der CAD-Zeichnung wird
+
+- **Ebenen** werden Ebenen gleichen Namens. Gibt es eine solche schon, kommen die Shapes dorthin.
+- **Blöcke** werden Gruppen mit dem Namen des Blocks, ihre **Attribute** Shape-Daten.
+- **Maße** werden ShapePilot-Maße, wenn die Zeichnung im Maßstab der Seite eingefügt wird und ShapePilot die Maßart kennt. Sie hängen noch nicht an Shapes. Alle anderen werden Linien und Text. Von Hand eingetragene Maßzahlen bleiben erhalten.
+- **Endlose Linien** werden Konstruktionslinien der Seite.
+
+3D-Körper, Bilder, die nur neben der CAD-Datei liegen, und Verweise auf andere Zeichnungen fehlen. Eine Meldung nach dem Einfügen nennt, was ausgelassen wurde. Fehlt eine CAD-Schrift auf deinem Rechner, sehen Texte etwas anders aus.
+
+> **Gut zu wissen:** Die Datei bleibt nicht verknüpft. Ändert sie sich später, fügst du sie neu ein. [Strg]+[Z] nimmt die Shapes zurück; neu angelegte Ebenen und Konstruktionslinien bleiben stehen.

@@ -156,7 +156,8 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("view.views", "Benannte Ansichten der Zeichnung: eine ganze Seite oder ein aufgezogener Bereich. Ansichten werden über Ansichtsfenster auf anderen Blättern gezeigt; umbenennen per Doppelklick, löschen mit Hinweis auf die Blätter, die sie noch zeigen.", "Named views of the drawing: a whole page or a dragged area. Views are shown by viewports on other pages; rename by double-click, delete with a note on the pages still showing them."),
     ("insert.logo", "Fügt einen Logo-Platzhalter ein: Er zeigt das Logo der Zeichnung (Zeichnungseigenschaften › Logo) eingepasst und mittig, ohne Logo bleibt er leer und wird nicht gedruckt. Gedacht für eigene Zeichnungsköpfe im Shape-Editor.", "Inserts a logo placeholder: it shows the drawing's logo (Drawing Properties › Logo) fitted and centred; without a logo it stays empty and is not printed. Meant for own title blocks in the shape editor."),
     ("insert.picture", "Fügt ein Bild aus einer Datei ein (PNG, JPEG, GIF, BMP, WebP, TIFF).", "Inserts a picture from a file (PNG, JPEG, GIF, BMP, WebP, TIFF)."),
-    ("insert.cad", "Fügt eine CAD-Zeichnung (DXF/DWG) ein.", "Inserts a CAD drawing (DXF/DWG)."),
+    ("insert.cad", "Fügt eine CAD-Zeichnung (DXF oder DWG) als bearbeitbare Shapes oder als festes Bild ein, mit Vorschau, Maßstab und Auswahl der Ebenen.", "Inserts a CAD drawing (DXF or DWG) as editable shapes or as a fixed picture, with preview, scale and choice of layers."),
+    ("file.export_cad", "Schreibt die aktuelle Seite oder alle Seiten als DXF- oder DWG-Datei in wirklicher Größe.", "Writes the current page or all pages as a DXF or DWG file in real size."),
     ("insert.crop", "Schneidet das markierte Bild zu; Enter übernimmt, Esc bricht ab.", "Crops the selected picture; Enter applies, Esc cancels."),
     ("insert.textbox", "Fügt ein Textfeld ein.", "Inserts a text box."),
     ("insert.field", "Fügt ein Feld in den Text ein, zum Beispiel Seitennummer, Datum oder Shape-Daten.", "Inserts a field into the text, for example page number, date or shape data."),
@@ -290,6 +291,16 @@ pub const LONG: &[(&str, &str, &str)] = &[
         "data.refresh",
         "Geändert werden nur die Shape-Daten der Zeichnung, nie die Tabelle. Eigene Änderungen, die noch nicht zurückgeschrieben sind, bleiben stehen. Kommen Zeilen hinzu, wird ihre Zahl gemeldet; Shapes entstehen daraus nur auf deinen Wunsch. Fehlt eine Zeile, behält das Shape seine letzten Werte, bekommt ein oranges Zeichen und steht im Fenster Externe Daten in einer Liste. Rückgängig nimmt die Änderungen je Seite zurück. Ist der Server nicht erreichbar, bleibt alles, wie es ist.",
         "Only the shape data of the drawing changes, never the table. Changes of your own not written back yet stay. New rows are counted in the message; they become shapes only when you ask for it. If a row is missing, the shape keeps its last values, gets an orange sign and is listed in the External Data window. Undo takes the changes back page by page. If the server cannot be reached, everything stays as it is.",
+    ),
+    (
+        "insert.cad",
+        "Nach der Wahl der Datei zeigt ein Fenster die Zeichnung auf deinem Blatt. Bearbeitbare Shapes behalten Farben, Linien und Ebenen; CAD-Blöcke werden zu Gruppen mit ihrem Namen, ihre Attribute zu Shape-Daten, CAD-Maße zu ShapePilot-Maßen, soweit das geht. Ein festes Bild ist schneller bei großen Zeichnungen und bleibt in jeder Größe scharf. Was in der Datei weiß ist, wird schwarz, weil CAD-Zeichnungen meist für einen dunklen Hintergrund gemacht sind. Nennt die Datei keine Einheit, stellst du sie im Fenster ein. Du kannst die Datei auch auf das Blatt ziehen. Sie bleibt nicht verknüpft: Spätere Änderungen an ihr kommen nicht in die Zeichnung.",
+        "After choosing the file a window shows the drawing on your sheet. Editable shapes keep colours, lines and layers; CAD blocks become groups with their name, their attributes shape data, CAD dimensions ShapePilot dimensions where possible. A fixed picture is faster for large drawings and stays sharp at any size. What is white in the file becomes black, since CAD drawings are mostly made for a dark background. If the file names no unit, you set it in the window. You can also drag the file onto the sheet. It is not linked: later changes to it do not come into the drawing.",
+    ),
+    (
+        "file.export_cad",
+        "Exportiert wird in wirklicher Größe in mm nach dem Maßstab der Seite. Ebenen, Farben, Linienarten und Texte gehen mit, Gruppen werden zu Blöcken, ihre Shape-Daten zu Attributen und Maße zu echten CAD-Maßen. Weiße Füllungen und Bilder aus Pixeln fehlen in der Datei. Bei allen Seiten entsteht je Seite eine Datei; vorhandene werden dabei nicht überschrieben. DWG ist weniger erprobt als DXF, prüfe das Ergebnis im CAD-Programm.",
+        "The export is in real size in mm by the page's scale. Layers, colours, line kinds and texts go along, groups become blocks, their shape data attributes, and dimensions real CAD dimensions. White fills and pictures of pixels are not in the file. With all pages each page is a file of its own; existing ones are not written over. DWG is less proven than DXF: check the result in the CAD program.",
     ),
     (
         "cad.parallel",

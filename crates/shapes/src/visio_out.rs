@@ -157,7 +157,7 @@ impl Pkg<'_> {
         };
         let fmt = media::format_of(id);
         let (bytes, ext): (Vec<u8>, String) = match fmt {
-            "webp" | "tif" => match (self.to_png)(&bytes) {
+            "webp" | "tif" | "spv" => match (self.to_png)(&bytes) {
                 Some(png) => {
                     rep.converted += 1;
                     (png, "png".into())

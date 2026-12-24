@@ -26,6 +26,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("file.export", "file-output"),
     c("file.export_visio", "file-output"),
     c("file.export_drawio", "file-output"),
+    c("file.export_cad", "file-output"),
     c("file.page_setup", "file-cog"),
     c("file.print", "printer"),
     c("file.properties", "info"),
@@ -309,6 +310,7 @@ pub fn is_active(id: &str) -> bool {
                 | "file.export"
                 | "file.export_visio"
                 | "file.export_drawio"
+                | "file.export_cad"
                 | "file.print"
                 | "help.about"
                 | "help.commands"
@@ -456,6 +458,7 @@ pub fn is_active(id: &str) -> bool {
                 | "insert.logo"
                 | "insert.viewport"
                 | "insert.drawio"
+                | "insert.cad"
                 | "view.views"
                 | "insert.crop"
                 | "page.frame"
@@ -781,6 +784,7 @@ pub const TABS: &[Tab] = &[
                 title: "grp.snap",
                 items: &[IconRows(&[&["snap.enabled", "snap.to_vertices", "snap.to_geometry", "snap.to_intersections"], &["snap.to_grid", "snap.to_extensions", "draw.ortho", "draw.polar"]])],
             },
+            Group { title: "grp.cad_files", items: &[Small(&["insert.cad", "file.export_cad"])] },
         ],
     },
 ];
@@ -797,6 +801,7 @@ pub const BACKSTAGE: &[Option<&str>] = &[
     Some("file.export"),
     Some("file.export_visio"),
     Some("file.export_drawio"),
+    Some("file.export_cad"),
     Some("file.close"),
     None,
     Some("file.page_setup"),
@@ -836,7 +841,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("file.save"),
             M("file.save_as"),
             M("file.save_template"),
-            Sub("menu.export", &[M("file.export"), M("file.export_visio"), M("file.export_drawio")]),
+            Sub("menu.export", &[M("file.export"), M("file.export_visio"), M("file.export_drawio"), M("file.export_cad")]),
             S,
             M("file.close"),
             S,

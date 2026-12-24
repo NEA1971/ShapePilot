@@ -870,6 +870,10 @@ fn gradient_fill(painter: &egui::Painter, s: &Shape, outline: &[shapes::P], to: 
 fn paint_picture(painter: &egui::Painter, s: &Shape, pic: &crate::media::Picture, to: &impl Fn(shapes::P) -> Pos2, exact: bool) {
     let c = s.corners();
     let v = pic.visible();
+    if crate::media::format_of(&pic.id) == "spv" {
+        paint_vector(painter, s, pic, to, exact);
+        return;
+    }
     let (u0, u1, t0, t1) = (v[0] as f32, v[2] as f32, (1.0 - v[3]) as f32, (1.0 - v[1]) as f32);
     // Corners bottom left, bottom right, top right, top left; texture y runs down from the top.
     let uv = [pos2(u0, t1), pos2(u1, t1), pos2(u1, t0), pos2(u0, t0)];
@@ -895,6 +899,70 @@ fn paint_picture(painter: &egui::Painter, s: &Shape, pic: &crate::media::Picture
                 painter.line_segment([corners[1], corners[3]], st);
             }
         }
+    }
+}
+
+/// A picture of lines and areas (a CAD drawing, 1.22.2): drawn as such, so it is sharp at any size
+/// and goes to paper and PDF as lines.
+fn paint_vector(painter: &egui::Painter, s: &Shape, pic: &crate::media::Picture, to: &impl Fn(shapes::P) -> Pos2, exact: bool) {
+    let corners = s.corners();
+    let [a, b, _, d] = corners.map(to);
+    let Some(p) = crate::pictures::vector(&pic.id, pic.visible()) else {
+        painter.add(EShape::convex_polygon(corners.iter().map(|p| to(*p)).collect(), Color32::from_gray(225), Stroke::NONE));
+        return;
+    };
+    let (ex, ey) = (b - a, d - a);
+    // Line widths grow with the picture, as in the drawing it came from.
+    let k = ex.length() / (p.w as f32).max(1e-6);
+    paint_vec(painter, &p.pieces, a, [ex, ey], k, f32::from(s.style.fill_alpha()) / 255.0, exact);
+}
+
+/// Pieces of a picture of lines and areas from `a` along `ex` and `ey` (per unit of their points),
+/// their widths times `k`, with opacity `own`.
+pub(crate) fn paint_vec(painter: &egui::Painter, pieces: &[cadcraft_shapes::vecpic::Piece], a: Pos2, [ex, ey]: [egui::Vec2; 2], k: f32, own: f32, exact: bool) {
+    let at = |q: &[f32; 2]| a + ex * q[0] + ey * q[1];
+    let clip = painter.clip_rect().expand(4.0);
+    let col = |p: &cadcraft_shapes::vecpic::Piece| Color32::from_rgba_unmultiplied(p.color[0], p.color[1], p.color[2], (f32::from(p.alpha) * own) as u8);
+    let mut areas = egui::epaint::Mesh::default();
+    for q in pieces {
+        match q.width {
+            None => {
+                let c = col(q);
+                for t in q.pts.chunks_exact(3) {
+                    let n = areas.vertices.len() as u32;
+                    for x in t {
+                        areas.colored_vertex(at(x), c);
+                    }
+                    areas.add_triangle(n, n + 1, n + 2);
+                }
+            }
+            Some(w) => {
+                let w = if exact { w * k } else { (w * k).max(0.6) };
+                let mut pts: Vec<Pos2> = Vec::with_capacity(q.pts.len());
+                let mut r = egui::Rect::NOTHING;
+                for x in &q.pts {
+                    let x = at(x);
+                    r.extend_with(x);
+                    // On screen points closer than a third of a pixel say nothing.
+                    if exact || pts.last().is_none_or(|l| l.distance_sq(x) > 0.1) {
+                        pts.push(x);
+                    }
+                }
+                if !exact && !r.expand(w).intersects(clip) {
+                    continue;
+                }
+                if pts.len() < 2 {
+                    pts.extend(q.pts.last().map(&at));
+                }
+                if !areas.is_empty() {
+                    painter.add(EShape::mesh(std::mem::take(&mut areas)));
+                }
+                painter.add(EShape::line(pts, Stroke::new(w, col(q))));
+            }
+        }
+    }
+    if !areas.is_empty() {
+        painter.add(EShape::mesh(areas));
     }
 }
 

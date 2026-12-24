@@ -1768,31 +1768,10 @@ impl ShapeApp {
         }
     }
 
-    /// Datei › Exportieren › draw.io: all pages as an uncompressed .drawio file; frames, title
-    /// blocks, viewports and backgrounds go out as plain shapes and pictures, formulas as their
-    /// values.
-    pub(crate) fn export_drawio(&mut self) {
-        let d = self.drawing();
-        let dir = self.files.path.as_ref().or(self.files.imported.as_ref()).and_then(|p| p.parent().map(Path::to_path_buf));
-        let stem = self
-            .files
-            .path
-            .as_ref()
-            .or(self.files.imported.as_ref())
-            .and_then(|p| p.file_stem())
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| self.t("file.untitled"));
-        let ask = FileAsk {
-            save: true,
-            title: self.t("file.export_drawio"),
-            dir,
-            name: format!("{stem}.drawio"),
-            filters: vec![(self.t("file.filter_drawio"), vec!["drawio".into()])],
-        };
-        let Some(path) = self.ask_file(&ask) else { return };
-        let path = with_ext(path, "drawio");
-        let converted = self.export_shapes(&d);
-        // The shapes of a background sheet lie at the back of the pages that use it.
+    /// The pages for a program without background sheets: the shapes of a sheet lie at the back of
+    /// the pages that use it.
+    pub(crate) fn flat_pages(&self, d: &Drawing) -> Vec<crate::drawio::DrawioPage> {
+        let converted = self.export_shapes(d);
         let mut sheets: std::collections::HashMap<u64, &Vec<crate::shapes::Shape>> = std::collections::HashMap::new();
         for (p, shapes) in d.pages.iter().zip(&converted) {
             if p.settings.bg_sheet != 0 {
@@ -1825,6 +1804,33 @@ impl ShapeApp {
             settings.background = None;
             pages.push(crate::drawio::DrawioPage { name: p.name.clone(), settings, shapes: v });
         }
+        pages
+    }
+
+    /// Datei › Exportieren › draw.io: all pages as an uncompressed .drawio file; frames, title
+    /// blocks, viewports and backgrounds go out as plain shapes and pictures, formulas as their
+    /// values.
+    pub(crate) fn export_drawio(&mut self) {
+        let d = self.drawing();
+        let dir = self.files.path.as_ref().or(self.files.imported.as_ref()).and_then(|p| p.parent().map(Path::to_path_buf));
+        let stem = self
+            .files
+            .path
+            .as_ref()
+            .or(self.files.imported.as_ref())
+            .and_then(|p| p.file_stem())
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| self.t("file.untitled"));
+        let ask = FileAsk {
+            save: true,
+            title: self.t("file.export_drawio"),
+            dir,
+            name: format!("{stem}.drawio"),
+            filters: vec![(self.t("file.filter_drawio"), vec!["drawio".into()])],
+        };
+        let Some(path) = self.ask_file(&ask) else { return };
+        let path = with_ext(path, "drawio");
+        let pages = self.flat_pages(&d);
         let to_png = |b: &[u8]| {
             crate::pictures::rgba(b)
                 .and_then(|(px, (w, h))| crate::pictures::png_of(&egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px)))

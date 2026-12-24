@@ -1,6 +1,6 @@
 # Austausch mit Visio und draw.io
 
-ShapePilot liest und schreibt die Formate von Visio (ab Visio 2013, .vsdx und .vssx) und draw.io (diagrams.net). So kannst du vorhandene Zeichnungen weiterbearbeiten und deine Zeichnungen an Leute weitergeben, die mit diesen Programmen arbeiten.
+ShapePilot liest und schreibt die Formate von Visio (ab Visio 2013, .vsdx und .vssx) und draw.io (diagrams.net) sowie CAD-Zeichnungen als DXF und DWG. So kannst du vorhandene Zeichnungen weiterbearbeiten und deine Zeichnungen an Leute weitergeben, die mit diesen Programmen arbeiten.
 
 ## Visio-Zeichnungen öffnen
 
@@ -53,6 +53,27 @@ Einige Dinge kennt Visio nicht oder anders. Die Meldung nach dem Export nennt, w
 
 **Datei › Als draw.io-Zeichnung exportieren…** schreibt eine .drawio-Datei mit Seiten, Ebenen, Shapes, Verbindern, Gruppen und Bildern. Rahmen, Ansichtsfenster und Hintergründe werden als einfache Shapes und Bilder geschrieben, weil draw.io sie nicht kennt. draw.io (diagrams.net) ist kostenlos im Browser und als Desktop-Programm erhältlich – ein guter Weg, eine Zeichnung an Leute ohne Visio weiterzugeben, die sie bearbeiten sollen.
 
+## DXF und DWG
+
+### Einfügen
+
+CAD-Zeichnungen fügst du mit **Einfügen › Grafik › CAD-Zeichnung…** ein; Kapitel 3 beschreibt das Fenster und was aus der Zeichnung wird.
+
+### Als DXF oder DWG exportieren
+
+**Datei › Als DXF oder DWG exportieren…** schreibt die aktuelle Seite oder alle Seiten. Bei allen Seiten entsteht je Seite eine Datei; vorhandene Dateien werden dabei nicht überschrieben.
+
+Geschrieben wird in wirklicher Größe in mm: Ein Schrank, der im Maßstab 1:20 auf dem Blatt 30 mm breit ist, wird in der CAD-Datei 600 mm breit.
+
+- Ebenen, Farben, Linienarten, Linienstärken und Texte gehen mit.
+- Gruppen werden Blöcke, ihre Shape-Daten unsichtbare Attribute.
+- Maße werden echte CAD-Maße, die im CAD-Programm änderbar bleiben.
+- Verbinder werden Linien, Rahmen und Hintergrundseiten gehen als Linien und Text mit.
+
+Weiße Füllungen und Bilder aus Pixeln fehlen in der Datei; ist in einem Text nur ein Teil fett oder farbig, geht diese Auszeichnung verloren.
+
+> **DXF oder DWG?** Nimm im Zweifel DXF: Es ist besser erprobt, und jedes CAD-Programm liest es. Verlangt der Empfänger DWG, prüfe das Ergebnis vorher in einem CAD-Programm.
+
 ## Übersicht
 
 | Format | Öffnen | Einfügen | Exportieren |
@@ -63,5 +84,6 @@ Einige Dinge kennt Visio nicht oder anders. Die Meldung nach dem Export nennt, w
 | Visio-Zeichnung (.vsdx) | ja | – | ja |
 | Visio-Schablone (.vssx) | importieren | – | – |
 | draw.io (.drawio, .xml) | ja | ja | ja |
+| CAD-Zeichnung (.dxf, .dwg) | – | ja | ja |
 | PDF | als Hintergrund | – | ja |
 | Bilder (PNG, JPEG, GIF, BMP, WebP, TIFF) | – | ja | – |
