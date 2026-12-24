@@ -1072,6 +1072,90 @@ fn drag_mm(h: &mut H, a: P, b: P) {
     h.frame(vec![]);
 }
 
+/// What goes out to Visio and draw.io comes back as it was (1.22.5).
+#[test]
+fn turned_shapes_lines_and_holes_survive_visio_and_drawio() {
+    use crate::shapes::{Kind, Shape};
+    use crate::style::{EndKind, EndSize};
+    let mut a = crate::ShapeApp::new("x", crate::Lang::De);
+    let mut add = |s: Shape, angle: f64| {
+        a.add_shape(s, false);
+        if let Some(l) = a.shapes.last_mut() {
+            l.angle = angle;
+        }
+    };
+    let rect = |x: f64| Shape::from_drag(0, Kind::Rect, (x, 100.0), (x + 30.0, 115.0));
+    add(rect(20.0), 30.0);
+    add(Shape::from_drag(0, Kind::Ellipse, (70.0, 100.0), (100.0, 115.0)), 45.0);
+    let (mut m, mut n) = (rect(120.0), rect(155.0));
+    (m.id, n.id) = (900, 901);
+    n.angle = 20.0;
+    add(Shape::group(0, vec![m, n]), 15.0);
+    add(rect(220.0), 180.0);
+    let ring = Shape::poly_with_holes(0, &[(20.0, 20.0), (60.0, 20.0), (60.0, 50.0), (20.0, 50.0)], &[vec![(30.0, 25.0), (50.0, 25.0), (50.0, 45.0), (30.0, 45.0)]]);
+    add(ring, 0.0);
+    a.add_shape(Shape::line(0, (100.0, 20.0), (150.0, 45.0)), false);
+    if let Some(l) = a.shapes.last_mut() {
+        l.style.begin.kind = EndKind::Dot;
+        l.style.begin.size = EndSize::Large;
+        l.style.end.kind = EndKind::Bar;
+    }
+    let near = |a: f64, b: f64| (a - b).abs() < 0.05;
+    for ext in ["vsdx", "drawio"] {
+        let p = std::env::temp_dir().join(format!("sp_round_{}.{ext}", std::process::id()));
+        let to = p.clone();
+        a.file_dialog = Some(Box::new(move |_| Some(to.clone())));
+        a.run(if ext == "vsdx" { "file.export_visio" } else { "file.export_drawio" });
+        let mut b = crate::ShapeApp::new("x", crate::Lang::De);
+        b.open_file(&p);
+        let _ = std::fs::remove_file(&p);
+        assert_eq!(b.shapes.len(), 6, "{ext}: nothing is lost");
+        for s in a.shapes.iter().filter(|s| s.kind != Kind::Line) {
+            // draw.io's groups cannot be turned: their members are.
+            if ext == "drawio" && s.kind == Kind::Group {
+                let m = b.shapes.iter().find(|t| t.kind == Kind::Group).map(Shape::members).unwrap_or_default();
+                for (x, y) in m.iter().zip(s.members()) {
+                    assert!(near(x.angle, y.angle) && near(x.pin.0, y.pin.0) && near(x.pin.1, y.pin.1), "{ext}: {:?} {:?}", x.pin, y.pin);
+                }
+                assert_eq!(m.len(), 2, "{ext}");
+                continue;
+            }
+            let t = b.shapes.iter().find(|t| near(t.pin.0, s.pin.0) && near(t.pin.1, s.pin.1)).unwrap_or_else(|| panic!("{ext}: {s:?}"));
+            assert_eq!((t.kind, t.holes.len()), (s.kind, s.holes.len()), "{ext}");
+            assert!(near(t.angle, s.angle) && near(t.w, s.w) && near(t.h, s.h), "{ext}: {} {} {} / {} {} {}", t.angle, t.w, t.h, s.angle, s.w, s.h);
+        }
+        let l = b.shapes.iter().find(|s| s.link.is_some() || s.kind == Kind::Line).map(|s| (crate::sizepos::ends_of(s), s.style.begin.clone(), s.style.end.clone()));
+        let Some(((p, q), begin, end)) = l else { panic!("{ext}: the line is lost") };
+        assert!(near(p.0, 100.0) && near(p.1, 20.0) && near(q.0, 150.0) && near(q.1, 45.0), "{ext}: {p:?} {q:?}");
+        assert_eq!(begin.kind, EndKind::Dot, "{ext}");
+        if ext == "vsdx" {
+            assert_eq!((begin.size, end.kind), (EndSize::Large, EndKind::Bar));
+        }
+    }
+}
+
+/// The beginning of a line dragged with Shift goes in 45° steps from its end (1.22.5).
+#[test]
+fn shift_at_the_beginning_of_a_line_counts_from_its_end() {
+    let mut h = H::new();
+    h.app.add_shape(crate::shapes::Shape::line(0, (60.0, 60.0), (100.0, 60.0)), false);
+    h.app.sel = vec![h.app.shapes[0].id];
+    h.app.toggles.remove("snap.enabled");
+    h.frame(vec![]);
+    let (from, to) = (h.at((60.0, 60.0)), h.at((72.0, 90.0)));
+    h.pause();
+    let m = Modifiers::SHIFT;
+    h.frame(vec![Event::ModifiersChanged(Modifiers::NONE), Event::PointerMoved(from)]);
+    h.button(from, true, Modifiers::NONE);
+    h.frame(vec![Event::ModifiersChanged(m), Event::PointerMoved(pos2((from.x + to.x) / 2.0, (from.y + to.y) / 2.0))]);
+    h.frame(vec![Event::PointerMoved(to)]);
+    h.button(to, false, m);
+    h.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    let (a, b) = h.app.shapes[0].ends();
+    assert!((b.0 - 100.0).abs() < 0.01 && (b.1 - 60.0).abs() < 0.01, "the end stays: {b:?}");
+    assert!(((b.0 - a.0) - (a.1 - b.1)).abs() < 0.05, "45° from the end: {a:?}");
+}
+
 /// Ortho and Polar while drawing and moving with the mouse (1.22.4).
 #[test]
 fn ortho_and_polar_with_the_mouse() {

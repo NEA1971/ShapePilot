@@ -78,7 +78,7 @@ const LAYOUT_V2: &str = "V:2";
 const GRIP_W: f32 = 12.0;
 
 /// How many contents there are.
-const N_CONTENT: usize = 9;
+const N_CONTENT: usize = 8;
 
 /// What a bar can show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -90,7 +90,6 @@ pub enum Content {
     ShapeData,
     Layers,
     PanZoom,
-    Explorer,
     Lines,
 }
 
@@ -103,7 +102,6 @@ impl Content {
         Content::ShapeData,
         Content::Layers,
         Content::PanZoom,
-        Content::Explorer,
         Content::Lines,
     ];
 
@@ -121,7 +119,6 @@ impl Content {
             Content::ShapeData => "window.shape_data",
             Content::Layers => "window.layers",
             Content::PanZoom => "window.pan_zoom",
-            Content::Explorer => "window.explorer",
             Content::Lines => "window.lines",
         }
     }
@@ -139,7 +136,6 @@ impl Content {
             Content::ShapeData => "data",
             Content::Layers => "layers",
             Content::PanZoom => "panzoom",
-            Content::Explorer => "explorer",
             Content::Lines => "lines",
         }
     }
@@ -1181,7 +1177,6 @@ impl ShapeApp {
     }
 
     fn content_inner(&mut self, ui: &mut Ui, c: Content) {
-        let lang = self.lang;
         match c {
             Content::PanZoom => self.pan_zoom_ui(ui),
             Content::Lines => self.lines_ui(ui),
@@ -1191,9 +1186,6 @@ impl ShapeApp {
             Content::ShapeData => self.data_ui(ui),
             Content::Stencils => self.stencils_ui(ui),
             Content::Layers => self.layers_ui(ui),
-            _ => {
-                ui.label(RichText::new(tr(lang, "bar.soon")).small().weak());
-            }
         }
     }
 

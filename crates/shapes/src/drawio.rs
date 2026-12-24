@@ -583,9 +583,12 @@ impl Pager<'_> {
                 Shape::poly(id, &pts, true)
             }
             n if n.starts_with("stencil(") => match stencil_outline(n, w, h) {
-                Some(pts) if pts.len() >= 3 => {
-                    let pts = pts.into_iter().map(|p| self.mm((tl.0 + p.0, tl.1 + p.1))).collect::<Vec<_>>();
-                    Shape::poly(id, &pts, true)
+                Some(rings) if rings.first().is_some_and(|r| r.len() >= 3) => {
+                    let mut rings = rings.into_iter().map(|r| r.into_iter().map(|p| self.mm((tl.0 + p.0, tl.1 + p.1))).collect::<Vec<_>>());
+                    let outer = rings.next().unwrap_or_default();
+                    // Rings inside the outline are holes in it.
+                    let holes: Vec<Vec<P>> = rings.filter(|r| r.len() >= 3 && r.iter().all(|p| crate::shapes::inside(*p, &outer))).collect();
+                    if holes.is_empty() { Shape::poly(id, &outer, true) } else { Shape::poly_with_holes(id, &outer, &holes) }
                 }
                 _ => {
                     unknown = true;
@@ -619,7 +622,7 @@ impl Pager<'_> {
         if let Some(r) = st.num("rotation")
             && r.abs() > 1e-9
         {
-            s.angle = -r;
+            s.angle = crate::shapes::norm_angle(-r);
         }
         s.data = c
             .data
@@ -802,9 +805,9 @@ fn outline(name: &str, st: &Sty, w: f64, h: f64) -> Vec<(f64, f64)> {
     }
 }
 
-/// The outline of a `stencil(…)` shape scaled to `w` × `h` px: the points of its first path
+/// The rings of a `stencil(…)` shape scaled to `w` × `h` px: the parts of its first path
 /// (curves by their end points).
-fn stencil_outline(style: &str, w: f64, h: f64) -> Option<Vec<(f64, f64)>> {
+fn stencil_outline(style: &str, w: f64, h: f64) -> Option<Vec<Vec<(f64, f64)>>> {
     let inner = style.strip_prefix("stencil(")?.strip_suffix(')')?;
     let xml = decompress(inner)?;
     let shape = &parse_xml(&xml).ok().filter(|n| n.name == "shape")?;
@@ -816,7 +819,7 @@ fn stencil_outline(style: &str, w: f64, h: f64) -> Option<Vec<(f64, f64)>> {
         }
     }
     let path = paths.first()?;
-    let mut pts = Vec::new();
+    let mut rings: Vec<Vec<(f64, f64)>> = Vec::new();
     for k in path.kids().take(10_000) {
         if matches!(k.name.as_str(), "move" | "line" | "quad" | "curve" | "arc") {
             let (x, y) = match k.name.as_str() {
@@ -824,10 +827,14 @@ fn stencil_outline(style: &str, w: f64, h: f64) -> Option<Vec<(f64, f64)>> {
                 "curve" => (num_attr(k, "x3"), num_attr(k, "y3")),
                 _ => (num_attr(k, "x"), num_attr(k, "y")),
             };
-            pts.push((x / sw * w, y / sh * h));
+            let q = (x / sw * w, y / sh * h);
+            match rings.last_mut() {
+                Some(r) if k.name != "move" => r.push(q),
+                _ => rings.push(vec![q]),
+            }
         }
     }
-    Some(pts)
+    Some(rings)
 }
 
 fn end_kind(v: Option<&str>, fill: bool, default: EndKind) -> EndKind {
@@ -1236,7 +1243,12 @@ fn write_points(o: &mut Out<'_>, pts: &[P], origin: (f64, f64)) {
 /// Write an open line or a connector as an edge.
 fn write_edge(o: &mut Out<'_>, s: &Shape, parent: &str, origin: (f64, f64), shapes: &[Shape]) {
     // Corners rounded or cut on their own as they are drawn.
-    let path = if s.corners.is_empty() { s.path() } else { s.outline() };
+    // A straight line has no points of its own: its two ends.
+    let path = match s.kind {
+        Kind::Line => s.outline(),
+        _ if s.corners.is_empty() => s.path(),
+        _ => s.outline(),
+    };
     let (Some(&a), Some(&b)) = (path.first(), path.last()) else { return };
     let id = o.cell_id();
     let mut st = String::from("html=0;");
@@ -1291,14 +1303,23 @@ fn write_edge(o: &mut Out<'_>, s: &Shape, parent: &str, origin: (f64, f64), shap
     o.rep.shapes += 1;
 }
 
-/// A closed outline as a draw.io stencil (in a box `w` × `h` px from `tl`).
-fn stencil_of(pts: &[(f64, f64)], tl: (f64, f64), w: f64, h: f64) -> String {
+/// A closed outline (the first ring) with its holes as a draw.io stencil (in a box `w` × `h` px
+/// from `tl`). The holes run the other way round, so they stay open when the path is filled.
+fn stencil_of(rings: &[Vec<(f64, f64)>], tl: (f64, f64), w: f64, h: f64) -> String {
     let mut x = format!("<shape name=\"sp\" w=\"{}\" h=\"{}\" aspect=\"variable\" strokewidth=\"inherit\"><connections/><background><path>", f(w), f(h));
-    for (i, p) in pts.iter().enumerate() {
-        let tag = if i == 0 { "move" } else { "line" };
-        x.push_str(&format!("<{tag} x=\"{}\" y=\"{}\"/>", f(p.0 - tl.0), f(p.1 - tl.1)));
+    let way = rings.first().map_or(0.0, |r| crate::ops::signed_area(r));
+    for (k, ring) in rings.iter().enumerate() {
+        let mut ring = ring.clone();
+        if k > 0 && crate::ops::signed_area(&ring) * way > 0.0 {
+            ring.reverse();
+        }
+        for (i, p) in ring.iter().enumerate() {
+            let tag = if i == 0 { "move" } else { "line" };
+            x.push_str(&format!("<{tag} x=\"{}\" y=\"{}\"/>", f(p.0 - tl.0), f(p.1 - tl.1)));
+        }
+        x.push_str("<close/>");
     }
-    x.push_str("<close/></path></background><foreground><fillstroke/></foreground></shape>");
+    x.push_str("</path></background><foreground><fillstroke/></foreground></shape>");
     compress(&x)
 }
 
@@ -1364,7 +1385,9 @@ fn write_shape(o: &mut Out<'_>, s: &Shape, parent: &str, origin: (f64, f64), sha
             tl = (x0, y0);
             size = ((x1 - x0).max(0.01), (y1 - y0).max(0.01));
             angle = 0.0;
-            st.push_str(&format!("shape=stencil({});", stencil_of(&pts, tl, size.0, size.1)));
+            let mut rings = vec![pts];
+            rings.extend(s.hole_paths().into_iter().map(|h| h.into_iter().map(|p| o.px(p)).collect()));
+            st.push_str(&format!("shape=stencil({});", stencil_of(&rings, tl, size.0, size.1)));
         }
     }
     if let Some(pic) = &s.image {

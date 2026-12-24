@@ -13,7 +13,7 @@ ShapePilot liest und schreibt die Formate von Visio (ab Visio 2013, .vsdx und .v
 - die Master der Dokumentschablone,
 - Bilder; Vektorbilder im Format EMF oder WMF werden als Zeichnung dargestellt.
 
-Nach dem Öffnen meldet die Statusleiste, wie viele Seiten, Shapes und Verbinder gelesen wurden und wie viele Verbinderenden kleben. Was ShapePilot nicht lesen kann – etwa eingebettete Office-Objekte –, erscheint als Platzhalter.
+Nach dem Öffnen meldet die Statusleiste, wie viele Seiten, Shapes und Verbinder gelesen wurden und wie viele Verbinderenden kleben. Schraffuren und Füllmuster kennt ShapePilot noch nicht; solche Flächen bekommen eine helle Füllung in der Farbe des Musters, und die Meldung nennt ihre Zahl. Linienenden, die es in ShapePilot nicht gibt, werden durch das ähnlichste ersetzt. Was ShapePilot nicht lesen kann – etwa eingebettete Office-Objekte –, erscheint als Platzhalter.
 
 Gespeichert wird die geöffnete Zeichnung als ShapePilot-Zeichnung (.spdx). Die Visio-Datei bleibt unverändert.
 

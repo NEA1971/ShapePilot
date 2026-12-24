@@ -727,7 +727,8 @@ impl ShapeApp {
                             Handle::LineEnd(e) => {
                                 // From the end that stays.
                                 let (a, b) = o.ends();
-                                let to = if mods.shift { constrain(Kind::Line, a, c) } else { self.keep_direction(if e == 0 { b } else { a }, c) };
+                                let from = if e == 0 { b } else { a };
+                                let to = if mods.shift { constrain(Kind::Line, from, c) } else { self.keep_direction(from, c) };
                                 s.move_end(e, to);
                             }
                             Handle::Rotate => {

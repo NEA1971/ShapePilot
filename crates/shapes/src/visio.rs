@@ -502,6 +502,16 @@ impl Xf {
     fn angle(&self) -> f64 {
         self.0[1].atan2(self.0[0]).to_degrees()
     }
+
+    /// How far a shape is turned, leaving mirroring to its outline (of the two ways to see a
+    /// mirrored one the smaller turn); 0 for a hair's breadth.
+    fn turn(&self) -> f64 {
+        let [a, b, c, d, _, _] = self.0;
+        let t = crate::shapes::norm_angle(self.angle());
+        let other = crate::shapes::norm_angle(t + 180.0);
+        let t = if a * d - b * c < 0.0 && other.abs() < t.abs() { other } else { t };
+        if t.abs() < 1e-7 { 0.0 } else { t }
+    }
 }
 
 /// From the shape's own coordinates to its parent's.
@@ -776,6 +786,8 @@ struct Ctx<'a> {
     doc: &'a Doc,
     next: u64,
     picture: &'a str,
+    /// Shapes with a fill pattern, which became a light fill.
+    patterns: usize,
 }
 
 impl Ctx<'_> {
@@ -854,6 +866,27 @@ fn doc_theme_font(z: &mut zip::ZipArchive<Cursor<&[u8]>>) -> String {
     zip_part(z, &target).and_then(|t| parse_xml(&t).ok()).and_then(|n| theme_font(&n)).unwrap_or_default()
 }
 
+/// Visio's line end number `kind` and size as one of ours, the nearest there is.
+fn line_end(kind: f64, size: f64) -> crate::style::LineEnd {
+    use crate::style::{EndSize, LineEnd};
+    let kind = match kind.round() as i64 {
+        ..=0 => EndKind::None,
+        // Open arrows and crow's feet.
+        1 | 3 | 7 | 12 | 27 | 28 | 43..=45 => EndKind::Open,
+        // Strokes across the line.
+        9 | 23..=26 => EndKind::Bar,
+        // Circles, squares and diamonds.
+        10 | 11 | 20..=22 | 29..=38 | 41 | 42 => EndKind::Dot,
+        _ => EndKind::Filled,
+    };
+    let size = match size.round() as i64 {
+        ..=1 => EndSize::Small,
+        2 => EndSize::Medium,
+        _ => EndSize::Large,
+    };
+    if kind == EndKind::None { LineEnd::default() } else { LineEnd { kind, size } }
+}
+
 fn style_of(doc: &Doc, el: &Node) -> Style {
     let mut s = Style::default();
     let lp = num(doc.cell(el, "LinePattern", "LineStyle"), 1.0);
@@ -883,14 +916,19 @@ fn style_of(doc: &Doc, el: &Node) -> Style {
         fill = g.stops.first().map_or(fill, |st| st.color);
         s.gradient = Some(g);
     }
+    // Patterns are not drawn yet: a light tint of the pattern's colour over its background instead
+    // of a solid area (24 hatches, then Visio's old gradients).
+    if fp > 1.5 && s.gradient.is_none() {
+        let back = doc.color(doc.cell(el, "FillBkgnd", "FillStyle")).unwrap_or([255, 255, 255]);
+        let part = if fp > 24.5 { 0.5 } else { 0.2 };
+        for (c, b) in fill.iter_mut().zip(back) {
+            *c = (f64::from(*c) * part + f64::from(b) * (1.0 - part)).round() as u8;
+        }
+    }
     s.fill = (fp > 0.0).then_some(fill);
     s.transparency = (num(doc.cell(el, "FillForegndTrans", "FillStyle"), 0.0).clamp(0.0, 1.0) * 100.0).round() as u8;
-    if num(doc.cell(el, "BeginArrow", "LineStyle"), 0.0) > 0.5 {
-        s.begin.kind = EndKind::Filled;
-    }
-    if num(doc.cell(el, "EndArrow", "LineStyle"), 0.0) > 0.5 {
-        s.end.kind = EndKind::Filled;
-    }
+    s.begin = line_end(num(doc.cell(el, "BeginArrow", "LineStyle"), 0.0), num(doc.cell(el, "BeginArrowSize", "LineStyle"), 2.0));
+    s.end = line_end(num(doc.cell(el, "EndArrow", "LineStyle"), 0.0), num(doc.cell(el, "EndArrowSize", "LineStyle"), 2.0));
     // Text: the first character row, each value from the shape or else from its text styles
     // (a shape often sets only the size and takes font and colour from its style).
     let ch = |name: &str| doc.row_cell(el, "Character", 0, name, "TextStyle");
@@ -1175,6 +1213,16 @@ fn piece(cx: &mut Ctx, pts: &[P], closed: bool, ellipse: Option<(P, P, P)>, styl
 }
 
 /// One Visio shape (with its members) as a ShapePilot shape, in page mm.
+/// `p` turned about `c` by `deg` degrees.
+fn turned(p: P, c: P, deg: f64) -> P {
+    if deg == 0.0 {
+        return p;
+    }
+    let (s, k) = deg.to_radians().sin_cos();
+    let d = (p.0 - c.0, p.1 - c.1);
+    (c.0 + d.0 * k - d.1 * s, c.1 + d.0 * s + d.1 * k)
+}
+
 fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> {
     if depth > MAX_DEPTH {
         return None;
@@ -1185,6 +1233,12 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
         (q.0 * IN, q.1 * IN)
     };
     let (w, h) = (cell_num(el, "Width", 0.0), cell_num(el, "Height", 0.0));
+    // A turned shape is made straight, in a frame turned back about its middle, and turned at the
+    // end: so it keeps its size and its angle. Lines and connectors run from end to end anyway.
+    let mid = page((w / 2.0, h / 2.0));
+    let turn = if el.all("Cell").any(|c| c.attr("N") == Some("BeginX")) { 0.0 } else { xf.turn() };
+    let straight = |p: P| turned(p, mid, -turn);
+    let level = |p: P| straight(page(p));
     let style = style_of(cx.doc, el);
     let text = text_of(el);
     let mut own: Vec<Shape> = Vec::new();
@@ -1194,12 +1248,12 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
     {
         // The picture in a box over the shape, turned like it; Visio's picture cropping (the
         // picture's own size and offset in the shape) becomes the crop.
-        let corners: Vec<P> = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].into_iter().map(page).collect();
+        let corners: Vec<P> = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].into_iter().map(level).collect();
         let dist = |a: P, b: P| (a.0 - b.0).hypot(a.1 - b.1);
         let (bw, bh) = (dist(corners[0], corners[1]), dist(corners[0], corners[3]));
         let c = ((corners[0].0 + corners[2].0) / 2.0, (corners[0].1 + corners[2].1) / 2.0);
         let mut s = Shape::from_drag(cx.id(), Kind::Rect, (c.0 - bw / 2.0, c.1 - bh / 2.0), (c.0 + bw / 2.0, c.1 + bh / 2.0));
-        s.angle = crate::shapes::norm_angle(xf.angle());
+        s.angle = crate::shapes::norm_angle(xf.angle() - turn);
         let (iw, ih) = (cell_num(el, "ImgWidth", w), cell_num(el, "ImgHeight", h));
         let (ox, oy) = (cell_num(el, "ImgOffsetX", 0.0), cell_num(el, "ImgOffsetY", 0.0));
         let crop = if iw > 1e-9 && ih > 1e-9 { [(-ox / iw).max(0.0), (-oy / ih).max(0.0), ((ox + iw - w) / iw).max(0.0), ((oy + ih - h) / ih).max(0.0)] } else { [0.0; 4] };
@@ -1209,14 +1263,14 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
         own.push(s);
     } else if el.attr("Type") == Some("Foreign") {
         let fmt = foreign_format(el);
-        let corners: Vec<P> = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].into_iter().map(page).collect();
+        let corners: Vec<P> = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].into_iter().map(level).collect();
         let ph = Style { fill: Some([230, 230, 230]), line: Some([128, 128, 128]), dash: Dash::Dashed, line_w: 0.25, ..Style::default() };
         // A box over the shape, turned like it (so it keeps its size and turn for the export).
         let dist = |a: P, b: P| (a.0 - b.0).hypot(a.1 - b.1);
         let (bw, bh) = (dist(corners[0], corners[1]), dist(corners[0], corners[3]));
         let c = ((corners[0].0 + corners[2].0) / 2.0, (corners[0].1 + corners[2].1) / 2.0);
         let mut boxed = Shape::from_drag(cx.id(), Kind::Rect, (c.0 - bw / 2.0, c.1 - bh / 2.0), (c.0 + bw / 2.0, c.1 + bh / 2.0));
-        boxed.angle = crate::shapes::norm_angle(xf.angle());
+        boxed.angle = crate::shapes::norm_angle(xf.angle() - turn);
         boxed.style = ph.clone();
         if bw > 1e-9 && bh > 1e-9 {
             let mut s = boxed;
@@ -1246,8 +1300,8 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
     let mut parts: Vec<Part> = Vec::new();
     for g in geometry(el) {
         for p in g.paths {
-            let pts: Vec<P> = p.pts.iter().map(|q| page(*q)).collect();
-            let ell = p.ellipse.map(|(c, a, b)| (page(c), page(a), page(b)));
+            let pts: Vec<P> = p.pts.iter().map(|q| level(*q)).collect();
+            let ell = p.ellipse.map(|(c, a, b)| (level(c), level(a), level(b)));
             let closed = ell.is_some() || (pts.len() > 2 && pts.first().zip(pts.last()).is_some_and(|(a, b)| (a.0 - b.0).hypot(a.1 - b.1) < 1e-6));
             parts.push(Part { pts, closed, ell, fill: g.fill, line: g.line });
         }
@@ -1291,10 +1345,13 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
             }
         }
     }
+    let filled = own.iter().any(|s| s.style.fill.is_some());
     let mut kids: Vec<Shape> = Vec::new();
     if let Some(list) = el.first("Shapes") {
         for k in list.all("Shape") {
-            if let Some(s) = convert(cx, k, &xf, depth + 1) {
+            if let Some(mut s) = convert(cx, k, &xf, depth + 1) {
+                s.pin = straight(s.pin);
+                s.angle = crate::shapes::norm_angle(s.angle - turn);
                 kids.push(s);
             }
         }
@@ -1304,7 +1361,7 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
     let mut s = match members.len() {
         0 if !text.trim().is_empty() => {
             text_only = true;
-            let c: Vec<P> = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].into_iter().map(page).collect();
+            let c: Vec<P> = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].into_iter().map(level).collect();
             let (x0, x1) = (c.iter().map(|q| q.0).fold(f64::INFINITY, f64::min), c.iter().map(|q| q.0).fold(f64::NEG_INFINITY, f64::max));
             let (y0, y1) = (c.iter().map(|q| q.1).fold(f64::INFINITY, f64::min), c.iter().map(|q| q.1).fold(f64::NEG_INFINITY, f64::max));
             let id = cx.id();
@@ -1321,6 +1378,14 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
             g
         }
     };
+    if turn != 0.0 {
+        s.pin = turned(s.pin, mid, turn);
+        // Without the last digits' noise, which would make -180° of 180°.
+        s.angle = crate::shapes::norm_angle(((s.angle + turn) * 1e7).round() / 1e7);
+    }
+    if num(cx.doc.cell(el, "FillPattern", "FillStyle"), 1.0) > 1.5 && style.fill.is_some() && style.gradient.is_none() && filled {
+        cx.patterns += 1;
+    }
     if !text.trim().is_empty() {
         // A text block sized by its text (TEXTWIDTH, TEXTHEIGHT): Visio works the size out
         // anew whenever the text changes, the stored value may be that of an empty master. The
@@ -1404,6 +1469,8 @@ pub struct Report {
     pub pictures: usize,
     /// Masters left out (empty or unreadable).
     pub skipped: usize,
+    /// Shapes whose fill pattern became a light fill.
+    pub patterns: usize,
 }
 
 fn zip_bytes(z: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<Vec<u8>> {
@@ -1555,7 +1622,7 @@ pub fn import_vssx(bytes: &[u8], name: &str, picture: &str) -> Result<(Stencil, 
         };
         let pics = part_pictures(&mut z, &path);
         link_pictures(&mut x, &pics, 0);
-        let mut cx = Ctx { doc: &doc, next: 0, picture };
+        let mut cx = Ctx { doc: &doc, next: 0, picture, patterns: 0 };
         let mut found = Vec::new();
         x.find_all("ForeignData", &mut found);
         let pictures = found.iter().filter(|f| f.first("Rel").and_then(|r| r.attr("id")).is_none_or(|v| v.strip_prefix("media:").is_none_or(|id| id.contains('|') || !crate::media::is_picture(id)))).count();
@@ -1587,6 +1654,7 @@ pub fn import_vssx(bytes: &[u8], name: &str, picture: &str) -> Result<(Stencil, 
         st.masters.push(Master { id: format!("vssx:{name}:{id}"), name: label.chars().take(200).collect(), shape });
         rep.masters += 1;
         rep.pictures += pictures;
+        rep.patterns += cx.patterns;
         if st.masters.len() >= 5000 {
             break;
         }
@@ -1612,6 +1680,8 @@ pub struct DrawingReport {
     pub pictures: usize,
     /// Background pages whose shapes went onto the pages using them.
     pub backgrounds: usize,
+    /// Shapes whose fill pattern became a light fill.
+    pub patterns: usize,
 }
 
 /// The parts a shape and a master shape are merged by.
@@ -1992,7 +2062,7 @@ pub fn import_vsdx(bytes: &[u8], page: &crate::page::PageSettings, picture: &str
     // Masters: all of them for the shapes that use them, the visible ones for the document stencil.
     let mut masters = Masters { tops: HashMap::new() };
     let mut stencil: Vec<crate::stencil::Master> = Vec::new();
-    let mut cx = Ctx { doc: &doc, next: 0, picture };
+    let mut cx = Ctx { doc: &doc, next: 0, picture, patterns: 0 };
     if let Some(mx) = zip_part(&mut z, "visio/masters/masters.xml").and_then(|t| parse_xml(&t).ok()) {
         let targets = rel_map(&mut z, "visio/masters/_rels/masters.xml.rels");
         for m in mx.all("Master") {
@@ -2106,6 +2176,7 @@ pub fn import_vsdx(bytes: &[u8], page: &crate::page::PageSettings, picture: &str
         stencil.iter_mut().for_each(|m| fix(&mut m.shape));
     }
     let meta = crate::doc::Meta { pages: Vec::new(), styles: styles_of(cx.doc), ..crate::doc::Meta::default() };
+    rep.patterns = cx.patterns;
     Ok((crate::doc::Drawing { meta, pages: out, frames: Vec::new(), masters: stencil, history: Default::default() }, rep))
 }
 
@@ -2115,6 +2186,23 @@ mod tests {
 
     fn near(a: P, b: P) -> bool {
         (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6
+    }
+
+    #[test]
+    fn line_ends_by_visios_numbers() {
+        use crate::style::{EndKind, EndSize};
+        let k = |n: f64| line_end(n, 2.0).kind;
+        assert_eq!([0.0, 1.0, 4.0, 13.0, 10.0, 20.0, 24.0, 9.0].map(k), [EndKind::None, EndKind::Open, EndKind::Filled, EndKind::Filled, EndKind::Dot, EndKind::Dot, EndKind::Bar, EndKind::Bar]);
+        assert_eq!([0.0, 2.0, 5.0].map(|n| line_end(4.0, n).size), [EndSize::Small, EndSize::Medium, EndSize::Large]);
+    }
+
+    #[test]
+    fn a_hatch_becomes_a_light_fill_and_a_mirrored_shape_is_no_half_turn() {
+        let d = std::f64::consts::PI;
+        let m = |deg: f64, fx: f64| { let (s, c) = (deg * d / 180.0).sin_cos(); Xf([c * fx, s * fx, -s, c, 0.0, 0.0]) };
+        assert!((m(30.0, 1.0).turn() - 30.0).abs() < 1e-9 && (m(30.0, -1.0).turn() - 30.0).abs() < 1e-9 && m(0.0, -1.0).turn() == 0.0);
+        let el = parse_xml("<Shape ID='1'><Cell N='FillPattern' V='3'/><Cell N='FillForegnd' V='#000000'/><Cell N='FillBkgnd' V='#FFFFFF'/></Shape>").unwrap_or_default();
+        assert_eq!(style_of(&Doc::new(None), &el).fill, Some([204, 204, 204]));
     }
 
     #[test]
@@ -2180,7 +2268,7 @@ mod tests {
                   <Section N='Geometry' IX='0'><Row T='Ellipse' IX='1'><Cell N='X' V='0.2'/><Cell N='Y' V='0.2'/><Cell N='A' V='0.4'/><Cell N='B' V='0.2'/><Cell N='C' V='0.2'/><Cell N='D' V='0.4'/></Row></Section></Shape>\
               </Shapes></Shape></Shapes></MasterContents>";
         let (st, rep) = import_vssx(&vssx(m), "Test", "Bild").unwrap_or_default();
-        assert_eq!(rep, Report { masters: 1, pictures: 1, skipped: 0 });
+        assert_eq!(rep, Report { masters: 1, pictures: 1, skipped: 0, patterns: 0 });
         assert_eq!(st.masters.len(), 1, "hidden master left out");
         let ms = &st.masters[0];
         assert_eq!((ms.id.as_str(), ms.name.as_str()), ("vssx:Test:4", "Kasten"));

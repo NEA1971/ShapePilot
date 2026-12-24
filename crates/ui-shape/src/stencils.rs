@@ -303,6 +303,7 @@ impl ShapeApp {
             self.stencils.ask = Some(Ask { items: vec![(i, format!("{name} (Visio)"))], then: Then::Save });
         }
         let msg = self.t("st.imported").replace("{n}", &rep.masters.to_string()).replace("{p}", &rep.pictures.to_string());
+        let msg = if rep.patterns > 0 { format!("{msg} · {}", self.t("visio.patterns").replace("{n}", &rep.patterns.to_string())) } else { msg };
         self.set_status(msg);
         Ok(())
     }

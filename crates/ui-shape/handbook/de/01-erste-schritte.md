@@ -2,11 +2,13 @@
 
 ## ShapePilot installieren
 
-ShapePilot gibt es für Linux und Windows. Jede Version steht als Release auf GitHub bereit (github.com/NEA1971/ShapePilot, Bereich „Releases“) und besteht aus drei Paketen:
+ShapePilot gibt es für Linux und Windows. Jede Version steht als Release auf GitHub bereit (github.com/NEA1971/ShapePilot, Bereich „Releases“) und enthält ShapePilot in drei Formen:
 
 - **Linux:** eine AppImage-Datei. Sie wird nicht installiert, sondern nur ausführbar gemacht (Rechtsklick › Eigenschaften › „Als Programm ausführen“ oder `chmod +x`) und dann gestartet.
 - **Windows-Setup:** installiert ShapePilot wie ein gewöhnliches Programm, legt Startmenü-Einträge an und ordnet die Dateitypen zu.
 - **Windows portabel:** eine ZIP-Datei zum Auspacken in einen beliebigen Ordner, ohne Installation. Gedacht für Rechner, auf denen du nichts installieren darfst.
+
+Daneben liegt der **ShapePilot Viewer** in denselben drei Formen, für alle, die Zeichnungen nur ansehen, prüfen oder freigeben (Kapitel 19).
 
 Beim ersten Start fragt ShapePilot, ob Zeichnungen (.spdx), Vorlagen (.sptx) und Schablonen (.spss) künftig per Doppelklick mit ShapePilot geöffnet werden sollen. Die Antwort lässt sich jederzeit unter **Extras › Einstellungen… › Allgemein › Dateitypen** ändern.
 

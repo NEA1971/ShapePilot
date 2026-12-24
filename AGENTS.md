@@ -67,5 +67,8 @@ and order; requirements per version live outside this repository.
   line and CAD tools started there get their input through `cmd_enter_tool`, their own bars stay hidden).
 - Ortho and Polar (1.22.4): `keep_direction` and `direction_step` in `objects.rs`, used wherever a point or a move has a
   direction. Switches shown but without effect are listed in `commands::NO_EFFECT`; take one out when it works.
+- Visio and draw.io (1.22.5): a turned shape or group is read straight and turned at the end (`Xf::turn`, `turned` in
+  `visio.rs`), so it keeps size and angle; `Shape::path` is empty for a straight line, use `Shape::outline` or `ends`.
+  Fill patterns become a light fill and are counted (`patterns`). `uitest.rs` compares both formats there and back.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

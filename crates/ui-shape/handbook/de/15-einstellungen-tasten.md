@@ -14,7 +14,7 @@ Die Einstellungen gelten für ShapePilot als Ganzes und bleiben über Neustarts 
 
 ## Zeichnen
 
-- **Drehen:** Winkelschritt beim Drehen mit gedrückter [Umschalt]-Taste (Vorgabe 15°); ohne [Umschalt] dreht es in 1°-Schritten.
+- **Drehen:** Winkelschritt beim Drehen mit gedrückter [Umschalt]-Taste (Vorgabe 15°); ohne [Umschalt] dreht es stufenlos.
 - **Größe & Position:** **Linien über Anfangs- und Endpunkt** (X1/Y1/X2/Y2 statt Länge und Winkel) und worauf sich **Skalieren** bezieht – auf die jetzige Größe oder auf die Basisgröße beim Einfügen bzw. aus dem Master.
 - **Fangen**, **Kleben** und **Erweiterungslinien:** die Einstellungen aus **Extras › Ausrichten und Kleben…** (Kapitel 3), mit der **Fangstärke**.
 

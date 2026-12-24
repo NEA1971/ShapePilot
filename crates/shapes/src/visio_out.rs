@@ -339,7 +339,7 @@ fn arrow(k: EndKind) -> &'static str {
         EndKind::Open => "1",
         EndKind::Filled => "4",
         EndKind::Dot => "10",
-        EndKind::Bar => "22",
+        EndKind::Bar => "24",
     }
 }
 

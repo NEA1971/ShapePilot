@@ -1284,7 +1284,8 @@ impl ShapeApp {
             "edit.redo" => self.redo(),
             "edit.delete" if self.pts_tool && self.pt_sel.is_some() => self.delete_edit_point(),
             "edit.delete" => self.delete_selected_shapes(),
-            "edit.select_all" => self.select_all_shapes(),
+            // Its menu holds just this, so far.
+            "edit.select_all" | "edit.select" => self.select_all_shapes(),
             "tools.snap" => self.open_dialog(id),
             "insert.page" => self.add_page(),
             "insert.drawio" => self.insert_drawio(),
@@ -1919,6 +1920,16 @@ impl ShapeApp {
                     let (x0, y0, x1, y1) = sh.bounds();
                     let cx = |v: f64| num_text(self.page.show_coord(v as f32, false), unit.decimals(), self.lang);
                     let cy = |v: f64| num_text(self.page.show_coord(v as f32, true), unit.decimals(), self.lang);
+                    if sh.is_open() || sh.link.is_some() {
+                        // Lines: where they begin and end, and how far that is.
+                        let (a, b) = sizepos::ends_of(sh);
+                        let d = (b.0 - a.0, b.1 - a.1);
+                        let mut t = format!("{} {} / {}  {} {} / {}  Δ {} / {}", w("sb.begin"), cx(a.0), cy(a.1), w("sb.end"), cx(b.0), cy(b.1), len(d.0), len(d.1));
+                        if sh.kind == shapes::Kind::Line {
+                            t.push_str(&format!("  {} {}  {} {}°", w("sb.length"), len(sh.w), w("sb.angle"), num_text(sh.angle as f32, 1, self.lang)));
+                        }
+                        t
+                    } else {
                     format!(
                         "{} {}  {} {}  {} {}°  ·  {} {}  {} {}  {} {}  {} {}",
                         w("sb.width"),
@@ -1936,6 +1947,7 @@ impl ShapeApp {
                         w("sb.bottom"),
                         cy(y0)
                     )
+                    }
                 }
                 None if self.sel.len() > 1 => format!("{} {}", self.sel.len(), w("sb.selected")),
                 None => format!("{} –  {} –  {} –", w("sb.width"), w("sb.height"), w("sb.angle")),

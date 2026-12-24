@@ -771,6 +771,7 @@ impl ShapeApp {
                     .replace("{c}", &rep.connectors.to_string())
                     .replace("{g}", &rep.glued.to_string())
                     .replace("{b}", &rep.pictures.to_string());
+                let msg = if rep.patterns > 0 { format!("{msg} · {}", self.t("visio.patterns").replace("{n}", &rep.patterns.to_string())) } else { msg };
                 self.set_status(msg);
             }
             Err(e) => {

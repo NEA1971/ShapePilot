@@ -82,7 +82,7 @@ Ziehe an einem Griff. Mit [Umschalt] bleibt das Seitenverhältnis erhalten. Bei 
 
 ### Drehen
 
-- Ziehe den runden Drehgriff. Ohne Taste dreht das Shape in 1°-Schritten, mit [Umschalt] in größeren Schritten (Vorgabe 15°, einstellbar unter **Extras › Einstellungen… › Zeichnen › Drehen**).
+- Ziehe den runden Drehgriff. Ohne Taste dreht das Shape stufenlos, mit [Umschalt] in festen Schritten (Vorgabe 15°, einstellbar unter **Extras › Einstellungen… › Zeichnen › Drehen**).
 - **Shape › Drehen und Kippen** dreht um 90° nach rechts ([Strg]+[R]) oder links ([Strg]+[L]), um 180° oder mit **Drehen um Winkel…** um einen eingegebenen Winkel, etwa 37,5° – wahlweise um die Mitte der Auswahl oder um einen Punkt.
 - Das **Drehwerkzeug** dreht um einen frei gewählten Punkt: Klick setzt den Drehpunkt, Ziehen dreht die Auswahl.
 - **Horizontal spiegeln** ([Strg]+[H]) und **Vertikal spiegeln** ([Strg]+[J]) kippen das Shape.

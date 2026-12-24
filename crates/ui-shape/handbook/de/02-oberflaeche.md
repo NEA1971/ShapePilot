@@ -63,7 +63,6 @@ ShapePilot hat mehrere Fenster, die sich in die Seitenleisten links, rechts, obe
 | Shape-Daten | Datenfelder des markierten Shapes | 11 |
 | Ebenen | Ebenen der Seite mit Sichtbarkeit, Druck, Sperre und Farbe | 8 |
 | Schwenken und Zoomen | Übersicht der ganzen Seite mit dem sichtbaren Ausschnitt | 2 |
-| Zeichnungs-Explorer | folgt in einer späteren Version | – |
 | Linienliste | alle Führungs- und Konstruktionslinien der Seite | 3 |
 | Dokumentschablone | die Master, die in dieser Zeichnung stecken | 4 |
 
@@ -101,7 +100,7 @@ Steht ein Plan auf der Seite quer oder liest sich eine senkrechte Beschriftung s
 
 ### Die Statusleiste
 
-Die Statusleiste zeigt die Position des Mauszeigers in den Einheiten der Seite. Ist die Zahl rot, ist der Zeiger gerade gefangen – an Raster, Lineal oder einer Führungslinie. Daneben stehen Breite, Höhe und Winkel des markierten Shapes, bei Linien Anfang und Ende.
+Die Statusleiste zeigt die Position des Mauszeigers in den Einheiten der Seite. Ist die Zahl rot, ist der Zeiger gerade gefangen, zum Beispiel am Raster, an einer Führungslinie oder an der Ecke eines Shapes. Daneben stehen Breite, Höhe, Winkel und die vier Kanten des markierten Shapes. Bei Linien, Bögen, offenen Linienzügen und Verbindern sind es Anfang und Ende (jeweils X / Y) und mit Δ der Abstand dazwischen, bei geraden Linien auch Länge und Winkel.
 
 Die Schalter in der Statusleiste schalten Fangen, Kleben, Raster, Fangen am Raster, Schnittpunkte, Shape-Erweiterungen, Ortho und Winkelfang mit einem Klick um; ein Rechtsklick auf einen Schalter zeigt seine Einstellungen. Das Zahnrad in der Statusleiste (**Statusleiste anpassen**) legt fest, welche Schalter und Messwerte sie zeigt. Rechts sitzt der Zoom mit Regler.
 
