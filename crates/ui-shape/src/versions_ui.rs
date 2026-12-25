@@ -209,7 +209,13 @@ impl ShapeApp {
         self.sig_details_window(ctx, &mut w);
         if let Some(a) = act {
             match a {
-                Act::Create | Act::Check | Act::Release | Act::Reject => self.begin_signed(a, &w),
+                Act::Create | Act::Check | Act::Release | Act::Reject => {
+                    // What is done at once changes the window (the comment goes): take it back.
+                    self.versions_win = Some(w.clone());
+                    self.begin_signed(a, &w);
+                    w = self.versions_win.take().unwrap_or(w);
+                    w.checked_at = 0.0;
+                }
                 // Only what the title block shows: no change of a version.
                 Act::Show(row, on) => self.versions.show_row(&mut self.doc, row, on),
                 Act::Text(row, t) => {
@@ -712,6 +718,7 @@ impl ShapeApp {
             Act::Delete(i) => match self.versions.delete(i, &mut self.doc) {
                 Ok(()) => {
                     w.sel = None;
+                    self.refresh_fields();
                     if self.save() {
                         self.set_status(tr(lang, "ver.deleted").to_string());
                     }
@@ -854,10 +861,19 @@ mod tests {
         assert_eq!(shown(&b), ["Stand 1", "Stand 2", "Kameras"]);
         b.version_act(Act::Create, &mut w, &user("anna"), None);
         assert_eq!(b.doc.revision, "0.4 Entwurf");
+        // Through the window: the comment goes with the version, and nothing is left to save.
+        let ctx = egui::Context::default();
+        let mut w = VersionsWin { comment: "Stand 5".into(), ..VersionsWin::new() };
+        b.versions_finish(&ctx, w.clone(), Some(Act::Create), true);
+        assert_eq!(b.versions_win.as_ref().map(|w| w.comment.as_str()), Some(""));
+        assert_eq!(shown(&b), ["Stand 1", "", "Stand 5"]);
+        b.version_act(Act::Delete(4), &mut w, &user("anna"), None);
+        b.refresh_fields();
+        b.check_dirty(2e9);
+        assert!(!b.files.dirty);
         // The window draws with all of it.
         b.doc.earlier.push(crate::frames::Earlier { revision: crate::frames::Revision { version: "A".into(), ..Default::default() }, shown: false });
         b.versions_win = Some(VersionsWin { confirm: Some(Confirm::Delete(3)), sel: Some(3), ..VersionsWin::new() });
-        let ctx = egui::Context::default();
         for _ in 0..2 {
             ctx.run_ui(egui::RawInput::default(), |ui| b.versions_window(ui.ctx())).textures_delta.clear();
         }
