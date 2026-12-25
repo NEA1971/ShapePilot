@@ -98,6 +98,8 @@ pub struct Stencils {
     pub zones: Vec<(usize, Rect)>,
     /// Open (true) or close all stencils at the next drawing ("Alle aus-/einklappen").
     pub set_all: Option<bool>,
+    /// The stencil folder as read when the menu was opened last (or at the start).
+    pub folder: Option<Folder>,
 }
 
 impl Default for Stencils {
@@ -116,6 +118,7 @@ impl Default for Stencils {
             ask: None,
             zones: Vec::new(),
             set_all: None,
+            folder: None,
         }
     }
 }
@@ -144,6 +147,8 @@ enum Act {
     Pick(Master),
     Close(usize),
     Open(Source),
+    /// Open all stencils of a folder.
+    OpenAll(Vec<Source>),
     Browse,
     NewStencil,
     ImportVisio,
@@ -209,6 +214,73 @@ pub fn stencil_files(dir: &Path) -> Vec<PathBuf> {
     v.sort();
     v.truncate(500);
     v
+}
+
+/// The stencil folder as the menu shows it: its stencils and its subfolders.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Folder {
+    pub name: String,
+    pub files: Vec<PathBuf>,
+    pub sub: Vec<Folder>,
+}
+
+/// How deep subfolders are looked at, and how many folders at most.
+const FOLDER_DEPTH: usize = 8;
+const FOLDERS: usize = 500;
+
+/// Read the stencil folder with its subfolders; those without any stencil are left out. Links to
+/// other folders are not followed.
+pub fn stencil_tree(dir: &Path) -> Folder {
+    fn read(dir: &Path, depth: usize, left: &mut usize) -> Folder {
+        let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let mut sub = Vec::new();
+        if depth < FOLDER_DEPTH
+            && let Ok(rd) = std::fs::read_dir(dir)
+        {
+            let mut dirs: Vec<PathBuf> = rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_string_lossy().starts_with('.')).map(|e| e.path()).collect();
+            dirs.sort_by_key(|p| p.to_string_lossy().to_lowercase());
+            for d in dirs {
+                if *left == 0 {
+                    break;
+                }
+                *left -= 1;
+                let f = read(&d, depth + 1, left);
+                if !f.files.is_empty() || !f.sub.is_empty() {
+                    sub.push(f);
+                }
+            }
+        }
+        Folder { name, files: stencil_files(dir), sub }
+    }
+    let mut left = FOLDERS;
+    read(dir, 0, &mut left)
+}
+
+/// The stencils of folder `f` and its subfolders as submenus; an open one has a tick, a click
+/// closes it again.
+fn folder_ui(ui: &mut Ui, lang: crate::Lang, f: &Folder, open: &[Source], root: bool, act: &mut Option<Act>) {
+    let is_open = |p: &PathBuf| open.iter().any(|s| matches!(s, Source::File(q) if q == p));
+    if !root && f.files.len() > 1 {
+        let rest: Vec<Source> = f.files.iter().filter(|p| !is_open(p)).map(|p| Source::File(p.clone())).collect();
+        if ui.add_enabled(!rest.is_empty(), egui::Button::new(tr(lang, "st.open_all"))).on_hover_text(tr(lang, "st.open_all_tip")).clicked() {
+            *act = Some(Act::OpenAll(rest));
+            ui.close();
+        }
+        ui.separator();
+    }
+    for d in &f.sub {
+        ui.menu_button(&d.name, |ui| {
+            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| folder_ui(ui, lang, d, open, false, act));
+        });
+    }
+    for p in &f.files {
+        let mut on = is_open(p);
+        let name = p.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if ui.checkbox(&mut on, name).on_hover_text(p.display().to_string()).clicked() {
+            *act = if on { Some(Act::Open(Source::File(p.clone()))) } else { open.iter().position(|s| matches!(s, Source::File(q) if q == p)).map(Act::Close) };
+            ui.close();
+        }
+    }
 }
 
 impl ShapeApp {
@@ -498,25 +570,15 @@ impl ShapeApp {
         ui.horizontal(|ui| {
             ui.add(egui::TextEdit::singleline(&mut self.stencils.search).hint_text(tr(lang, "st.search")).desired_width(ui.available_width() - 30.0));
             let more = crate::widgets::icon_button(ui, "settings", true).on_hover_text(tr(lang, "st.more"));
-            let dir = self.stencil_dir();
+            if more.clicked() || self.stencils.folder.is_none() {
+                self.stencils.folder = Some(self.stencil_dir().as_deref().map(stencil_tree).unwrap_or_default());
+            }
+            let folder = self.stencils.folder.clone().unwrap_or_default();
             let open: Vec<Source> = self.stencils.open.iter().map(|o| o.source.clone()).collect();
             let view = &mut self.stencils.view;
             let show_doc = &mut self.stencils.show_doc;
             egui::Popup::menu(&more).show(|ui| {
                 ui.set_min_width(220.0);
-                ui.label(RichText::new(tr(lang, "st.folder")).small().weak());
-                let files = dir.as_deref().map(stencil_files).unwrap_or_default();
-                if files.is_empty() {
-                    ui.label(RichText::new(tr(lang, "st.folder_empty")).small().weak());
-                }
-                for f in files {
-                    let on = open.contains(&Source::File(f.clone()));
-                    let name = f.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    if ui.selectable_label(on, name).on_hover_text(f.display().to_string()).clicked() && !on {
-                        act = Some(Act::Open(Source::File(f)));
-                        ui.close();
-                    }
-                }
                 if ui.button(tr(lang, "st.browse")).clicked() {
                     act = Some(Act::Browse);
                     ui.close();
@@ -533,6 +595,12 @@ impl ShapeApp {
                     act = Some(Act::Restore);
                     ui.close();
                 }
+                ui.separator();
+                ui.label(RichText::new(tr(lang, "st.folder")).small().weak());
+                if folder == (Folder { name: folder.name.clone(), ..Folder::default() }) {
+                    ui.label(RichText::new(tr(lang, "st.folder_empty")).small().weak());
+                }
+                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| folder_ui(ui, lang, &folder, &open, true, &mut act));
                 ui.separator();
                 ui.radio_value(view, View::IconsNames, tr(lang, "st.view_both"));
                 ui.radio_value(view, View::Icons, tr(lang, "st.view_icons"));
@@ -681,6 +749,12 @@ impl ShapeApp {
             Some(Act::Open(s)) => {
                 if let Err(e) = self.open_stencil(s) {
                     self.files.error = Some(format!("{}\n{e}", tr(lang, "st.open_failed")));
+                }
+            }
+            Some(Act::OpenAll(list)) => {
+                let bad: Vec<String> = list.into_iter().filter_map(|s| self.open_stencil(s).err()).collect();
+                if !bad.is_empty() {
+                    self.files.error = Some(format!("{}\n{}", tr(lang, "st.open_failed"), bad.join("\n")));
                 }
             }
             Some(Act::Browse) => {
@@ -1035,6 +1109,27 @@ mod tests {
         b.apply_stencil_prefs(old);
         assert_eq!(b.stencils.open.len(), 1, "only basic shapes");
         assert!(b.open_stencil(Source::File(dir.join("missing.spss"))).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_folder_is_read_with_its_subfolders() {
+        let dir = std::env::temp_dir().join(format!("sp-tree-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let put = |p: &str| {
+            let f = dir.join(p);
+            let _ = std::fs::create_dir_all(f.parent().expect("folder"));
+            let _ = std::fs::write(&f, "x");
+        };
+        for p in ["Oben.spss", "Alt/B.spss", "Alt/A.spss", "Alt/Bahn/Signale.spss", "Leer/notiz.txt", ".weg/X.spss"] {
+            put(p);
+        }
+        let t = stencil_tree(&dir);
+        assert_eq!(t.files, [dir.join("Oben.spss")]);
+        assert_eq!(t.sub.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Alt"], "only folders with stencils");
+        assert_eq!(t.sub[0].files, [dir.join("Alt").join("A.spss"), dir.join("Alt").join("B.spss")]);
+        assert_eq!(t.sub[0].sub[0].files, [dir.join("Alt").join("Bahn").join("Signale.spss")]);
+        assert_eq!(stencil_tree(&dir.join("fehlt")).files.len(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

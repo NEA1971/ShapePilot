@@ -6,13 +6,12 @@ use egui::{Color32, RichText};
 use crate::ShapeApp;
 use crate::i18n::{Lang, tr};
 use crate::secure::Signer;
-use crate::versions::{self, Refused, SigState, User};
+use crate::versions::{self, Refused, Row, SigState, User};
 
 /// What the window asks before doing it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Confirm {
     Delete(usize),
-    Older(usize),
     Restore(usize),
 }
 
@@ -22,9 +21,6 @@ pub(crate) struct VersionsWin {
     /// The selected version (index into the list).
     pub sel: Option<usize>,
     pub comment: String,
-    /// Revision list entries for a new draft (default off) and a release (default on).
-    pub rev_draft: bool,
-    pub rev_release: bool,
     pub confirm: Option<Confirm>,
     /// Whether the drawing still is the newest version, and when that was last worked out.
     pub(crate) unchanged: bool,
@@ -39,7 +35,7 @@ pub(crate) struct VersionsWin {
 
 impl VersionsWin {
     pub(crate) fn new() -> Self {
-        VersionsWin { rev_release: true, ..VersionsWin::default() }
+        VersionsWin::default()
     }
 }
 
@@ -54,7 +50,12 @@ pub(crate) enum Act {
     View(usize),
     Restore(usize),
     Delete(usize),
-    Older(usize),
+    /// The tick of a line: shown in the title block or not.
+    Show(Row, bool),
+    /// The text of a line in the revision table.
+    Text(Row, String),
+    /// Revision tables show the oldest at the top.
+    OldestTop(bool),
 }
 
 /// The user of the operating system: the login and, where the system knows it, the full name.
@@ -100,7 +101,41 @@ fn note_text(lang: Lang, n: &str) -> String {
     }
 }
 
+/// The tick of a line; with all places taken only ticks that are there can be taken away.
+fn tick_ui(ui: &mut egui::Ui, lang: Lang, x: &versions::RowInfo, full: bool, limited: bool, act: &mut Option<Act>) {
+    let mut on = x.shown;
+    if ui
+        .add_enabled(!limited && (x.shown || !full), egui::Checkbox::without_text(&mut on))
+        .on_hover_text(tr(lang, "ver.col_head_tip"))
+        .on_disabled_hover_text(tr(lang, if limited { "ver.col_head_tip" } else { "ver.places_full" }))
+        .changed()
+    {
+        *act = Some(Act::Show(x.row, on));
+    }
+}
+
+/// The text of a line, to be changed unless a signed release has fixed it.
+fn text_ui(ui: &mut egui::Ui, lang: Lang, x: &versions::RowInfo, limited: bool, act: &mut Option<Act>) {
+    if limited || x.locked {
+        let r = ui.label(&x.revision.description);
+        if x.locked && !limited {
+            r.on_hover_text(tr(lang, "ver.text_locked"));
+        }
+        return;
+    }
+    let mut t = x.revision.description.clone();
+    if ui.add_sized([230.0, 20.0], egui::TextEdit::singleline(&mut t).char_limit(versions::MAX_TEXT)).changed() {
+        *act = Some(Act::Text(x.row, t));
+    }
+}
+
 impl ShapeApp {
+    /// How many rows the revision tables of the drawing's title blocks have (the longest; 0: none).
+    pub(crate) fn revision_places(&self) -> usize {
+        let others = self.pages.iter().enumerate().filter(|(i, _)| *i != self.current).flat_map(|(_, p)| p.shapes.iter());
+        self.shapes.iter().chain(others).map(crate::head::revision_places).max().unwrap_or(0)
+    }
+
     pub(crate) fn open_versions(&mut self) {
         if self.versions_win.is_none() {
             self.versions_win = Some(VersionsWin::new());
@@ -133,7 +168,7 @@ impl ShapeApp {
             .id(egui::Id::new("sp_versions"))
             .open(&mut open)
             .collapsible(false)
-            .default_size([760.0, 460.0])
+            .default_size([1000.0, 480.0])
             .resizable(true)
             .show(ctx, |ui| {
                 if viewing {
@@ -175,9 +210,17 @@ impl ShapeApp {
         if let Some(a) = act {
             match a {
                 Act::Create | Act::Check | Act::Release | Act::Reject => self.begin_signed(a, &w),
-                other => self.version_act(other, &mut w, &user, None),
+                // Only what the title block shows: no change of a version.
+                Act::Show(row, on) => self.versions.show_row(&mut self.doc, row, on),
+                Act::Text(row, t) => {
+                    self.versions.set_row_text(&mut self.doc, row, &t);
+                }
+                Act::OldestTop(on) => self.doc.oldest_top = on,
+                other => {
+                    self.version_act(other, &mut w, &user, None);
+                    w.checked_at = 0.0;
+                }
             }
-            w.checked_at = 0.0;
         }
         if open {
             self.versions_win = Some(w);
@@ -193,6 +236,10 @@ impl ShapeApp {
         let unchanged = w.unchanged;
         let h = &self.versions;
         let sigs = &w.sigs;
+        let rows = h.rows(&self.doc);
+        let shown = rows.iter().filter(|x| x.shown).count();
+        let places = self.revision_places();
+        let full = places > 0 && shown >= places;
         // What the drawing is now.
         let state = match h.newest() {
             None => tr(lang, "ver.none").to_string(),
@@ -204,27 +251,49 @@ impl ShapeApp {
         ui.label(RichText::new(state).strong());
         ui.add_space(4.0);
         egui::ScrollArea::both().max_height(grid_h).auto_shrink([false, true]).show(ui, |ui| {
-            egui::Grid::new("sp_versions_grid").striped(true).num_columns(7).spacing([12.0, 4.0]).show(ui, |ui| {
+            egui::Grid::new("sp_versions_grid").striped(true).num_columns(9).spacing([12.0, 4.0]).show(ui, |ui| {
                 for id in [
+                    "ver.col_head",
                     "ver.col_version",
+                    "ver.col_text",
                     "ver.col_created",
-                    "ver.col_comment",
                     "ver.col_checked",
                     "ver.col_released",
                     "ver.col_sig",
+                    "ver.col_comment",
                     "ver.col_notes",
                 ] {
-                    ui.label(RichText::new(tr(lang, id)).strong());
+                    let l = ui.label(RichText::new(tr(lang, id)).strong());
+                    match id {
+                        "ver.col_head" => {
+                            l.on_hover_text(tr(lang, "ver.col_head_tip"));
+                        }
+                        "ver.col_text" => {
+                            l.on_hover_text(tr(lang, "ver.col_text_tip"));
+                        }
+                        _ => {}
+                    }
                 }
                 ui.end_row();
                 // Newest at the top.
                 for (i, v) in h.versions.iter().enumerate().rev() {
+                    let info = rows.iter().find(|x| x.row == Row::Version(i));
+                    if let Some(x) = info {
+                        tick_ui(ui, lang, x, full, limited, act);
+                    } else {
+                        ui.label("");
+                    }
                     let mut label = RichText::new(v.label(english));
                     if v.released.is_some() {
                         label = label.strong();
                     }
                     if ui.selectable_label(w.sel == Some(i), label).clicked() {
                         w.sel = Some(i);
+                    }
+                    if let Some(x) = info {
+                        text_ui(ui, lang, x, limited, act);
+                    } else {
+                        ui.label("");
                     }
                     ui.label(RichText::new(stamp_text(&v.created)).small());
                     let comment = [Some(&v.created), v.checked.as_ref(), v.released.as_ref(), v.rejected.as_ref()]
@@ -234,7 +303,6 @@ impl ShapeApp {
                         .filter(|c| !c.is_empty())
                         .collect::<Vec<_>>()
                         .join("\n");
-                    ui.label(RichText::new(comment).small());
                     // A rejection shows in red where the step would have been: before the check in
                     // Geprüft, after it in Freigegeben (1.19.3).
                     let red = Color32::from_rgb(180, 50, 40);
@@ -264,12 +332,46 @@ impl ShapeApp {
                             }
                         }
                     }
+                    ui.label(RichText::new(comment).small());
                     let notes: Vec<String> = v.notes.iter().map(|n| note_text(lang, n)).collect();
                     ui.label(RichText::new(notes.join("\n")).small().color(Color32::from_rgb(190, 110, 20)));
                     ui.end_row();
                 }
+                // Revisions written by hand in older drawings.
+                for x in rows.iter().rev().filter(|x| matches!(x.row, Row::Earlier(_))) {
+                    tick_ui(ui, lang, x, full, limited, act);
+                    ui.label(&x.revision.version);
+                    text_ui(ui, lang, x, limited, act);
+                    ui.label(RichText::new(format!("{}\n{}", x.revision.name, x.revision.date)).small());
+                    for _ in 0..4 {
+                        ui.label("");
+                    }
+                    ui.label(RichText::new(tr(lang, "ver.earlier")).small().weak());
+                    ui.end_row();
+                }
             });
         });
+        if !rows.is_empty() {
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                let t = if places == 0 {
+                    RichText::new(tr(lang, "ver.places_none").replace("{n}", &shown.to_string())).weak()
+                } else {
+                    let t = RichText::new(tr(lang, if shown > places { "ver.places_over" } else { "ver.places" }).replace("{n}", &shown.to_string()).replace("{m}", &places.to_string()));
+                    if shown > places { t.color(Color32::from_rgb(190, 110, 20)) } else { t }
+                };
+                ui.label(t).on_hover_text(tr(lang, "ver.places_tip"));
+                if !limited {
+                    ui.separator();
+                    ui.label(tr(lang, "rev.order"));
+                    for (on, id) in [(false, "rev.newest_top"), (true, "rev.oldest_top")] {
+                        if ui.radio(self.doc.oldest_top == on, tr(lang, id)).clicked() {
+                            *act = Some(Act::OldestTop(on));
+                        }
+                    }
+                }
+            });
+        }
         ui.separator();
         ui.label(tr(lang, "ver.comment"));
         ui.add(egui::TextEdit::multiline(&mut w.comment).desired_rows(2).desired_width(f32::INFINITY));
@@ -292,7 +394,6 @@ impl ShapeApp {
                 if ui.button(tr(lang, "ver.create")).on_hover_text(tr(lang, "ver.create_tip")).clicked() {
                     *act = Some(Act::Create);
                 }
-                ui.checkbox(&mut w.rev_draft, tr(lang, "ver.in_revisions"));
                 ui.separator();
             }
             let why_check = match newest {
@@ -333,10 +434,8 @@ impl ShapeApp {
             {
                 *act = Some(Act::Release);
             }
-            ui.checkbox(&mut w.rev_release, tr(lang, "ver.in_revisions"));
         });
         let sel = w.sel.filter(|i| *i < h.versions.len());
-        let sel_released = sel.and_then(|i| h.versions.get(i)).is_some_and(|v| v.released.is_some());
         ui.horizontal(|ui| {
             let some = sel.is_some();
             if ui.add_enabled(some, egui::Button::new(tr(lang, "ver.view"))).on_hover_text(tr(lang, "ver.view_tip")).clicked() {
@@ -346,9 +445,11 @@ impl ShapeApp {
                 if ui.add_enabled(some, egui::Button::new(tr(lang, "ver.restore"))).on_hover_text(tr(lang, "ver.restore_tip")).clicked() {
                     w.confirm = sel.map(Confirm::Restore);
                 }
+                let can = sel.map_or(Err(None), |i| h.deletable(i).map_err(Some));
                 if ui
-                    .add_enabled(some && !sel_released, egui::Button::new(tr(lang, "ver.delete")))
-                    .on_disabled_hover_text(tr(lang, if sel_released { "ver.released_kept" } else { "ver.select" }))
+                    .add_enabled(can.is_ok(), egui::Button::new(tr(lang, "ver.delete")))
+                    .on_hover_text(tr(lang, "ver.delete_tip"))
+                    .on_disabled_hover_text(tr(lang, can.err().flatten().map_or("ver.select", Refused::text_id)))
                     .clicked()
                 {
                     w.confirm = sel.map(Confirm::Delete);
@@ -358,20 +459,11 @@ impl ShapeApp {
             if ui.add_enabled(signed, egui::Button::new(tr(lang, "ver.details"))).on_hover_text(tr(lang, "ver.details_tip")).clicked() {
                 w.details = sel;
             }
-            if !limited
-                && ui
-                    .add_enabled(sel.is_some_and(|i| i > 0), egui::Button::new(tr(lang, "ver.delete_older")))
-                .on_hover_text(tr(lang, "ver.delete_older_tip"))
-                .clicked()
-            {
-                w.confirm = sel.map(Confirm::Older);
-            }
         });
         if let Some(c) = w.confirm {
             let label = |i: usize| h.versions.get(i).map(|v| v.label(english)).unwrap_or_default();
             let q = match c {
                 Confirm::Delete(i) => tr(lang, "ver.ask_delete").replace("{}", &label(i)),
-                Confirm::Older(i) => tr(lang, "ver.ask_older").replace("{}", &label(i)),
                 Confirm::Restore(i) => tr(lang, "ver.ask_restore").replace("{}", &label(i)),
             };
             egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -380,7 +472,6 @@ impl ShapeApp {
                     if ui.button(tr(lang, "ver.yes")).clicked() {
                         *act = Some(match c {
                             Confirm::Delete(i) => Act::Delete(i),
-                            Confirm::Older(i) => Act::Older(i),
                             Confirm::Restore(i) => Act::Restore(i),
                         });
                         w.confirm = None;
@@ -530,17 +621,21 @@ impl ShapeApp {
                 self.sync_page();
                 let mut d = self.drawing();
                 let result = match act {
-                    Act::Create => self.versions.create(&mut d, user, &at, &comment, w.rev_draft, signer).map(Some),
+                    Act::Create => self.versions.create(&mut d, user, &at, &comment, true, signer).map(Some),
                     Act::Check if signer.is_none() => Err(Refused::NeedsKey),
                     Act::Check => self.versions.check(&mut d, user, &at, &comment, signer).map(|()| None),
                     _ if signer.is_none() => Err(Refused::NeedsKey),
-                    _ => self.versions.release(&mut d, user, &at, &comment, w.rev_release, signer).map(Some),
+                    _ => self.versions.release(&mut d, user, &at, &comment, true, signer).map(Some),
                 };
                 match result {
                     Ok(made) => {
                         // The fields of the drawing (title block) show the new values, and the
                         // version keeps what they show.
                         self.doc = d.meta.props;
+                        if made.is_some() {
+                            let places = self.revision_places();
+                            self.versions.move_ticks(&mut self.doc, places);
+                        }
                         self.refresh_fields();
                         if let Some(i) = made {
                             self.sync_page();
@@ -614,7 +709,7 @@ impl ShapeApp {
                     Err(r) => refused(self, r),
                 }
             }
-            Act::Delete(i) => match self.versions.delete(i) {
+            Act::Delete(i) => match self.versions.delete(i, &mut self.doc) {
                 Ok(()) => {
                     w.sel = None;
                     if self.save() {
@@ -623,13 +718,8 @@ impl ShapeApp {
                 }
                 Err(r) => refused(self, r),
             },
-            Act::Older(i) => {
-                let n = self.versions.delete_older(i);
-                w.sel = None;
-                if self.save() {
-                    self.set_status(tr(lang, "ver.deleted_older").replace("{}", &n.to_string()));
-                }
-            }
+            // Done where the window ends.
+            Act::Show(..) | Act::Text(..) | Act::OldestTop(_) => {}
         }
     }
 
@@ -729,6 +819,76 @@ mod tests {
         b.run("viewer.close");
         assert!(b.requests.quit);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_title_block_shows_the_ticked_versions() {
+        let mut a = ShapeApp::new("t", Lang::De);
+        a.doc.english = false;
+        let file = std::env::temp_dir().join(format!("sp-ticks-{}.spdx", std::process::id()));
+        a.files.path = Some(file.clone());
+        let mut h = crate::head::title_block_a3();
+        h.id = a.new_id();
+        a.shapes.push(h);
+        assert_eq!(a.revision_places(), 3);
+        let mut w = VersionsWin::new();
+        for k in 1..=4 {
+            w.comment = format!("Stand {k}");
+            a.version_act(Act::Create, &mut w, &user("anna"), None);
+        }
+        let shown = |a: &ShapeApp| a.doc.revisions.iter().map(|r| r.description.clone()).collect::<Vec<_>>();
+        assert_eq!(shown(&a), ["Stand 1", "Stand 3", "Stand 4"]);
+        a.versions.set_row_text(&mut a.doc, Row::Version(2), "Kameras");
+        a.save();
+        // Read again: the same, nothing to save.
+        let mut b = ShapeApp::new("t", Lang::De);
+        a.release_lock();
+        b.open_path(&file, false);
+        assert_eq!(shown(&b), ["Stand 1", "Kameras", "Stand 4"]);
+        assert!(b.doc.earlier.is_empty());
+        b.check_dirty(1e9);
+        assert!(!b.files.dirty);
+        // Deleting the newest: asked in the window, then its number is free.
+        b.version_act(Act::Delete(3), &mut w, &user("anna"), None);
+        assert_eq!(b.doc.revision, "0.3 Entwurf");
+        assert_eq!(shown(&b), ["Stand 1", "Stand 2", "Kameras"]);
+        b.version_act(Act::Create, &mut w, &user("anna"), None);
+        assert_eq!(b.doc.revision, "0.4 Entwurf");
+        // The window draws with all of it.
+        b.doc.earlier.push(crate::frames::Earlier { revision: crate::frames::Revision { version: "A".into(), ..Default::default() }, shown: false });
+        b.versions_win = Some(VersionsWin { confirm: Some(Confirm::Delete(3)), sel: Some(3), ..VersionsWin::new() });
+        let ctx = egui::Context::default();
+        for _ in 0..2 {
+            ctx.run_ui(egui::RawInput::default(), |ui| b.versions_window(ui.ctx())).textures_delta.clear();
+        }
+        b.release_lock();
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn a_title_block_follows_the_frame() {
+        let mut a = ShapeApp::new("t", Lang::De);
+        let [iso, _] = crate::frames::frame_templates(false);
+        a.use_frame(&iso);
+        let mut h = crate::head::title_block_a3();
+        h.id = a.new_id();
+        let id = h.id;
+        a.shapes.push(h);
+        let ctx = egui::Context::default();
+        let mut frame = |a: &mut ShapeApp| {
+            for _ in 0..3 {
+                ctx.run_ui(egui::RawInput::default(), |ui| a.ui(ui)).textures_delta.clear();
+            }
+        };
+        frame(&mut a);
+        let right = |a: &ShapeApp| a.shapes.iter().find(|s| s.id == id).map(|s| s.bounds().2).expect("head");
+        let was = right(&a);
+        if let Some(f) = a.shapes.iter_mut().find_map(|s| s.frame.as_mut()) {
+            f.margin = [10.0; 4];
+        }
+        frame(&mut a);
+        assert!((right(&a) - (was - 10.0)).abs() < 1e-6, "{} {}", was, right(&a));
+        assert_ne!(a.status.as_deref(), Some(tr(Lang::De, "lock.held")));
     }
 
     #[test]

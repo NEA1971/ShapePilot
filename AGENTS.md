@@ -91,5 +91,10 @@ and order; requirements per version live outside this repository.
   window, picture for the manual, `{{head}}`). `DocProps::own` are the user's properties, `*_date` the three days (filled by versions, not
   part of what is signed). The classes are `SaveOpts::classes`. Shipped stencils are files: after changing them in code run
   `write_shipped_stencils` (a test compares).
+- One list of versions and revisions (1.22.12): `DocProps::revisions` is filled from the versions with a tick (`History::rows`,
+  `fill_revisions`, each frame in `revisions_frame`), never edited itself. `Version::in_revisions` is the tick, `Version::text` the text
+  when it is not the comment; `move_ticks` lets the ticks move on, `merge_revisions` brings older drawings to it (lines by hand become
+  `DocProps::earlier`). Only the newest, unsigned and unchecked version can be deleted. The stencil folder is read with its subfolders
+  (`stencil_tree`). `hold_locks` lets a docked shape follow the frame.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

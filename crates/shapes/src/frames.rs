@@ -439,7 +439,8 @@ pub struct DocProps {
     pub logo: String,
     /// Size of the logo in pixels.
     pub logo_px: (u32, u32),
-    /// The revision list, oldest first (the first is the initial version).
+    /// The revision list as title blocks show it, oldest first: the ticked lines, filled in by
+    /// [`crate::versions::History::fill_revisions`].
     pub revisions: Vec<Revision>,
     /// Revision tables show the oldest at the top (default: the newest).
     pub oldest_top: bool,
@@ -461,6 +462,17 @@ pub struct DocProps {
     /// Properties the user made.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub own: Vec<OwnProp>,
+    /// Revisions written by hand before 1.22.12 (now the versions are the revision list).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<Earlier>,
+}
+
+/// A revision written by hand, and whether the title block shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Earlier {
+    pub revision: Revision,
+    pub shown: bool,
 }
 
 /// A property of the drawing the user made: name and value.

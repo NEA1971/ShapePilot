@@ -4,7 +4,7 @@
 
 use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
-use crate::head::{self, PAGE_VALUES, RevField, Show, Slot};
+use crate::head::{self, PAGE_VALUES, Show, Slot};
 use crate::i18n::tr;
 use crate::shapes::{Kind, Shape};
 use crate::{Lang, ShapeApp, frames};
@@ -20,7 +20,6 @@ pub(crate) struct HeadPick {
     /// Where the window opens.
     at: Pos2,
     lines: Vec<Show>,
-    rev: Option<RevField>,
     /// The page was remembered for undo.
     changed: bool,
 }
@@ -107,7 +106,17 @@ impl ShapeApp {
     /// Open the choice for the text at `path` of head `id`.
     pub(crate) fn pick_head_field(&mut self, id: u64, path: Vec<usize>, at: Pos2) {
         let Some(s) = self.shapes.iter().find(|s| s.id == id).and_then(|h| head::at(h, &path)) else { return };
-        self.head_pick = Some(HeadPick { id, here: false, at, lines: head::lines_of(s), rev: head::revision_of(s), changed: false, path });
+        // The revision table shows what is ticked in the Versions window; a certain version chosen
+        // for a row (only possible in 1.22.11) goes back to that.
+        if let Some(rev) = head::revision_of(s) {
+            if rev.version.is_some() {
+                let mut pick = HeadPick { id, here: false, at, lines: Vec::new(), changed: false, path };
+                self.change_head(&mut pick, &|h| head::choose_revision(h, rev.row, None));
+            }
+            self.open_versions();
+            return;
+        }
+        self.head_pick = Some(HeadPick { id, here: false, at, lines: head::lines_of(s), changed: false, path });
     }
 
     /// Carry `change` out on the head of the pick, and unless only this page is meant on the same
@@ -152,32 +161,10 @@ impl ShapeApp {
         let lang = self.lang;
         let mut open = true;
         let mut lines = pick.lines.clone();
-        let mut version: Option<Option<String>> = None;
         let mut props = false;
         let own: Vec<String> = self.doc.own.iter().map(|p| p.name.clone()).collect();
-        let versions: Vec<frames::Revision> = self.doc.revisions.iter().rev().cloned().collect();
         egui::Window::new(tr(lang, "head.window")).id(egui::Id::new("sp_head_pick")).open(&mut open).collapsible(false).resizable(false).default_pos(pick.at).show(ctx, |ui| {
             ui.set_min_width(270.0);
-            if let Some(rev) = &pick.rev {
-                ui.label(tr(lang, "head.rev_row").replace("{}", &rev.row.to_string()));
-                if ui.radio(rev.version.is_none(), tr(lang, "head.rev_auto")).clicked() {
-                    version = Some(None);
-                }
-                egui::ScrollArea::vertical().id_salt("sp_head_rev").max_height(220.0).show(ui, |ui| {
-                    for r in versions.iter().filter(|r| !r.version.trim().is_empty()) {
-                        let t = [r.version.as_str(), r.description.as_str(), r.date.as_str(), r.name.as_str()].iter().filter(|t| !t.trim().is_empty()).copied().collect::<Vec<_>>().join(" · ");
-                        if ui.radio(rev.version.as_deref() == Some(r.version.as_str()), t).clicked() {
-                            version = Some(Some(r.version.clone()));
-                        }
-                    }
-                    if ui.radio(rev.version.as_deref() == Some(""), tr(lang, "head.rev_empty")).clicked() {
-                        version = Some(Some(String::new()));
-                    }
-                });
-                if versions.is_empty() {
-                    ui.label(RichText::new(tr(lang, "head.rev_none")).small().weak());
-                }
-            } else {
                 let n = lines.len();
                 let mut gone = None;
                 for (k, l) in lines.iter_mut().enumerate() {
@@ -199,7 +186,6 @@ impl ShapeApp {
                 if n < 6 && ui.button(tr(lang, "head.line_add")).clicked() {
                     lines.push(Show::Prop("subtitle".into()));
                 }
-            }
             ui.separator();
             ui.checkbox(&mut pick.here, tr(lang, "head.here")).on_hover_text(tr(lang, "head.here_tip"));
             props = ui.button(tr(lang, "file.properties")).on_hover_text(tr(lang, "head.props_tip")).clicked();
@@ -208,10 +194,6 @@ impl ShapeApp {
             pick.lines.clone_from(&lines);
             let path = pick.path.clone();
             self.change_head(&mut pick, &|h| head::choose(h, &path, &lines));
-        }
-        if let (Some(v), Some(rev)) = (version, pick.rev.clone()) {
-            self.change_head(&mut pick, &|h| head::choose_revision(h, rev.row, v.as_deref()));
-            pick.rev = Some(RevField { version: v, ..rev });
         }
         if props {
             self.props_dlg = Some(self.doc.clone());
@@ -388,7 +370,8 @@ mod tests {
         h.id = a.new_id();
         let id = h.id;
         let rev = |v: &str, n: &str| frames::Revision { version: v.into(), name: n.into(), ..Default::default() };
-        a.doc.revisions = vec![rev("0.1", "A"), rev("1.0", "B")];
+        a.doc.earlier = vec![frames::Earlier { revision: rev("0.1", "A"), shown: true }, frames::Earlier { revision: rev("1.0", "B"), shown: true }];
+        a.revisions_frame();
         a.shapes.push(h);
         let row = |a: &mut ShapeApp, n: usize| -> Vec<String> {
             a.refresh_fields();
@@ -402,6 +385,13 @@ mod tests {
             }
             assert_eq!(row(&mut a, 1)[3], want, "{v:?}");
         }
+        // The arrow there opens the versions; a version chosen in 1.22.11 goes back to the ticks.
+        let h = a.shapes.iter_mut().find(|s| s.id == id).expect("head");
+        head::choose_revision(h, 1, Some("0.1"));
+        let path = head::slots(h).into_iter().find(|(_, s)| head::revision_of(s).is_some_and(|r| r.row == 1)).map(|x| x.0).expect("row");
+        a.pick_head_field(id, path, pos2(0.0, 0.0));
+        assert!(a.head_pick.is_none() && a.versions_win.is_some());
+        assert_eq!(row(&mut a, 1)[3], "");
         // Own properties, by name in any case.
         a.doc.own = vec![frames::OwnProp { name: "Vertrag".into(), value: "V-7".into() }, frames::OwnProp { name: "title".into(), value: "x".into() }];
         a.doc.tidy_own();

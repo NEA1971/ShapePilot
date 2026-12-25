@@ -36,13 +36,13 @@ Das Suchfeld oben im Fenster (**Shapes suchen**) durchsucht alle geöffneten Sch
 
 Das Zahnrad neben dem Suchfeld öffnet das Menü **Weitere Shapes und Ansicht**:
 
-- **Mitgeliefert** und **Schablonenordner:** alle verfügbaren Schablonen zum Öffnen und Schließen.
 - **Schablone öffnen…:** eine Schablone aus einem beliebigen Ordner.
 - **Neue Schablone:** legt eine leere, eigene Schablone an.
 - **Visio-Schablone importieren…:** übernimmt eine Visio-Schablone (.vssx) als ShapePilot-Schablone (Kapitel 14).
 - **Dokumentschablone zeigen:** die Master, die in der Zeichnung selbst stecken.
 - **Symbole und Namen**, **Nur Symbole**, **Nur Namen:** wie die Master dargestellt werden.
 - **Mitgelieferte Schablonen wiederherstellen:** legt fehlende mitgelieferte Schablonen wieder in den Schablonenordner; geänderte werden vorher nachgefragt.
+- **Schablonenordner:** darunter alle Schablonen, die ShapePilot in deinem Schablonenordner findet. Jeder Unterordner ist ein Untermenü mit seinem Namen, auch verschachtelt; **Alle öffnen** öffnet die Schablonen des Ordners auf einmal. Ein Haken zeigt, welche offen sind; ein Klick darauf schließt sie wieder. Der Ordner wird bei jedem Öffnen des Menüs neu gelesen.
 
 Der Schablonenordner liegt standardmäßig unter Dokumente/ShapePilot/Schablonen und lässt sich unter **Extras › Einstellungen… › Speichern und Ordner** ändern. Kommt mit einer neuen ShapePilot-Version eine neue Fassung einer mitgelieferten Schablone, die du selbst verändert hast, fragt ShapePilot, ob deine behalten, überschrieben oder die neue zusätzlich abgelegt werden soll.
 

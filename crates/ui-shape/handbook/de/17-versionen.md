@@ -12,30 +12,45 @@ Versionen gibt es nur in Zeichnungen, nicht in Vorlagen und Schablonen. Beim Exp
 
 | Spalte | Inhalt |
 |---|---|
+| Im Kopf | Haken: Diese Version steht in der Revisionstabelle des Zeichnungskopfs |
 | Version | die Nummer; Freigaben fett |
+| Revisionstext | der Text für den Zeichnungskopf, direkt in der Liste änderbar |
 | Angelegt | wer die Version angelegt hat und wann |
-| Kommentar | die Kommentare zu Anlegen, Prüfen und Freigeben |
 | Geprüft | wer geprüft hat und wann |
 | Freigegeben | wer freigegeben hat und wann |
 | Unterschrift | **gültig**, **ungültig** oder **ohne** (siehe unten) |
+| Kommentar | die Kommentare zu Anlegen, Prüfen und Freigeben, unveränderlich |
 | Hinweise | z. B. „Prüfer ist Autor“ |
 
-Das Fenster kann offen bleiben, während du weiterzeichnest.
+Das Fenster kann offen bleiben, während du weiterzeichnest. Ein Klick auf den Pfeil in der Revisionstabelle des Zeichnungskopfs öffnet es ebenfalls.
+
+## Die Revisionen im Zeichnungskopf
+
+Versionen und Revisionen sind eine Liste: Was in der Revisionstabelle des Zeichnungskopfs steht, wählst du hier mit den Haken in der Spalte **Im Kopf**. Unter der Liste steht, wie viele Plätze der Zeichnungskopf hat und wie viele belegt sind, etwa „3 von 3 Plätzen belegt“.
+
+- **Haken wandern von selbst.** Jede neue Version bekommt einen Haken. Sind alle Plätze belegt, bleibt die erste Version stehen, und die ältesten der übrigen machen Platz: Bei drei Plätzen und den Versionen 0.1 bis 0.5 stehen 0.1, 0.4 und 0.5 im Kopf.
+- **Von Hand** änderst du die Auswahl jederzeit. Sind alle Plätze belegt, nimmst du zuerst woanders einen Haken weg.
+- **Der Revisionstext** ist mit der ersten Zeile des Kommentars vorbelegt. Eine Freigabe ohne eigenen Kommentar übernimmt den Text ihres Entwurfs. Du änderst ihn direkt in der Liste; der Kommentar bleibt, wie er ist, denn er gehört zur Unterschrift. Bei einer unterschriebenen Freigabe ist auch der Revisionstext fest.
+- **Nummer, Datum und Name** kommen immer von der Version. Bei einer Freigabe sind es Datum und Name des Freigebers.
+- **Neueste oben** oder **Neueste unten** legt die Reihenfolge fest. Bei „Neueste oben“ füllt sich die Tabelle von unten nach oben.
+
+Haben die Zeichnungsköpfe der Seiten verschieden viele Zeilen, zählt der mit den meisten. Kürzere zeigen dann die erste und die neuesten Versionen.
+
+Zeichnungen aus früheren Versionen von ShapePilot können Revisionen enthalten, die von Hand eingetragen wurden. Sie stehen als **frühere Revision** unten in der Liste und lassen sich weiter an- und abwählen.
 
 ## Nummern
 
 - Eine neue Zeichnung beginnt mit **0.1**. Jede weitere Version zählt hinter dem Punkt: 0.2, 0.3 …
 - Vor der ersten Freigabe tragen die Nummern den Zusatz **Entwurf** (in englischen Zeichnungen **draft**), etwa „0.3 Entwurf“.
 - Eine **Freigabe** bekommt die nächste ganze Zahl: 1.0. Danach geht es mit 1.1, 1.2 … weiter, die nächste Freigabe wird 2.0.
-- Eine einmal vergebene Nummer kommt nie wieder vor, auch wenn die Version gelöscht wird.
+- Löschst du die neueste Version, wird ihre Nummer wieder frei und die nächste Version bekommt sie. So entstehen keine Lücken.
 
 Das Feld **Änderung** der Zeichnungseigenschaften (die Revision) zeigt immer die neueste Nummer; Zeichnungsköpfe mit diesem Feld sind damit von selbst aktuell (siehe „So geht's: Versionsangaben im Zeichnungskopf“).
 
 ## Version anlegen
 
 1. Einen **Kommentar** schreiben, was sich geändert hat (empfohlen).
-2. **in die Revisionsliste** anhaken, wenn die Version eine Zeile in der Revisionsliste bekommen soll (für Entwürfe sonst aus).
-3. **Version anlegen** klicken.
+2. **Version anlegen** klicken.
 
 ShapePilot speichert die Zeichnung und hält den Stand als neue Version fest. Hast du einen persönlichen Schlüssel oder steckt unter Windows ein Firmenausweis, fragt ShapePilot, womit du unterschreibst (Kapitel 18), und unterschreibt die Version; mit **Ohne Unterschrift** entsteht sie unsigniert. Eine Zeichnung ohne Dateinamen wird vorher unter einem Namen gespeichert. Ist das Feld **Autor** der Zeichnung leer, trägt ShapePilot deinen Namen ein.
 
@@ -52,7 +67,7 @@ ShapePilot speichert die Zeichnung und hält den Stand als neue Version fest. Ha
 - die neueste Version geprüft ist und
 - die Zeichnung seit dieser Version nicht geändert wurde.
 
-Wurde nach der Prüfung noch etwas geändert, legst du eine neue Version an und lässt sie prüfen. Auch Freigeben braucht den persönlichen Schlüssel oder den Firmenausweis und unterschreibt die Freigabe. Die Freigabe wird eine eigene Version mit der nächsten ganzen Nummer; sie enthält genau den geprüften Stand. Das Feld **Freigabe** der Zeichnung bekommt deinen Namen, und – solange **in die Revisionsliste** neben **Freigeben** angehakt ist – die Revisionsliste eine Zeile mit Nummer, Kommentar, Datum und Name.
+Wurde nach der Prüfung noch etwas geändert, legst du eine neue Version an und lässt sie prüfen. Auch Freigeben braucht den persönlichen Schlüssel oder den Firmenausweis und unterschreibt die Freigabe. Die Freigabe wird eine eigene Version mit der nächsten ganzen Nummer; sie enthält genau den geprüften Stand. Das Feld **Freigabe** der Zeichnung bekommt deinen Namen, und die Freigabe erscheint in der Revisionstabelle des Zeichnungskopfs.
 
 ## Zurückweisen
 
@@ -63,7 +78,7 @@ Passt eine Version nicht, gibst du sie mit **Zurückweisen** zurück, statt sie 
 
 Zurückweisen braucht eine **Begründung** im Kommentarfeld – ohne Kommentar fragt ShapePilot gar nicht erst nach Kennwort oder PIN. Es wird wie das Prüfen mit Schlüssel oder Ausweis unterschrieben. Die Rollenprüfung gilt auch hier: Der Autor weist seine eigene Version nicht zurück, der Prüfer verweigert nicht selbst die Freigabe.
 
-Eine Zurückweisung ist für diese Version **endgültig**: Sie lässt sich danach weder prüfen noch freigeben. Im Versionsfenster steht rot „zurückgewiesen: Name, Zeitpunkt“ – vor der Prüfung in der Spalte **Geprüft**, danach in der Spalte **Freigegeben** –, die Begründung steht in der Spalte **Kommentar**. In den Zeichnungskopf und die Revisionsliste kommt nichts. Der Autor ändert die Zeichnung, legt eine neue Version an, und der Ablauf beginnt von vorn.
+Eine Zurückweisung ist für diese Version **endgültig**: Sie lässt sich danach weder prüfen noch freigeben. Im Versionsfenster steht rot „zurückgewiesen: Name, Zeitpunkt“ – vor der Prüfung in der Spalte **Geprüft**, danach in der Spalte **Freigegeben** –, die Begründung steht in der Spalte **Kommentar**. In den Zeichnungskopf kommt nichts. Der Autor ändert die Zeichnung, legt eine neue Version an, und der Ablauf beginnt von vorn.
 
 ## Wer was getan hat
 
@@ -110,9 +125,8 @@ Wer Zeichnungen nur prüfen und freigeben soll, braucht dafür nicht das ganze P
 Für die in der Liste gewählte Version:
 
 - **Ansehen** öffnet sie in einem eigenen Fenster, das nur zum Ansehen da ist (siehe „Die Ansicht einer Version“). Die Zeichnung selbst bleibt unberührt.
-- **Wiederherstellen** macht die Version wieder zur neuesten, so wie es auch SharePoint macht: Der jetzige Stand wird vorher selbst eine Version (wenn er sich von der neuesten unterscheidet), dann kommt der alte Stand als neue Version mit der nächsten Nummer zurück. Die Revisionsliste bleibt, wie sie ist.
-- **Löschen** entfernt die Version. Freigaben lassen sich nicht löschen.
-- **Ältere Entwürfe löschen** entfernt alle Entwürfe vor der gewählten Version; Freigaben bleiben.
+- **Wiederherstellen** macht die Version wieder zur neuesten, so wie es auch SharePoint macht: Der jetzige Stand wird vorher selbst eine Version (wenn er sich von der neuesten unterscheidet), dann kommt der alte Stand als neue Version mit der nächsten Nummer zurück. Die Texte und Haken der übrigen Versionen bleiben, wie sie sind.
+- **Löschen** entfernt die neueste Version endgültig; das lässt sich nicht rückgängig machen. Die Zeichnung selbst bleibt, wie sie ist. Geprüfte, freigegebene, zurückgewiesene und unterschriebene Versionen lassen sich nicht löschen, ebenso keine, nach der es schon eine neuere gibt.
 
 Vor Wiederherstellen und Löschen fragt ShapePilot nach.
 
@@ -143,24 +157,23 @@ Die Versionsangaben kommen über die **Eigenschaften der Zeichnung** (Kapitel 10
 | Prüfen | Geprüft von | der Name des Prüfers |
 | Freigeben | Änderung | die Nummer der Freigabe, z. B. „1.0“ |
 | Freigeben | Genehmigt von | der Name des Freigebers |
-| mit Haken **in die Revisionsliste** | Revisionsliste | eine Zeile mit Nummer, Kommentar, Datum und Name |
-
-Der Haken **in die Revisionsliste** ist beim Freigeben vorgegeben, beim Anlegen eines Entwurfs nicht. So steht in der Revisionstabelle üblicherweise nur jede Freigabe, im Feld **Änderung** aber immer der neueste Stand.
+| Anlegen, Prüfen, Freigeben | Erstellt am, Geprüft am, Genehmigt am | das Datum dazu |
+| Versionen mit Haken **Im Kopf** | Revisionstabelle | je eine Zeile mit Nummer, Revisionstext, Datum und Name |
 
 Damit diese Angaben auf der Zeichnung erscheinen, gibt es drei Wege:
 
 1. **Mitgelieferter Zeichnungskopf:** Die Köpfe der Schablone **Rahmen und Zeichnungsköpfe** (Kapitel 10) zeigen Erstellt durch, Änderung und – beim Kopf nach ISO 7200 – Genehmigt von schon an. Ziehe den Kopf auf die Seite, fertig.
-2. **Eigener Zeichnungskopf:** Füge in einen eigenen Kopf mit **Einfügen › Text › Feld… › Zeichnungseigenschaften** die Felder **Änderung**, **Erstellt durch**, **Geprüft von** und **Genehmigt von** ein. Die Revisionstabelle zeigt die Funktion REVISION (Anhang B) mit der Zahl der Zeilen, die du ihr angibst; ob die neueste oben oder unten steht, stellst du in **Datei › Eigenschaften… › Revisionsliste** ein.
+2. **Eigener Zeichnungskopf:** Füge in einen eigenen Kopf mit **Einfügen › Text › Feld… › Zeichnungseigenschaften** die Felder **Änderung**, **Erstellt durch**, **Geprüft von** und **Genehmigt von** ein. Die Revisionstabelle zeigt die Funktion REVISION (Anhang B) mit der Zahl der Zeilen, die du ihr angibst; ob die neueste oben oder unten steht, stellst du im Fenster **Versionen** ein.
 3. **Kopf- oder Fußzeile des Rahmens:** Dort setzt du die Platzhalter {revision} (Änderung), {author} (Erstellt durch), {checker} (Geprüft von) und {approved} (Genehmigt von) ein, etwa „Rev. {revision} · erstellt {author} · geprüft {checker} · freigegeben {approved}“.
 
 Ein Beispiel mit einem Kopf, der Änderung, Erstellt durch, Geprüft von, Genehmigt von und eine Revisionstabelle zeigt:
 
 | Nach … | Änderung | Erstellt durch | Geprüft von | Genehmigt von | Revisionstabelle |
 |---|---|---|---|---|---|
-| Version anlegen (Anna) | 0.1 Entwurf | Anna | – | – | leer |
-| Prüfen (Bert) | 0.1 Entwurf | Anna | Bert | – | leer |
-| Freigeben (Carl) | 1.0 | Anna | Bert | Carl | 1.0 – Kommentar – Datum – Carl |
-| Version anlegen (Anna) | 1.1 | Anna | Bert | Carl | wie vorher |
+| Version anlegen (Anna) | 0.1 Entwurf | Anna | – | – | 0.1 |
+| Prüfen (Bert) | 0.1 Entwurf | Anna | Bert | – | 0.1 |
+| Freigeben (Carl) | 1.0 | Anna | Bert | Carl | 0.1 und 1.0 |
+| Version anlegen (Anna) | 1.1 | Anna | Bert | Carl | 0.1, 1.0 und 1.1 |
 
 Nach der Freigabe stehen bei Geprüft von und Genehmigt von noch die Namen der letzten Prüfung und Freigabe, bis die nächste Version geprüft und freigegeben ist. Die Felder kannst du in **Datei › Eigenschaften…** jederzeit auch von Hand ändern; die Versionen selbst und ihre Unterschriften bleiben davon unberührt.
 

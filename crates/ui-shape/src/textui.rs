@@ -800,8 +800,9 @@ impl ShapeApp {
                 }
             }
             Where::Rev(k) => {
-                if let Some(rev) = self.doc.revisions.get_mut(*k) {
-                    Rich::default().replace(&mut rev.description, a, b, with);
+                if let Some(mut row) = self.versions.row_of_entry(&self.doc, *k) {
+                    Rich::default().replace(&mut row.revision.description, a, b, with);
+                    self.versions.set_row_text(&mut self.doc, row.row, &row.revision.description);
                 }
             }
         }

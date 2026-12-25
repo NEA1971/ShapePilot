@@ -89,7 +89,7 @@ Die Unterschrift deckt den Inhalt der Version und die Angaben dazu ab. Ändert j
 | Entwurf | Version vor der ersten Freigabe (0.x) |
 | Prüfung | eine andere Person bestätigt den Stand fachlich |
 | Freigabe | der geprüfte Stand wird zur Verwendung freigegeben (1.0, 2.0 …) |
-| Revision | Änderungsstand; die Revisionsliste zählt die Stände im Zeichnungskopf auf |
+| Revision | eine Version, die in der Revisionstabelle des Zeichnungskopfs steht |
 | Zurückweisen | eine Version mit Begründung zurückgeben, statt sie zu prüfen oder freizugeben |
 | Rollenprüfung | ShapePilot verhindert, dass der Autor prüft oder der Prüfer freigibt |
 | Digitale Unterschrift | macht nachweisbar, wer unterschrieben hat und dass seitdem nichts verändert wurde |

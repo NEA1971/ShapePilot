@@ -728,7 +728,12 @@ impl ShapeApp {
         if !std::mem::take(&mut self.tsheet.fresh) {
             let mut held = false;
             for s in self.shapes.iter_mut().filter(|s| s.lock.any()) {
-                if let Some(w) = self.tsheet.snap.iter().find(|x| x.id == s.id) {
+                if let Some(w) = self.tsheet.snap.iter_mut().find(|x| x.id == s.id) {
+                    // A title block follows the corner of the frame by itself: that is no move
+                    // its protection holds back (1.22.12).
+                    if s.dock.is_some() {
+                        w.pin = s.pin;
+                    }
                     held |= sheet::hold(w, s);
                 }
             }

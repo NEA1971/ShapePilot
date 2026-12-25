@@ -254,6 +254,12 @@ pub fn choose_revision(head: &mut Shape, row: usize, version: Option<&str>) -> b
     hit
 }
 
+/// How many rows the revision tables in `s` have (the longest; 0 for none).
+pub fn revision_places(s: &Shape) -> usize {
+    let own = if s.rich.has_fields() { revision_of(s).map_or(0, |r| r.rows.max(r.row)) } else { 0 };
+    s.children.iter().map(revision_places).fold(own, usize::max)
+}
+
 /// Whether what `s` shows can be chosen.
 pub fn choosable(s: &Shape) -> bool {
     match s.slot {

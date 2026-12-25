@@ -783,6 +783,7 @@ impl ShapeApp {
             if !self.editing_master() {
                 frames::fit_layout(&mut self.shapes, self.page.size_mm());
             }
+            self.revisions_frame();
             self.refresh_formulas();
             self.refresh_fields();
             return;
@@ -862,6 +863,7 @@ impl ShapeApp {
         }
         // Text fields show their current values; protection: what was changed against it goes back.
         self.tidy_open_groups();
+        self.revisions_frame();
         self.refresh_formulas();
         self.refresh_fields();
         self.hold_locks();

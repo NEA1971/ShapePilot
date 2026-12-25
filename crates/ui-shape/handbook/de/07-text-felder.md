@@ -129,7 +129,7 @@ Du kannst dabei weiterzeichnen; das Fenster bleibt offen und sucht danach neu.
 | Geprüft | Nicht geprüft |
 |---|---|
 | Texte von Shapes, Verbindern und Gruppen, Textfelder, Tabellen | Werte von Textfeldern (Einfügen › Feld), Formeln, Shape-Daten |
-| Zeichnungskopf: Titel, Untertitel, Dokumentenart, rechtlicher Hinweis, Beschreibungen der Revisionsliste | Namen, Nummern und Daten im Zeichnungskopf sowie die festen Beschriftungen des Schriftfelds |
+| Zeichnungskopf: Titel, Untertitel, Dokumentenart, rechtlicher Hinweis, Revisionstexte | Namen, Nummern und Daten im Zeichnungskopf sowie die festen Beschriftungen des Schriftfelds |
 | | Shapes auf ausgeblendeten Ebenen, Webadressen, E-Mail-Adressen, Dateinamen |
 | | Wörter in Großbuchstaben (SCADA) und Wörter mit Ziffern (S7-1500) – beides lässt sich in den Einstellungen ändern |
 

@@ -633,7 +633,9 @@ impl ShapeApp {
                 v.push(Place { at: Where::Prop(k), lang, text: std::mem::take(*f), free: true });
             }
         }
-        v.extend(self.doc.revisions.iter().enumerate().map(|(k, r)| Place { at: Where::Rev(k), lang, text: r.description.clone(), free: true }));
+        // Texts of signed releases stay as they are.
+        let rows = self.versions.rows(&self.doc);
+        v.extend(rows.iter().filter(|r| r.shown).enumerate().filter(|(_, r)| !r.locked).map(|(k, r)| Place { at: Where::Rev(k), lang, text: r.revision.description.clone(), free: true }));
         v
     }
 

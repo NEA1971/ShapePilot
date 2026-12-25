@@ -5,8 +5,11 @@
 //!   stencil). Parts that did not change between versions are kept once ([`History::blobs`], by
 //!   content); pictures are kept once anyway (the media store is by content).
 //! - Numbers: drafts count after the point (0.1, 0.2 …), a release takes the next whole number
-//!   (1.0) and the drafts after it go on from there (1.1 …). Numbers once given are never given
-//!   again, even when a version is deleted.
+//!   (1.0) and the drafts after it go on from there (1.1 …). Only the newest version can be
+//!   deleted, and only while nobody checked, released or signed it; its number is free again then.
+//! - The revision list of the title block is a selection of the versions ([`History::rows`], 1.22.12):
+//!   each has a text that can be changed and a tick. Lines written by hand in older drawings stay as
+//!   earlier revisions ([`crate::frames::DocProps::earlier`]).
 //! - Checking marks the newest version as checked; only a checked version that the drawing still
 //!   matches can be released. Who did what comes from the operating system's user ([`User`]);
 //!   when the checker is the author, or the releaser the checker, a note is kept (not a block yet).
@@ -17,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::doc::{Drawing, Meta, PageFile};
-use crate::frames::{FrameTemplate, Revision};
+use crate::frames::{DocProps, FrameTemplate, Revision};
 use crate::secure::Signer;
 use crate::stencil::Master;
 
@@ -174,8 +177,11 @@ pub struct Version {
     pub rejected: Option<Stamp>,
     /// [`NOTE_CHECKED_BY_AUTHOR`], [`NOTE_RELEASED_BY_CHECKER`].
     pub notes: Vec<String>,
-    /// It has an entry in the revision list.
+    /// The title block shows it (its tick).
     pub in_revisions: bool,
+    /// The text in the revision table when it is not the comment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
     /// What the drawing looked like ([`content_key`]).
     pub key: String,
     /// The same as SHA-256 ([`content_digest`]): what signatures cover.
@@ -185,6 +191,27 @@ pub struct Version {
 }
 
 impl Version {
+    /// The stamp whose date, name and comment the revision table shows: of the release, else of
+    /// who created it.
+    fn main_stamp(&self) -> &Stamp {
+        self.released.as_ref().unwrap_or(&self.created)
+    }
+
+    /// The text in the revision table: what was written for it, else the comment's first line.
+    pub fn revision_text(&self) -> &str {
+        self.text.as_deref().unwrap_or_else(|| self.main_stamp().comment.lines().next().unwrap_or_default())
+    }
+
+    /// The text of a signed release does not change any more.
+    pub fn text_locked(&self) -> bool {
+        self.released.as_ref().is_some_and(|s| !s.sig.is_empty())
+    }
+
+    /// Whether any of its stamps is signed.
+    pub fn signed(&self) -> bool {
+        [Some(&self.created), self.checked.as_ref(), self.released.as_ref(), self.rejected.as_ref()].into_iter().flatten().any(|s| !s.sig.is_empty())
+    }
+
     /// "0.3 Entwurf" / "0.3 draft", "1.2".
     pub fn label(&self, english: bool) -> String {
         label(self.major, self.minor, english)
@@ -216,6 +243,28 @@ pub struct History {
     pub blobs: BTreeMap<String, String>,
 }
 
+/// Longest text of a line of the revision table.
+pub const MAX_TEXT: usize = 200;
+
+/// A line that the revision table can show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    /// Written by hand before 1.22.12, by its place in [`crate::frames::DocProps::earlier`].
+    Earlier(usize),
+    /// A version, by its place in [`History::versions`].
+    Version(usize),
+}
+
+/// A line with what it shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowInfo {
+    pub row: Row,
+    pub shown: bool,
+    /// Its text cannot be changed.
+    pub locked: bool,
+    pub revision: Revision,
+}
+
 /// Why something cannot be done (an interface text id each).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
@@ -237,6 +286,10 @@ pub enum Refused {
     NeedsKey,
     /// A released version cannot be deleted.
     Released,
+    /// Only the newest version can be deleted.
+    NotNewest,
+    /// It was checked, sent back or signed: it cannot be deleted.
+    InUse,
     /// No such version.
     Missing,
     /// The key or card did not sign (cancelled, card missing, wrong PIN).
@@ -259,6 +312,8 @@ impl Refused {
             Refused::SamePerson => "ver.same_person",
             Refused::NeedsKey => "ver.needs_key",
             Refused::Released => "ver.released_kept",
+            Refused::NotNewest => "ver.not_newest",
+            Refused::InUse => "ver.in_use",
             Refused::Missing => "ver.missing",
             Refused::SignFailed => "ver.sign_failed",
             Refused::Rejected => "ver.is_rejected",
@@ -406,8 +461,11 @@ impl History {
             d.meta.props.author = stamp.who().to_string();
         }
         d.meta.props.author_date = stamp_date(&d.meta.props, &stamp);
-        mark_revision(d, num, &stamp, in_revisions);
-        Ok(self.push(d, num, stamp, in_revisions))
+        mark_revision(d, num);
+        let i = self.push(d, num, stamp, in_revisions);
+        self.fill_revisions(&mut d.meta.props);
+        self.retake(i, d);
+        Ok(i)
     }
 
     /// Prüfen: the newest version counts as checked by `user`; the drawing's checker is filled in.
@@ -510,13 +568,18 @@ impl History {
         stamp.sign(ROLE_RELEASED, &content_digest(d), signer)?;
         d.meta.props.approved = stamp.who().to_string();
         d.meta.props.approved_date = stamp_date(&d.meta.props, &stamp);
-        mark_revision(d, num, &stamp, in_revisions);
+        mark_revision(d, num);
+        // Without a comment of its own the release goes on with the text of its draft.
+        let text = if stamp.comment.trim().is_empty() { self.newest().map(|v| v.revision_text().to_string()).filter(|t| !t.is_empty()) } else { None };
         let i = self.push(d, num, newest_created(self), in_revisions);
         if let Some(v) = self.versions.get_mut(i) {
             v.checked = Some(checked);
             v.released = Some(stamp);
             v.notes = notes;
+            v.text = text;
         }
+        self.fill_revisions(&mut d.meta.props);
+        self.retake(i, d);
         Ok(i)
     }
 
@@ -543,35 +606,167 @@ impl History {
         }
         let p = &now.meta.props;
         back.meta.props.revisions = p.revisions.clone();
+        back.meta.props.earlier = p.earlier.clone();
         back.meta.props.oldest_top = p.oldest_top;
         back.meta.seen.clone_from(&now.meta.seen);
         back.meta.table_log.clone_from(&now.meta.table_log);
-        self.create(&mut back, user, at, after, false, signer)?;
+        self.create(&mut back, user, at, after, true, signer)?;
         Ok(back)
     }
 
-    /// Löschen: a version that is not a release.
-    pub fn delete(&mut self, i: usize) -> Result<(), Refused> {
+    /// Whether version `i` can be deleted: only the newest one, while nobody checked, released,
+    /// sent back or signed it.
+    pub fn deletable(&self, i: usize) -> Result<(), Refused> {
         let v = self.versions.get(i).ok_or(Refused::Missing)?;
         if v.released.is_some() {
             return Err(Refused::Released);
         }
-        self.versions.remove(i);
-        self.prune();
+        if v.checked.is_some() || v.rejected.is_some() || v.signed() {
+            return Err(Refused::InUse);
+        }
+        if i + 1 != self.versions.len() {
+            return Err(Refused::NotNewest);
+        }
         Ok(())
     }
 
-    /// Ältere Entwürfe löschen: all drafts before version `i`; returns how many.
-    pub fn delete_older(&mut self, i: usize) -> usize {
-        let before = self.versions.len();
-        let mut k = 0;
-        self.versions.retain(|v| {
-            let keep = k >= i || v.released.is_some();
-            k += 1;
-            keep
-        });
+    /// Löschen: the newest version ([`Self::deletable`]); its number is free again. The drawing's
+    /// revision fields `p` go back to the version before.
+    pub fn delete(&mut self, i: usize, p: &mut DocProps) -> Result<(), Refused> {
+        self.deletable(i)?;
+        let gone = self.versions.remove(i);
         self.prune();
-        before - self.versions.len()
+        // Its place in the title block goes back to the newest version without one.
+        if gone.in_revisions
+            && let Some(v) = self.versions.iter_mut().rev().find(|v| !v.in_revisions)
+        {
+            v.in_revisions = true;
+        }
+        self.last = self.newest().map_or((0, 0), |v| (v.major, v.minor));
+        match self.versions.last() {
+            Some(v) => {
+                p.revision = label(v.major, v.minor, p.english);
+                p.author_date = stamp_date(p, &v.created);
+            }
+            None => {
+                p.revision.clear();
+                p.author_date.clear();
+            }
+        }
+        self.fill_revisions(p);
+        Ok(())
+    }
+
+    /// All lines the revision table can show, oldest first: those written by hand, then the
+    /// versions.
+    pub fn rows(&self, p: &DocProps) -> Vec<RowInfo> {
+        let by_hand = p.earlier.iter().enumerate().map(|(i, e)| RowInfo { row: Row::Earlier(i), shown: e.shown, locked: false, revision: e.revision.clone() });
+        let versions = self.versions.iter().enumerate().map(|(i, v)| {
+            let s = v.main_stamp();
+            RowInfo {
+                row: Row::Version(i),
+                shown: v.in_revisions,
+                locked: v.text_locked(),
+                revision: Revision { version: v.label(p.english), description: v.revision_text().to_string(), date: stamp_date(p, s), name: s.who().to_string() },
+            }
+        });
+        by_hand.chain(versions).collect()
+    }
+
+    /// The drawing's revision list is what is ticked. Whether it changed.
+    pub fn fill_revisions(&self, p: &mut DocProps) -> bool {
+        let list: Vec<Revision> = self.rows(p).into_iter().filter(|r| r.shown).map(|r| r.revision).collect();
+        let changed = p.revisions != list;
+        p.revisions = list;
+        changed
+    }
+
+    /// The line behind entry `k` of the revision list.
+    pub fn row_of_entry(&self, p: &DocProps, k: usize) -> Option<RowInfo> {
+        self.rows(p).into_iter().filter(|r| r.shown).nth(k)
+    }
+
+    /// Tick a line or take its tick away.
+    pub fn show_row(&mut self, p: &mut DocProps, row: Row, shown: bool) {
+        match row {
+            Row::Earlier(i) => {
+                if let Some(e) = p.earlier.get_mut(i) {
+                    e.shown = shown;
+                }
+            }
+            Row::Version(i) => {
+                if let Some(v) = self.versions.get_mut(i) {
+                    v.in_revisions = shown;
+                }
+            }
+        }
+        self.fill_revisions(p);
+    }
+
+    /// Change the text of a line; `false` when it is locked.
+    pub fn set_row_text(&mut self, p: &mut DocProps, row: Row, text: &str) -> bool {
+        let text: String = text.replace(['\n', '\r'], " ").chars().take(MAX_TEXT).collect();
+        match row {
+            Row::Earlier(i) => {
+                let Some(e) = p.earlier.get_mut(i) else { return false };
+                e.revision.description = text;
+            }
+            Row::Version(i) => {
+                let Some(v) = self.versions.get_mut(i).filter(|v| !v.text_locked()) else { return false };
+                v.text = Some(text);
+            }
+        }
+        self.fill_revisions(p);
+        true
+    }
+
+    /// After a new version: with more ticks than the `places` of the title block, the oldest go,
+    /// but the very first line and the newest stay.
+    pub fn move_ticks(&mut self, p: &mut DocProps, places: usize) {
+        if places == 0 {
+            return;
+        }
+        loop {
+            let shown: Vec<Row> = self.rows(p).iter().filter(|r| r.shown).map(|r| r.row).collect();
+            if shown.len() <= places {
+                break;
+            }
+            // With one place only the newest stays.
+            let Some(go) = shown.get(usize::from(places > 1)).copied() else { break };
+            self.show_row(p, go, false);
+        }
+        self.fill_revisions(p);
+    }
+
+    /// Bring a drawing from before 1.22.12 to one list: entries of its revision list that belong
+    /// to a version become its tick and text, all others are earlier revisions. Doing it again
+    /// changes nothing.
+    pub fn merge_revisions(&mut self, p: &mut DocProps) {
+        let list = std::mem::take(&mut p.revisions);
+        let mut claimed = vec![false; self.versions.len()];
+        let mut by_hand = Vec::new();
+        for r in list {
+            if p.earlier.iter().any(|e| e.shown && e.revision == r) {
+                continue;
+            }
+            let name = r.version.trim().to_lowercase();
+            let is = |v: &Version| [false, true].iter().any(|en| v.label(*en).to_lowercase() == name);
+            match self.versions.iter_mut().zip(claimed.iter_mut()).find(|(v, c)| !**c && is(v)) {
+                Some((v, c)) => {
+                    *c = true;
+                    if v.revision_text() != r.description {
+                        v.text = Some(r.description);
+                    }
+                }
+                None if r != Revision::default() => by_hand.push(crate::frames::Earlier { revision: r, shown: true }),
+                None => {}
+            }
+        }
+        p.earlier.extend(by_hand);
+        for (v, c) in self.versions.iter_mut().zip(claimed) {
+            v.in_revisions = c;
+        }
+        self.fill_revisions(p);
     }
 
     /// Switch the role check (`free`: off), keeping who did it and when.
@@ -635,6 +830,9 @@ impl History {
                 truncate(&mut s.alg, 40);
             }
             v.notes.truncate(10);
+            if let Some(t) = &mut v.text {
+                truncate(t, 4 * MAX_TEXT);
+            }
         }
         // Numbers never go back, even when the list says less.
         for v in &self.versions {
@@ -678,7 +876,7 @@ fn same_person(a: &Stamp, b: &Stamp, signer: Option<&Signer>) -> bool {
 }
 
 /// The day of a stamp in the drawing's date format.
-fn stamp_date(p: &crate::frames::DocProps, stamp: &Stamp) -> String {
+fn stamp_date(p: &DocProps, stamp: &Stamp) -> String {
     let iso = stamp.at.split(' ').next().unwrap_or_default();
     let mut it = iso.split('-').map(|x| x.parse::<i64>().ok());
     match (it.next().flatten(), it.next().flatten(), it.next().flatten()) {
@@ -687,20 +885,10 @@ fn stamp_date(p: &crate::frames::DocProps, stamp: &Stamp) -> String {
     }
 }
 
-/// The revision field shows `num`; with `entry` the revision list gets a line for it.
-fn mark_revision(d: &mut Drawing, num: (u32, u32), stamp: &Stamp, entry: bool) {
+/// The revision field shows `num`.
+fn mark_revision(d: &mut Drawing, num: (u32, u32)) {
     let p = &mut d.meta.props;
-    let text = label(num.0, num.1, p.english);
-    p.revision = text.clone();
-    if entry && p.revisions.len() < 500 {
-        let date = stamp_date(p, stamp);
-        p.revisions.push(Revision {
-            version: text,
-            description: stamp.comment.lines().next().unwrap_or_default().to_string(),
-            date,
-            name: stamp.who().to_string(),
-        });
-    }
+    p.revision = label(num.0, num.1, p.english);
 }
 
 /// What decides whether the drawing changed for checking and release: everything but the views,
@@ -734,6 +922,7 @@ fn normal_text(d: &Drawing) -> String {
     p.approved_date.clear();
     p.revision.clear();
     p.revisions.clear();
+    p.earlier.clear();
     p.oldest_top = false;
     // What the spell check takes as right is no change of the drawing.
     p.words.clear();
@@ -828,10 +1017,75 @@ mod tests {
         h.create(&mut d, &a, "2026-12-21 10:05", "zweite", false, None).ok();
         assert_eq!((h.versions[1].major, h.versions[1].minor), (0, 2));
         assert_eq!(d.meta.props.revisions.len(), 1, "no entry asked for");
-        // Deleting the newest does not give its number again.
-        assert_eq!(h.delete(1), Ok(()));
+        // Only the newest can be deleted; its number is free again.
+        assert_eq!(h.delete(0, &mut d.meta.props), Err(Refused::NotNewest));
+        assert_eq!(h.delete(1, &mut d.meta.props), Ok(()));
+        assert_eq!(d.meta.props.revision, "0.1 Entwurf");
         h.create(&mut d, &a, "2026-12-21 10:06", "", false, None).ok();
-        assert_eq!((h.versions[1].major, h.versions[1].minor), (0, 3));
+        assert_eq!((h.versions[1].major, h.versions[1].minor), (0, 2));
+        // Not once somebody checked it.
+        h.roles_free = true;
+        h.check(&mut d, &a, "t", "", None).ok();
+        assert_eq!(h.delete(1, &mut d.meta.props), Err(Refused::InUse));
+    }
+
+    #[test]
+    fn ticks_move_on_and_texts_can_be_changed() {
+        let mut h = History::default();
+        let mut d = drawing();
+        let a = user("anna");
+        let shown = |d: &Drawing| d.meta.props.revisions.iter().map(|r| r.version.trim_end_matches(" Entwurf").to_string()).collect::<Vec<_>>();
+        for k in 1..=5 {
+            h.create(&mut d, &a, "2026-12-21 10:00", &format!("Text {k}\nmehr"), true, None).ok();
+            h.move_ticks(&mut d.meta.props, 3);
+        }
+        assert_eq!(shown(&d), ["0.1", "0.4", "0.5"], "the first, the last and the present one");
+        assert_eq!(d.meta.props.revisions[1].description, "Text 4");
+        // A text of its own; the comment stays.
+        assert!(h.set_row_text(&mut d.meta.props, Row::Version(3), "Kameras"));
+        assert_eq!((d.meta.props.revisions[1].description.as_str(), h.versions[3].created.comment.as_str()), ("Kameras", "Text 4\nmehr"));
+        h.show_row(&mut d.meta.props, Row::Version(0), false);
+        assert_eq!(shown(&d), ["0.4", "0.5"]);
+        h.show_row(&mut d.meta.props, Row::Version(0), true);
+        // Deleting the newest: the version before it comes back into the title block.
+        assert_eq!(h.delete(4, &mut d.meta.props), Ok(()));
+        assert_eq!(shown(&d), ["0.1", "0.3", "0.4"]);
+        // What is shown and written is no change of the drawing.
+        assert!(h.unchanged(&d));
+        // The release goes on with the text of its draft; signed, the text is fixed.
+        h.roles_free = true;
+        let k = crate::secure::KeyFile::create("Anna", "t", "1").expect("key").unlock("1").expect("unlocked");
+        assert_eq!(h.check(&mut d, &a, "t", "", Some(&k)), Ok(()));
+        let i = h.release(&mut d, &a, "2026-12-22 10:00", "", true, Some(&k)).expect("released");
+        h.move_ticks(&mut d.meta.props, 3);
+        assert_eq!(shown(&d), ["0.1", "0.4", "1.0"]);
+        assert_eq!((d.meta.props.revisions[2].description.as_str(), d.meta.props.revisions[2].date.as_str()), ("Kameras", "2026-12-22"));
+        assert!(!h.set_row_text(&mut d.meta.props, Row::Version(i), "anders"));
+        assert_eq!(h.verify(i), SigState::Valid);
+        h.move_ticks(&mut d.meta.props, 1);
+        assert_eq!(shown(&d), ["1.0"]);
+    }
+
+    #[test]
+    fn older_drawings_get_one_list() {
+        let mut h = History::default();
+        let mut d = drawing();
+        let a = user("anna");
+        for _ in 0..3 {
+            h.create(&mut d, &a, "2026-12-21 10:00", "", false, None).ok();
+        }
+        // As 1.22.11 left it: a line by hand, one of a version since deleted, one with its own text.
+        let line = |v: &str, t: &str| Revision { version: v.into(), description: t.into(), date: "x".into(), name: "y".into() };
+        d.meta.props.revisions = vec![line("A", "Papier"), line("0.9 Entwurf", ""), line("0.2 draft", "Kabel"), Revision::default()];
+        h.merge_revisions(&mut d.meta.props);
+        let p = d.meta.props.clone();
+        assert_eq!(p.earlier.iter().map(|e| e.revision.version.as_str()).collect::<Vec<_>>(), ["A", "0.9 Entwurf"]);
+        assert_eq!(h.versions.iter().map(|v| v.in_revisions).collect::<Vec<_>>(), [false, true, false]);
+        assert_eq!(p.revisions.iter().map(|r| (r.version.as_str(), r.description.as_str(), r.name.as_str())).collect::<Vec<_>>(), [("A", "Papier", "y"), ("0.9 Entwurf", "", "y"), ("0.2 Entwurf", "Kabel", "anna Name")]);
+        let was = h.clone();
+        h.merge_revisions(&mut d.meta.props);
+        assert!(h == was && d.meta.props == p, "again changes nothing");
+        assert_eq!(h.row_of_entry(&p, 2).map(|r| r.row), Some(Row::Version(1)));
     }
 
     #[test]
@@ -870,15 +1124,13 @@ mod tests {
         assert_eq!(h.release(&mut d, &c, "t", "", true, None), Err(Refused::IsRelease));
         assert_eq!(h.check(&mut d, &b, "t", "", None), Err(Refused::IsRelease));
         // Releases are kept, drafts after them count on.
-        assert_eq!(h.delete(2), Err(Refused::Released));
+        assert_eq!(h.deletable(2), Err(Refused::Released));
         h.create(&mut d, &a, "t", "", false, None).ok();
         assert_eq!(h.versions[3].label(false), "1.1");
         h.check(&mut d, &b, "t", "", None).ok();
         h.release(&mut d, &b, "t", "", false, None).ok();
         assert_eq!(h.versions[4].label(false), "2.0");
         assert_eq!(h.versions[4].notes, vec![NOTE_RELEASED_BY_CHECKER.to_string()]);
-        assert_eq!(h.delete_older(4), 3, "drafts 0.1, 0.2 and 1.1 go, 1.0 stays");
-        assert_eq!(h.versions.iter().map(|v| v.label(false)).collect::<Vec<_>>(), vec!["1.0", "2.0"]);
     }
 
     #[test]
@@ -1007,7 +1259,7 @@ mod tests {
         let first = h.drawing(0).expect("version 0.1");
         assert!(first.pages[1].shapes.is_empty() && first.pages[0].shapes.len() == 1);
         // Restoring keeps the revision list of now and makes the old state the newest version.
-        d.meta.props.revisions.push(Revision { version: "x".into(), ..Revision::default() });
+        d.meta.props.earlier.push(crate::frames::Earlier { revision: Revision { version: "x".into(), ..Revision::default() }, shown: true });
         d.pages[0].shapes[0].pin.0 += 1.0;
         // What was written into tables is no part of a version and stays.
         let digest = content_digest(&d);
@@ -1016,7 +1268,7 @@ mod tests {
         assert_eq!(content_digest(&d), digest);
         let back = h.restore(&d, 0, &a, "t", "vorher", "zurück", None).expect("restored");
         assert!(back.pages[1].shapes.is_empty());
-        assert_eq!(back.meta.props.revisions.len(), 1);
+        assert_eq!(back.meta.props.revisions.iter().map(|r| r.version.as_str()).collect::<Vec<_>>(), ["x", "0.4 Entwurf"]);
         assert_eq!((back.meta.table_log.len(), back.meta.seen.len()), (1, 1));
         assert!(!h.blobs.values().any(|b| b.contains("table_log")));
         assert_eq!(h.versions.len(), 4, "the changed state was kept first");

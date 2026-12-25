@@ -4,7 +4,7 @@ Technische Zeichnungen brauchen einen Rahmen, ein Schriftfeld mit Titel, Nummer 
 
 - dem **Rahmen** der Seite – Rahmenlinien, Feldeinteilung, Faltmarken, Kopf- und Fußzeile, rechtlicher Hinweis,
 - den **Zeichnungsköpfen** – eigenständigen Shapes aus der Schablone „Rahmen und Zeichnungsköpfe“, die sich an eine Ecke des Rahmens andocken,
-- den **Eigenschaften der Zeichnung** – Titel, Nummer, Projekt, Autor, Revisionen und Logo, die Rahmen und Zeichnungsköpfe auf allen Seiten füllen.
+- den **Eigenschaften der Zeichnung** – Titel, Nummer, Projekt, Autor und Logo, die Rahmen und Zeichnungsköpfe auf allen Seiten füllen.
 
 ## Die Eigenschaften der Zeichnung
 
@@ -37,9 +37,9 @@ Mit **Feld hinzufügen** legst du unter **Eigene Felder** ein Feld mit eigenem N
 
 Welche Klassen zur Wahl stehen, legst du unter **Extras › Einstellungen… › Zeichnung › Klassifizierung** fest. Anzahl, Text und Reihenfolge sind frei. Vorgegeben sind Öffentlich, Intern, Vertraulich und Streng vertraulich. Die Liste gehört zum Programm, die gewählte Klasse zur Zeichnung: Eine Klasse, die in deiner Liste fehlt, bleibt in der Zeichnung stehen.
 
-### Die Revisionsliste
+### Die Revisionen
 
-Unter **Revisionsliste** führst du die Änderungsstände der Zeichnung: je Zeile **Version**, **Beschreibung**, **Datum** und **Name**. **Revision hinzufügen** legt eine neue Zeile an. Arbeitest du mit Versionen, trägt ShapePilot beim Anlegen, Prüfen und Freigeben Änderung, Erstellt durch, Geprüft von, Genehmigt von, die drei Daten dazu und die Revisionsliste selbst ein (Kapitel 17, „So geht's: Versionsangaben im Zeichnungskopf“). Die **Reihenfolge in Revisionstabellen** – **Neueste oben** oder **Neueste unten** – bestimmt, wie Zeichnungsköpfe die Liste zeigen. Bei „Neueste oben“ füllt sich die Tabelle von unten nach oben: Die erste Version steht in der untersten Zeile. Bei „Neueste unten“ beginnt sie in der obersten. Hat ein Zeichnungskopf weniger Zeilen als die Liste Einträge, zeigt er die Initialversion und die neuesten.
+Die Revisionen des Zeichnungskopfs stehen nicht in den Eigenschaften, sondern im Fenster **Datei › Versionen…**: Dort wählst du mit Haken, welche Versionen die Revisionstabelle zeigt, und änderst ihren Text (Kapitel 17, „Die Revisionen im Zeichnungskopf“). Der Knopf **Versionen…** unten in den Eigenschaften führt dorthin. ShapePilot trägt beim Anlegen, Prüfen und Freigeben auch Änderung, Erstellt durch, Geprüft von, Genehmigt von und die drei Daten dazu selbst ein.
 
 ### Das Logo
 
@@ -101,7 +101,7 @@ Brauchst du nur eine Kopf- und eine Fußzeile, nimm statt eines Zeichnungskopfs 
 
 | Nr. | Feld | Kommt aus |
 |---|---|---|
-| 1 | Revisionstabelle | Eigenschaften › Revisionsliste, von unten nach oben gefüllt |
+| 1 | Revisionstabelle | die Versionen mit Haken im Fenster **Versionen**, von unten nach oben gefüllt |
 | 2 | Logo | Eigenschaften › Logo, mittig im ganzen freien Feld |
 | 3 | Text unter dem Logo | leer, bis du etwas wählst; im Bild die Organisation |
 | 4 | Erstellt | Erstellt durch, mit eigenem Datum |
@@ -122,7 +122,7 @@ Brauchst du nur eine Kopf- und eine Fußzeile, nimm statt eines Zeichnungskopfs 
 
 Die Auswahl gilt für denselben Zeichnungskopf auf allen Seiten. Soll sie nur für die aktuelle Seite gelten, hakst du vorher **Nur auf dieser Seite** an. Der Pfeil erscheint nur auf dem Bildschirm und nicht in geschützten Zeichnungen oder in alten Versionen.
 
-In der Revisionstabelle wählst du für eine Zeile eine ganze Version: Nummer, Beschreibung, Datum und Name füllen sich zusammen. Vorgabe ist **Automatisch**.
+In der Revisionstabelle öffnet der Pfeil das Fenster **Versionen**. Dort wählst du mit Haken, welche Versionen die Tabelle zeigt.
 
 ### Texte passen sich ein
 

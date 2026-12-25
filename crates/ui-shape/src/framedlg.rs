@@ -254,9 +254,10 @@ impl ShapeApp {
         let mut close = false;
         let protected = self.protect;
         let mut upload = false;
+        let mut versions = false;
         let classes = self.files.opts.classes.clone().unwrap_or_else(|| crate::docfile::default_classes(lang));
         // The fields scroll when the screen is too low for all of them.
-        let room = (ctx.content_rect().height() - 420.0).max(160.0);
+        let room = (ctx.content_rect().height() - 300.0).max(160.0);
         egui::Window::new(tr(lang, "file.properties").trim_end_matches('…')).id(egui::Id::new("sp_props")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             if protected {
                 ui.label(RichText::new(format!("🔒 {}", tr(lang, "set.protected_props"))).color(Color32::from_rgb(180, 60, 40)));
@@ -367,40 +368,12 @@ impl ShapeApp {
             });
             });
             });
-            // The revision list (oldest first; the first is the initial version).
+            // The revision list is a part of the versions (1.22.12).
             ui.separator();
-            ui.strong(tr(lang, "rev.title"));
-            let mut remove = None;
-            egui::ScrollArea::vertical().id_salt("sp_props_rev").max_height(160.0).show(ui, |ui| {
-                egui::Grid::new("sp_props_rev_grid").num_columns(5).spacing([6.0, 3.0]).show(ui, |ui| {
-                    for k in ["rev.version", "rev.description", "rev.date", "rev.name"] {
-                        ui.label(RichText::new(tr(lang, k)).small());
-                    }
-                    ui.end_row();
-                    for (i, r) in p.revisions.iter_mut().enumerate() {
-                        ui.add_sized([70.0, 20.0], egui::TextEdit::singleline(&mut r.version));
-                        ui.add_sized([300.0, 20.0], egui::TextEdit::singleline(&mut r.description));
-                        ui.add_sized([90.0, 20.0], egui::TextEdit::singleline(&mut r.date));
-                        ui.add_sized([120.0, 20.0], egui::TextEdit::singleline(&mut r.name));
-                        if ui.small_button("×").on_hover_text(tr(lang, "rev.remove")).clicked() {
-                            remove = Some(i);
-                        }
-                        ui.end_row();
-                    }
-                });
-            });
-            if let Some(i) = remove {
-                p.revisions.remove(i);
-            }
             ui.horizontal(|ui| {
-                if ui.button(tr(lang, "rev.add")).clicked() && p.revisions.len() < 500 {
-                    p.revisions.push(frames::Revision::default());
-                }
-                ui.label(tr(lang, "rev.order"));
-                ui.radio_value(&mut p.oldest_top, false, tr(lang, "rev.newest_top"));
-                ui.radio_value(&mut p.oldest_top, true, tr(lang, "rev.oldest_top"));
+                ui.label(tr(lang, "rev.in_versions"));
+                versions = ui.button(tr(lang, "file.versions")).clicked();
             });
-            ui.label(RichText::new(tr(lang, "rev.hint")).small().weak());
             ui.label(RichText::new(tr(lang, "prop.hint")).small().weak());
             ui.separator();
             ui.horizontal(|ui| {
@@ -419,6 +392,9 @@ impl ShapeApp {
         if upload {
             self.upload_logo(&mut p);
         }
+        if versions {
+            self.open_versions();
+        }
         if apply {
             for (key, _) in frames::PROP_FIELDS {
                 if let Some(v) = p.field_mut(key) {
@@ -427,12 +403,10 @@ impl ShapeApp {
             }
             p.notice = p.notice.chars().take(2000).collect();
             p.tidy_own();
-            p.revisions.truncate(500);
-            for r in &mut p.revisions {
-                for v in [&mut r.version, &mut r.description, &mut r.date, &mut r.name] {
-                    *v = v.chars().take(200).collect();
-                }
-            }
+            // What versions fill in may have gone on while the window was open.
+            p.revisions.clone_from(&self.doc.revisions);
+            p.earlier.clone_from(&self.doc.earlier);
+            p.oldest_top = self.doc.oldest_top;
             self.doc = p.clone();
         }
         if open && !close {

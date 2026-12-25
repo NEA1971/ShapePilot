@@ -471,7 +471,16 @@ impl ShapeApp {
         }
         d.meta.current = 0;
         d.meta.program.clear();
-        serde_json::to_string(&(&d.meta, &d.pages, &d.frames, &d.masters)).unwrap_or_default()
+        // The texts and ticks of the revision table are kept with the versions.
+        let rows: Vec<(bool, &Option<String>)> = self.versions.versions.iter().map(|v| (v.in_revisions, &v.text)).collect();
+        serde_json::to_string(&(&d.meta, &d.pages, &d.frames, &d.masters, rows)).unwrap_or_default()
+    }
+
+    /// The revision list follows the versions, the language and the date format.
+    pub(crate) fn revisions_frame(&mut self) {
+        if !self.versions.is_empty() || !self.doc.earlier.is_empty() {
+            self.versions.fill_revisions(&mut self.doc);
+        }
     }
 
     /// The current state counts as saved.
@@ -566,6 +575,8 @@ impl ShapeApp {
             }
         }
         self.doc = d.meta.props;
+        // One list of versions and revisions (1.22.12).
+        self.versions.merge_revisions(&mut self.doc);
         self.styles = if d.meta.styles.is_empty() { crate::sheet::default_styles(self.doc.english) } else { d.meta.styles };
         self.protect = d.meta.protect;
         self.data_sets = d.meta.data_sets;
