@@ -21,6 +21,7 @@ impl ShapeHost {
         ShapeApp::setup(&cc.egui_ctx);
         let lang = cc.storage.and_then(|s| s.get_string(LANG_KEY)).map(|c| Lang::from_code(&c)).unwrap_or_default();
         let mut app = ShapeApp::new(cadcraft_engine::build_version(), lang);
+        (app.window_icon, app.app_id) = crate::window_look(viewer);
         if viewer {
             app.standalone = true;
             if let Some(files) = cc.storage.and_then(|s| s.get_string(FILES_KEY)) {

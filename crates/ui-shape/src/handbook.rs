@@ -615,6 +615,12 @@ fn screen_job(ui: &Ui, sp: &[Span], size: f32, width: f32, lang: Lang) -> Layout
     job
 }
 
+/// Put a text that was wrapped at its own width (in a row or a table egui would let it run on).
+fn put(ui: &mut Ui, job: LayoutJob) {
+    let g = ui.painter().layout_job(job);
+    ui.label(g);
+}
+
 /// Show chapter `ci`; scroll to `focus` (an anchor) once. Returns a click on a link.
 pub(crate) fn chapter_ui(ui: &mut Ui, lang: Lang, ci: usize, focus: &mut String) -> Option<Nav> {
     let mut nav = None;
@@ -641,7 +647,7 @@ pub(crate) fn chapter_ui(ui: &mut Ui, lang: Lang, ci: usize, focus: &mut String)
                 }
             }
             Block::Para(sp) => {
-                ui.label(screen_job(ui, sp, size, width, lang));
+                put(ui, screen_job(ui, sp, size, width, lang));
                 ui.add_space(4.0);
             }
             Block::Bullets(items) | Block::Steps(items) => {
@@ -651,7 +657,7 @@ pub(crate) fn chapter_ui(ui: &mut Ui, lang: Lang, ci: usize, focus: &mut String)
                         let mark = if ordered { format!("{}.", k + 1) } else { "•".to_string() };
                         ui.add_sized([18.0, 16.0], egui::Label::new(RichText::new(mark).size(size)));
                         let w = ui.available_width();
-                        ui.label(screen_job(ui, it, size, w, lang));
+                        put(ui, screen_job(ui, it, size, w - 8.0, lang));
                     });
                 }
                 ui.add_space(4.0);
@@ -659,7 +665,7 @@ pub(crate) fn chapter_ui(ui: &mut Ui, lang: Lang, ci: usize, focus: &mut String)
             Block::Note(sp) => {
                 egui::Frame::group(ui.style()).fill(ui.visuals().faint_bg_color).show(ui, |ui| {
                     ui.set_width(width - 16.0);
-                    ui.label(screen_job(ui, sp, size, width - 24.0, lang));
+                    put(ui, screen_job(ui, sp, size, width - 24.0, lang));
                 });
                 ui.add_space(4.0);
             }
@@ -700,13 +706,13 @@ fn table_ui(ui: &mut Ui, lang: Lang, id: &str, head: &[Vec<Span>], rows: &[Vec<V
             for s in &mut j.sections {
                 s.format.color = ui.visuals().strong_text_color();
             }
-            ui.label(j);
+            put(ui, j);
         }
         ui.end_row();
         for r in rows {
             for k in 0..n {
                 let c = r.get(k).cloned().unwrap_or_default();
-                ui.label(screen_job(ui, &c, size, col, lang));
+                put(ui, screen_job(ui, &c, size, col, lang));
             }
             ui.end_row();
         }

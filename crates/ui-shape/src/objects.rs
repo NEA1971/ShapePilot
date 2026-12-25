@@ -1024,7 +1024,7 @@ impl ShapeApp {
                         self.sel = vec![id];
                     }
                 }
-                self.canvas.selected = None;
+                self.drop_line_selection(mods.shift || mods.ctrl || mods.command);
                 // The grabbed shape's reference point is what snaps while moving.
                 let base = self.shapes.iter().find(|s| s.id == id).map_or(start_raw, Shape::ref_point);
                 self.obj_drag = Some(ObjDrag::Move { grab: start_raw, base, at: base, orig: self.shapes.clone(), copy: mods.command || mods.ctrl });
@@ -1091,7 +1091,7 @@ impl ShapeApp {
                     } else {
                         self.sel = vec![id];
                     }
-                    self.canvas.selected = None;
+                    self.drop_line_selection(add);
                     return true;
                 }
                 None => {

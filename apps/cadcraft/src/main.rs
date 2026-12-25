@@ -413,6 +413,12 @@ fn is_viewer() -> bool {
         .is_some_and(|s| s.contains("viewer"))
 }
 
+/// Icon and window class for further windows of ShapePilot (the help), the same as the main one's.
+pub(crate) fn window_look(viewer: bool) -> (Option<std::sync::Arc<egui::IconData>>, Option<String>) {
+    let icon = if viewer { eframe::icon_data::from_png_bytes(VIEWER_ICON_PNG).ok() } else { app_icon() };
+    (icon.map(std::sync::Arc::new), Some(if viewer { VIEWER_APP_ID.to_string() } else { os_window::app_id().to_string() }))
+}
+
 fn app_icon() -> Option<egui::IconData> {
     eframe::icon_data::from_png_bytes(APP_ICON_PNG).map_err(|e| log::warn!("app icon: {e}")).ok()
 }

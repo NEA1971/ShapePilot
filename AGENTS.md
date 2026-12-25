@@ -78,5 +78,8 @@ and order; requirements per version live outside this repository.
   outline and holes, Visio's numbers, the code kept in Visio and draw.io files). `Style::fill` is then the background, `Style::filled`
   tells whether an area shows anything, `clear_fill` empties it. Drawn by `fill_pattern` in `format.rs` (a tint when too fine for the
   screen, always lines in PDF and print). Snap & Glue in the settings window are `Settings::snap`, taken over with OK or Apply.
+- Findings of 1.22.8 (1.22.9): the help is a window of the system (`cmdref_window` in `system.rs`, `ShapeApp::window_icon`/`app_id` from
+  the host); wrap a `LayoutJob` in a row or grid with `put` (`handbook.rs`), egui lets it run on otherwise. `ops::split` cuts an area
+  along open lines, `trim_op` leaves alone what nothing cuts. The coordinates are blue on the sheet, red beside it.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

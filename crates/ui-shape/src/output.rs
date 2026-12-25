@@ -934,7 +934,8 @@ impl ShapeApp {
                 save: true,
                 title: tr(lang, "help.save_pdf").trim_end_matches('…').to_string(),
                 dir: None,
-                name: format!("{name}.pdf"),
+                // With the version it describes.
+                name: format!("{}_{}.pdf", name.replace(' ', "-"), self.version.split_whitespace().next().unwrap_or_default()),
                 filters: vec![("PDF".into(), vec!["pdf".into()])],
             };
             let Some(f) = self.file_dialog.as_ref().and_then(|fd| fd(&ask)) else { return };

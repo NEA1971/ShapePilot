@@ -938,7 +938,7 @@ pub(crate) fn entry_ui(ui: &mut Ui, lang: Lang, f: &Fx, can_insert: bool) -> boo
                 let (fx, res) = if en { (e[2], e[3]) } else { (e[0], e[1]) };
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(format!("={fx}")).monospace().weak());
-                    ui.label(RichText::new(format!("→ {res}")).weak());
+                    ui.label(RichText::new(format!("› {res}")).weak());
                 });
             }
         });

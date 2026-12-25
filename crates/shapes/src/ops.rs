@@ -104,13 +104,11 @@ fn key(p: P) -> (i64, i64) {
 
 /// All edges of the rings, cut where they cross or touch one another; each once.
 fn pieces(rings: &[Ring]) -> Vec<(P, P)> {
-    let mut segs: Vec<(P, P)> = Vec::new();
-    for r in rings {
-        let n = r.len();
-        for i in 0..n {
-            segs.push((r[i], r[(i + 1) % n]));
-        }
-    }
+    cut_up(&rings.iter().flat_map(|r| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()]))).collect::<Vec<_>>())
+}
+
+/// Edges cut where they cross or touch one another; each piece once.
+fn cut_up(segs: &[(P, P)]) -> Vec<(P, P)> {
     let boxes: Vec<(f64, f64, f64, f64)> = segs.iter().map(|(a, b)| (a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1))).collect();
     let mut cuts: Vec<Vec<f64>> = vec![vec![0.0, 1.0]; segs.len()];
     for i in 0..segs.len() {
@@ -351,6 +349,77 @@ pub fn fragment(shapes: &[Vec<Ring>]) -> Vec<Area> {
     out
 }
 
+/// An area (outline and holes) cut along open lines: the closed parts, or `None` if the lines do
+/// not go all the way through it.
+pub fn split(rings: &[Ring], cutters: &[Vec<P>]) -> Option<Vec<Area>> {
+    let rings: Vec<Ring> = rings.iter().map(|r| clean(r)).filter(|r| r.len() >= 3).collect();
+    let mut segs: Vec<(P, P)> = rings.iter().flat_map(|r| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()]))).collect();
+    segs.extend(cutters.iter().flat_map(|c| c.windows(2).map(|w| (w[0], w[1]))));
+    // Each piece in the directions that have the area on their left: the outline once, a cut twice.
+    let mut edges: Vec<(P, P)> = Vec::new();
+    for (a, b) in cut_up(&segs) {
+        let l = (b.0 - a.0).hypot(b.1 - a.1);
+        let m = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+        let e = (l * 1e-3).min(1e-4);
+        let n = (-(b.1 - a.1) / l * e, (b.0 - a.0) / l * e);
+        if inside_rings((m.0 + n.0, m.1 + n.1), &rings) {
+            edges.push((a, b));
+        }
+        if inside_rings((m.0 - n.0, m.1 - n.1), &rings) {
+            edges.push((b, a));
+        }
+    }
+    // A cut with the same part on both sides divides nothing (a loose end, a slit to a hole).
+    let faces = loop {
+        let (faces, face_of) = faces(&edges);
+        let place: HashMap<_, usize> = edges.iter().enumerate().map(|(i, (a, b))| ((key(*a), key(*b)), i)).collect();
+        let keep: Vec<(P, P)> =
+            edges.iter().enumerate().filter(|(i, (a, b))| place.get(&(key(*b), key(*a))).is_none_or(|j| face_of[*i] != face_of[*j])).map(|(_, e)| *e).collect();
+        if keep.len() == edges.len() {
+            break faces;
+        }
+        edges = keep;
+    };
+    let rings = faces.iter().map(|f| simplify_ring(f)).filter(|r| r.len() >= 3 && area2(r).abs() > 1e-8).collect();
+    let areas = areas_from(rings);
+    (areas.len() > 1).then_some(areas)
+}
+
+/// The rings that directed edges make when every turn is the sharpest one to the left, and for each
+/// edge the ring it is in.
+fn faces(edges: &[(P, P)]) -> (Vec<Ring>, Vec<usize>) {
+    use std::f64::consts::{PI, TAU};
+    let mut from: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (i, (a, _)) in edges.iter().enumerate() {
+        from.entry(key(*a)).or_default().push(i);
+    }
+    let dir = |i: usize| (edges[i].1.1 - edges[i].0.1).atan2(edges[i].1.0 - edges[i].0.0);
+    let mut face_of = vec![usize::MAX; edges.len()];
+    let mut out: Vec<Ring> = Vec::new();
+    for start in 0..edges.len() {
+        if face_of[start] != usize::MAX {
+            continue;
+        }
+        let mut ring = Vec::new();
+        let mut cur = start;
+        while face_of[cur] == usize::MAX {
+            face_of[cur] = out.len();
+            ring.push(edges[cur].0);
+            // Turning back is the last choice.
+            let turn = |i: usize| {
+                let t = (dir(i) - dir(cur) + PI).rem_euclid(TAU) - PI;
+                if t.abs() > PI - 1e-9 { -TAU } else { t }
+            };
+            match from.get(&key(edges[cur].1)).and_then(|v| v.iter().copied().max_by(|x, y| turn(*x).total_cmp(&turn(*y)))) {
+                Some(n) => cur = n,
+                None => break,
+            }
+        }
+        out.push(ring);
+    }
+    (out, face_of)
+}
+
 /// One polygon for painting an area with holes: each hole is linked to the outline by a thin
 /// cut, so that the inside of the result is the area.
 pub fn bridged(outer: &[P], holes: &[Ring]) -> Vec<P> {
@@ -446,8 +515,8 @@ pub fn join(lines: &[Vec<P>], tol: f64) -> Vec<(Vec<P>, bool)> {
     out
 }
 
-/// Cut lines (and outlines, `closed`) where they cross one another; the pieces as open lines,
-/// with the index of the line each came from.
+/// Lines cut into pieces where they cross one another or themselves: for each piece the line it is
+/// from. A line that nothing cuts gives none.
 pub fn trim(lines: &[(Vec<P>, bool)]) -> Vec<(usize, Vec<P>)> {
     let segs: Vec<Vec<(P, P)>> = lines
         .iter()
@@ -478,12 +547,12 @@ pub fn trim(lines: &[(Vec<P>, bool)]) -> Vec<(usize, Vec<P>)> {
         }
         cuts.sort_by(|x, y| x.0.cmp(&y.0).then(x.1.total_cmp(&y.1)));
         cuts.dedup_by(|x, y| x.0 == y.0 && (x.1 - y.1).abs() < 1e-9);
+        // The ends of an open line are no cuts.
+        if !*closed {
+            let last = segs[li].len().saturating_sub(1);
+            cuts.retain(|(si, t)| !(*si == 0 && *t < 1e-9 || *si == last && *t > 1.0 - 1e-9));
+        }
         if cuts.is_empty() {
-            let mut v = line.clone();
-            if *closed && let Some(f) = v.first().copied() {
-                v.push(f);
-            }
-            out.push((li, v));
             continue;
         }
         // Walk the line and start a new piece at every cut.
@@ -513,7 +582,9 @@ pub fn trim(lines: &[(Vec<P>, bool)]) -> Vec<(usize, Vec<P>)> {
             }
         }
         for p in pieces_here {
-            let p = clean(&p);
+            // Points on one another once; a piece may end where it began.
+            let mut p = p;
+            p.dedup_by(|a, b| (a.0 - b.0).hypot(a.1 - b.1) <= 1e-6);
             if p.len() >= 2 && p.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum::<f64>() > 1e-4 {
                 out.push((li, p));
             }

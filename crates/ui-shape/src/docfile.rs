@@ -638,7 +638,9 @@ impl ShapeApp {
                         (self.t("file.filter_drawio"), doc::DRAWIO_EXTS.iter().map(|e| (*e).to_string()).collect()),
                     ],
                 };
+                // Cancelled: the File page stays.
                 if let Some(p) = self.ask_file(&ask) {
+                    self.backstage = false;
                     self.open_where(&p, false);
                 }
             }
@@ -1378,7 +1380,9 @@ impl ShapeApp {
     pub(crate) fn file_act(&mut self, a: FileAct) {
         match a {
             FileAct::Run(after) => {
-                self.backstage = false;
+                if after != After::Open(None) {
+                    self.backstage = false;
+                }
                 self.guard(after);
             }
             FileAct::Pin(p) => {

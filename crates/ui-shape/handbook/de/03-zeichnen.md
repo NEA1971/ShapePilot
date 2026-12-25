@@ -231,11 +231,20 @@ Die Operationen unter **Shape › Operationen** bilden aus mehreren Shapes neue 
 | Schnittmenge | nur die Fläche, die alle gemeinsam haben |
 | Subtrahieren | das zuerst markierte minus alle übrigen |
 | Verbinden | einzelne Linien zu einem Linienzug |
-| **Trimmen** | Linien und Umrisse an ihren Schnittpunkten zerlegt |
+| **Trimmen** | Flächen entlang einer Linie in geschlossene Teile zerlegt, Linien an ihren Schnittpunkten in Stücke |
 | **Versatz…** | eine Kopie des Umrisses im Abstand nach außen, innen oder beides |
 | Form schließen | ein offener Linienzug wird zur Fläche |
 
 Linien, deren Enden weniger als 0,5 mm auseinanderliegen, gelten dabei als geschlossene Fläche.
+
+### So geht's: Eine Fläche durchschneiden
+
+1. Lege eine Linie oder eine Konstruktionslinie quer über das Shape.
+2. Klicke die Linie an und mit [Umschalt] zusätzlich das Shape.
+3. Wähle **Trimmen**. Aus dem Shape werden geschlossene Teile mit Füllung, Muster und Linie; ein Text bleibt beim größten Teil. Eine Konstruktionslinie bleibt stehen, eine normale Linie wird ebenfalls zerlegt.
+4. Lösche den Teil, den du nicht brauchst.
+
+Geht die Linie nicht ganz durch das Shape, bleibt es ganz. Gibt es keinen Schnittpunkt, ändert sich nichts, und die Statusleiste sagt es.
 
 > **Für Visio-Umsteiger:** Die Operationen entsprechen den Shape-Vorgängen in Visio (Registerkarte **Entwicklertools**). „Trimmen“ heißt dort „Zuschneiden“; in ShapePilot ist „Zuschneiden“ das Werkzeug für Bilder.
 
@@ -311,7 +320,7 @@ Beim Fasen gilt eine Länge für beide Seiten, an rechten Winkeln ergibt das 45�
 
 Gesperrte Shapes und Ebenen, Verbinder, Maße sowie Shapes, deren Größe oder Lage aus einer Formel kommt, bleiben unberührt. Shapes in einer Gruppe bearbeitest du, wenn du die Gruppe vorher öffnest (Kapitel 5).
 
-> **Der Unterschied zu „Versatz…“ und „Trimmen“:** Diese beiden arbeiten auf der ganzen Auswahl. „Versatz…“ legt Kopien innen und außen an, „Trimmen“ zerlegt Linien an allen Schnittpunkten in Einzelstücke.
+> **Der Unterschied zu „Versatz…“ und „Trimmen“:** Diese beiden arbeiten auf der ganzen Auswahl. „Versatz…“ legt Kopien innen und außen an, „Trimmen“ zerlegt Flächen entlang einer Linie in geschlossene Teile und Linien an allen Schnittpunkten in Einzelstücke.
 
 ## Befehlszeile
 

@@ -143,7 +143,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("ops.intersect", "Behält nur die Fläche, die alle markierten Shapes gemeinsam haben.", "Keeps only the area all selected shapes share."),
     ("ops.subtract", "Zieht die übrigen markierten Shapes vom zuerst markierten ab.", "Subtracts the other selected shapes from the one selected first."),
     ("ops.join", "Verbindet einzelne Linien zu einem Linienzug.", "Joins single lines into one polyline."),
-    ("ops.trim", "Zerlegt Linien und Umrisse an ihren Schnittpunkten in Einzelstücke (in Visio: Zuschneiden).", "Cuts lines and outlines into pieces at their intersections (Visio: Trim)."),
+    ("ops.trim", "Schneidet Flächen entlang einer Linie oder Konstruktionslinie in geschlossene Teile und Linien an ihren Schnittpunkten in Stücke (in Visio: Zuschneiden).", "Cuts areas along a line or construction line into closed parts, and lines into pieces at their crossings (Visio: Trim)."),
     ("edit.series", "Kopiert die markierten Shapes in Serie: als Raster mit Zeilen und Spalten oder im Kreis um einen Mittelpunkt.", "Copies the selected shapes in a series: as a grid of rows and columns or in a circle around a centre."),
     ("ops.offset", "Legt eine Kopie des Umrisses im eingegebenen Abstand nach innen und außen.", "Places copies of the outline at the entered distance inside and outside."),
     ("shape.connect", "Verbindet die markierten Shapes in der Reihenfolge der Auswahl mit Verbindern.", "Connects the selected shapes with connectors in the order they were selected."),
@@ -272,6 +272,11 @@ pub fn describe(lang: crate::Lang, id: &str) -> &'static str {
 
 /// Longer explanations for the commands that need more than one sentence (German, English).
 pub const LONG: &[(&str, &str, &str)] = &[
+    (
+        "ops.trim",
+        "Markiere ein Shape und dazu mit [Umschalt] eine Linie oder eine Konstruktionslinie, die quer darüber geht. Das Shape wird in geschlossene Teile zerlegt, die Füllung, Muster und Linie behalten; der Text bleibt beim größten Teil. Die Konstruktionslinie bleibt stehen.\n\nLinien, die sich kreuzen, werden in Stücke zerlegt. Ohne Schnittpunkt ändert sich nichts.",
+        "Select a shape and, with [Shift], a line or a construction line that goes across it. The shape is cut into closed parts that keep fill, pattern and line; the text stays with the largest part. The construction line stays.\n\nLines that cross are cut into pieces. Without a crossing nothing changes.",
+    ),
     (
         "format.fill",
         "Unter „Füllung“ stehen Farbe, Muster, Farbverlauf und Transparenz der markierten Shapes.\n\nMuster sind Schraffuren, Gitter, Punkte und technische Schraffuren wie Beton oder Dämmung. Musterfarbe, Hintergrund (auch „Keine“), Abstand und Winkel sind einstellbar. Der Abstand gilt auf dem Papier und bleibt gleich, wenn du das Shape größer oder kleiner machst; gedreht wird das Muster mit dem Shape. Muster und Farbverlauf schließen sich aus.",

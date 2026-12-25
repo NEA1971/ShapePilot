@@ -70,6 +70,8 @@ pub struct Sys {
     /// Start this program when the window closes (set when the user agreed).
     pub launch: Option<PathBuf>,
     pub cmdref: bool,
+    /// The help window is open and was asked for again.
+    pub help_show: bool,
     pub cmdref_q: String,
     /// Tab of the help window: 0 = Befehle, 1 = Formeln.
     pub help_tab: u8,
@@ -416,6 +418,7 @@ impl ShapeApp {
             crate::fxhelp::open_help(ctx, tab, &focus);
         }
         if let Some((tab, focus)) = crate::fxhelp::take_help_request(ctx) {
+            self.sys.help_show = self.sys.cmdref;
             self.sys.cmdref = true;
             self.sys.help_tab = tab;
             if !focus.is_empty() {
@@ -423,6 +426,8 @@ impl ShapeApp {
             }
             self.sys.help_focus = focus;
         }
+        // Asked for again while it is open: bring it to the front.
+        let show = std::mem::take(&mut self.sys.help_show);
         if !self.sys.cmdref {
             return;
         }
@@ -435,12 +440,25 @@ impl ShapeApp {
         let mut whole = !self.sys.book_one;
         // An output asked for: what, and whether to open it (for printing) instead of saving.
         let mut out: Option<(crate::handbook::Part, bool)> = None;
-        egui::Window::new(tr(lang, "help.title")).id(egui::Id::new("sp_cmdref")).open(&mut open).collapsible(false).default_size([820.0, 600.0]).resizable(true).show(ctx, |ui| {
+        // A window of the system's own, with its buttons (1.22.9).
+        let id = egui::ViewportId::from_hash_of("sp_help");
+        let mut builder = egui::ViewportBuilder::default().with_title(format!("{} – ShapePilot", tr(lang, "help.title"))).with_inner_size([980.0, 700.0]).with_min_inner_size([460.0, 320.0]);
+        if let Some(i) = &self.window_icon {
+            builder = builder.with_icon(i.clone());
+        }
+        if let Some(a) = &self.app_id {
+            builder = builder.with_app_id(a.clone());
+        }
+        if show {
+            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
+        }
+        let mut content = |ui: &mut egui::Ui| {
             let needle = q.trim().to_lowercase();
             let n_cmd: usize = reference_groups().iter().map(|(_, ids)| ids.iter().filter(|id| matches_query(lang, id, &needle)).count()).sum();
             let n_fx = crate::fxhelp::FX.iter().filter(|f| crate::fxhelp::matches(f, lang, &needle)).count();
             let hits = crate::handbook::search(&needle);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for (i, id, n) in [(0u8, "help.tab_commands", n_cmd), (1, "help.tab_formulas", n_fx), (2, "help.tab_book", hits.len())] {
                     let label = if needle.is_empty() { tr(lang, id).to_string() } else { format!("{} ({n})", tr(lang, id)) };
                     if ui.selectable_label(tab == i, RichText::new(label).strong()).clicked() {
@@ -452,7 +470,7 @@ impl ShapeApp {
                 ui.add(egui::TextEdit::singleline(&mut q).desired_width(220.0).hint_text(tr(lang, "help.search_hint")));
             });
             // Saving and printing what the tab shows.
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let part = match tab {
                     0 => crate::handbook::Part::Commands,
                     1 => crate::handbook::Part::Formulas,
@@ -475,10 +493,12 @@ impl ShapeApp {
                 }
             });
             ui.separator();
+            // Long texts wrap at the width of the window, also in rows.
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
             if tab == 2 {
                 let h = ui.available_height();
                 ui.horizontal_top(|ui| {
-                    ui.allocate_ui_with_layout(egui::vec2(240.0, h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                    ui.allocate_ui_with_layout(egui::vec2((ui.available_width() * 0.3).clamp(120.0, 260.0), h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
                         egui::ScrollArea::vertical().id_salt("sp_book_toc").auto_shrink([false, false]).show(ui, |ui| {
                             if needle.is_empty() {
                                 for (ci, ch) in crate::handbook::book().iter().enumerate() {
@@ -587,6 +607,16 @@ impl ShapeApp {
                     ui.label(RichText::new(tr(lang, "fxref.foot")).small().weak());
                 }
             });
+        };
+        ctx.show_viewport_immediate(id, builder, |ui, class| {
+            if ui.input(|i| i.viewport().close_requested()) {
+                open = false;
+            }
+            if class == egui::ViewportClass::EmbeddedWindow {
+                content(ui);
+            } else {
+                egui::CentralPanel::default().show(ui, |ui| content(ui));
+            }
         });
         self.sys.cmdref_q = q;
         self.sys.book_chapter = chapter;

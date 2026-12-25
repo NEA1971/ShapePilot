@@ -887,16 +887,6 @@ impl ShapeApp {
             if icon_button(ui, chevron, true).on_hover_text(tr(lang, "bar.collapse")).clicked() {
                 acts.push(Act::Collapse(side, idx));
             }
-            egui::ComboBox::from_id_salt(("sp_bar_item", side, idx)).width(140.0).selected_text(RichText::new(tr(lang, it.content.cmd())).strong()).show_ui(
-                ui,
-                |ui| {
-                    for c in Content::ALL {
-                        if ui.selectable_label(c == it.content, tr(lang, c.cmd())).clicked() {
-                            acts.push(Act::Replace(side, idx, c));
-                        }
-                    }
-                },
-            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if icon_button(ui, "x", true).on_hover_text(tr(lang, "bar.close")).clicked() {
                     acts.push(Act::Remove(it.content));
@@ -919,6 +909,20 @@ impl ShapeApp {
                         acts.push(Act::Remove(it.content));
                         ui.close();
                     }
+                });
+                // What the buttons leave is for the choice, so nothing lies on one another.
+                ui.add_space(4.0);
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt(("sp_bar_item", side, idx)).width(ui.available_width().clamp(40.0, 170.0)).truncate().selected_text(RichText::new(tr(lang, it.content.cmd())).strong()).show_ui(
+                        ui,
+                        |ui| {
+                            for c in Content::ALL {
+                                if ui.selectable_label(c == it.content, tr(lang, c.cmd())).clicked() {
+                                    acts.push(Act::Replace(side, idx, c));
+                                }
+                            }
+                        },
+                    );
                 });
             });
         });

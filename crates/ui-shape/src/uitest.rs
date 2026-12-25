@@ -1302,3 +1302,45 @@ fn snapping_in_the_settings_waits_for_ok() {
     assert!(!h.app.toggles.contains("snap.to_grid") && h.app.toggles.contains("ext.isometric"));
     assert_eq!((h.app.toggles.contains("snap.to_guides"), h.app.snap_px, h.app.iso_angles.clone()), (guides, 22.0, vec![15.0]));
 }
+
+/// The findings of 1.22.8: help as a window of its own whose texts keep to its width, Open on the
+/// File page, the manual's file name (1.22.9).
+#[test]
+fn help_keeps_its_width_and_open_asks_for_a_file() {
+    use std::sync::{Arc, Mutex};
+    let mut h = H::new();
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = asked.clone();
+    h.app.file_dialog = Some(Box::new(move |a: &crate::docfile::FileAsk| {
+        if let Ok(mut l) = log.lock() {
+            l.push(a.name.clone());
+        }
+        None
+    }));
+    h.app.backstage = true;
+    h.app.run("file.open");
+    assert!(h.app.backstage && asked.lock().is_ok_and(|l| l.len() == 1), "the file dialog opens at once; cancelled, the page stays");
+    h.app.version = "1.22.9 (dev)".into();
+    for p in [crate::handbook::Part::Whole, crate::handbook::Part::Commands, crate::handbook::Part::Formulas] {
+        h.app.book_output(p, false);
+    }
+    let names: Vec<String> = asked.lock().map(|l| l[1..].to_vec()).unwrap_or_default();
+    assert_eq!(names, ["ShapePilot-Handbuch_1.22.9.pdf", "ShapePilot-Befehlsreferenz_1.22.9.pdf", "ShapePilot-Formelreferenz_1.22.9.pdf"]);
+    // Every chapter at two widths: nothing is wider than its room.
+    for width in [330.0, 800.0] {
+        for ci in 0..crate::handbook::book().len() {
+            let mut got = 0.0;
+            let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 900.0))), ..Default::default() };
+            let ctx = h.ctx.clone();
+            ctx.run_ui(raw, |ui| {
+                ui.set_max_width(width);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                crate::handbook::chapter_ui(ui, crate::Lang::De, ci, &mut String::new());
+                got = ui.min_rect().width();
+            })
+            .textures_delta
+            .clear();
+            assert!(got <= width + 1.0, "chapter {ci} at {width}: {got}");
+        }
+    }
+}

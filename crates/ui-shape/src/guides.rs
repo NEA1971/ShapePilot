@@ -85,6 +85,14 @@ impl ShapeApp {
         self.page.guides.push(Guide { vertical: false, pos: c.y });
     }
 
+    /// A shape is picked: the selected line is let go, but a construction line stays with Shift or
+    /// Ctrl (to cut shapes along it).
+    pub(crate) fn drop_line_selection(&mut self, more: bool) {
+        if !(more && matches!(self.canvas.selected, Some(Sel::CLine(_)))) {
+            self.canvas.selected = None;
+        }
+    }
+
     /// Delete a guide, guide cross or construction line, keeping the selection right.
     pub(crate) fn delete_sel(&mut self, sel: Sel) {
         let (len, idx) = match sel {

@@ -172,6 +172,9 @@ pub struct ShapeApp {
     /// 1.19.3: this window is the ShapePilot Viewer (own program): it only looks, checks, rejects
     /// and releases.
     pub standalone: bool,
+    /// Icon and window class for further windows of the system (set by the host).
+    pub window_icon: Option<std::sync::Arc<egui::IconData>>,
+    pub app_id: Option<String>,
     /// Requests for the host; the host clears them after acting.
     pub requests: Requests,
     /// Ribbon, simplified ribbon or classic menu.
@@ -412,6 +415,8 @@ impl ShapeApp {
         Self {
             lang,
             standalone: false,
+            window_icon: None,
+            app_id: None,
             requests: Requests::default(),
             mode: Mode::default(),
             collapsed: false,
@@ -1084,13 +1089,7 @@ impl ShapeApp {
                     self.guard(docfile::After::New);
                 }
             }
-            "file.open" => {
-                if self.backstage {
-                    self.files.page = docfile::FilePage::Open;
-                } else {
-                    self.guard(docfile::After::Open(None));
-                }
-            }
+            "file.open" => self.guard(docfile::After::Open(None)),
             "file.recent" => {
                 self.load_recent();
                 if self.mode == Mode::ClassicMenu {
@@ -1142,6 +1141,7 @@ impl ShapeApp {
             }
             "help.commands" | "help.formulas" | "help.manual" => {
                 self.backstage = false;
+                self.sys.help_show = self.sys.cmdref;
                 self.sys.cmdref = true;
                 self.sys.help_tab = match id {
                     "help.formulas" => 1,
@@ -1913,10 +1913,16 @@ impl ShapeApp {
                 None => ("–".to_string(), "–".to_string()),
             };
             let sym = unit.symbol();
-            let snapped = self.canvas.snapped.0 || self.canvas.snapped.1;
+            // Blue on the sheet, red beside it (1.22.9).
+            let (pw, ph) = self.page.size_mm();
+            let on_sheet = self.canvas.cursor.map(|(x, y)| (-1e-3..=pw + 1e-3).contains(&x) && (-1e-3..=ph + 1e-3).contains(&y));
             let text = egui::RichText::new(format!("X: {x} {sym}   Y: {y} {sym}")).monospace();
-            ui.label(if snapped { text.color(Color32::from_rgb(190, 50, 30)) } else { text })
-                .on_hover_text(self.t("sb.snapped_hint"));
+            ui.label(match on_sheet {
+                Some(true) => text.color(accent()),
+                Some(false) => text.color(Color32::from_rgb(190, 50, 30)),
+                None => text,
+            })
+            .on_hover_text(self.t("sb.pos_hint"));
             // Values of the selected shape.
             let w = |id: &str| tr(self.lang, id).to_string();
             let text = match self.selected_shape() {

@@ -281,24 +281,87 @@ impl ShapeApp {
         self.replace_selection(out, false);
     }
 
+    /// Cut the selected shapes at their crossings: an area cut by a line (or the selected
+    /// construction line) into closed parts, lines and areas alone into pieces of line. What
+    /// nothing cuts stays as it is.
     fn trim_op(&mut self) {
-        let shapes: Vec<Shape> = operands(self).into_iter().filter(|s| line_of(s).is_some()).collect();
-        if shapes.is_empty() {
+        // The selected shapes, groups taken apart; pictures and dimensions are not cut.
+        let units: Vec<(u64, Vec<Shape>)> = self
+            .sel
+            .iter()
+            .filter_map(|id| self.shapes.iter().find(|s| s.id == *id))
+            .map(|s| (s.id, if s.kind == Kind::Group { if s.dim.is_some() { Vec::new() } else { s.leaves() } } else { vec![s.clone()] }))
+            .collect();
+        let cuttable = |s: &Shape| line_of(s).filter(|_| s.image.is_none() && s.viewport.is_none());
+        let all: Vec<&Shape> = units.iter().flat_map(|u| &u.1).collect();
+        if !all.iter().any(|s| cuttable(s).is_some()) {
             self.set_status(self.t("ops.need_one"));
             return;
         }
-        let lines: Vec<(Vec<P>, bool)> = shapes.iter().filter_map(line_of).collect();
-        let out: Vec<Shape> = ops::trim(&lines).into_iter().filter_map(|(i, p)| {
-            // Pieces of an area keep its fill (for joining them again), pieces of a line have none.
-            let (s, closed) = (shapes.get(i)?, lines.get(i)?.1);
-            let mut n = line_shape(&p, false, s);
-            if !closed {
-                n.style.fill = None;
+        let mut lines: Vec<(Vec<P>, bool)> = all.iter().map(|s| cuttable(s).unwrap_or_default()).collect();
+        // The construction line, as long as it takes to pass everything.
+        if let Some(crate::canvas::Sel::CLine(i)) = self.canvas.selected
+            && let Some(c) = self.page.clines.get(i)
+        {
+            let at = (f64::from(c.point.0), f64::from(c.point.1));
+            let far = lines.iter().flat_map(|l| &l.0).map(|p| (p.0 - at.0).hypot(p.1 - at.1)).fold(1.0, f64::max) + 10.0;
+            let (sin, cos) = f64::from(c.angle).to_radians().sin_cos();
+            lines.push((vec![(at.0 - cos * far, at.1 - sin * far), (at.0 + cos * far, at.1 + sin * far)], false));
+        }
+        let cutters: Vec<Vec<P>> = lines.iter().filter(|(p, closed)| !closed && p.len() >= 2).map(|l| l.0.clone()).collect();
+        let pieces = ops::trim(&lines);
+        let mut out: Vec<Shape> = Vec::new();
+        let mut used: Vec<u64> = Vec::new();
+        let mut k = 0;
+        for (id, parts) in &units {
+            let mut mine = Vec::new();
+            let mut cut = false;
+            for s in parts {
+                let at = k;
+                k += 1;
+                let new: Vec<Shape> = match (cuttable(s), rings(s)) {
+                    (None, _) => Vec::new(),
+                    (Some(_), Some(r)) if !cutters.is_empty() => {
+                        let mut v: Vec<Shape> = ops::split(&r, &cutters).unwrap_or_default().iter().map(|a| Shape { layers: s.layers.clone(), ..area_shape(a, s) }).collect();
+                        // Text, name and shape data stay with the largest part.
+                        if let Some(n) = v.iter_mut().max_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h))) {
+                            n.text = s.text.clone();
+                            n.rich = s.rich.clone();
+                            n.name = s.name.clone();
+                            n.data = s.data.clone();
+                            n.row = s.row.clone();
+                        }
+                        v
+                    }
+                    (Some((_, closed)), _) => pieces
+                        .iter()
+                        .filter(|(i, _)| *i == at)
+                        .map(|(_, p)| {
+                            // Pieces of an area keep its fill (for joining them again), pieces of a line have none.
+                            let mut n = line_shape(p, false, s);
+                            if !closed {
+                                n.style.clear_fill();
+                            }
+                            n
+                        })
+                        .collect(),
+                };
+                if new.is_empty() {
+                    mine.push(s.clone());
+                } else {
+                    cut = true;
+                    mine.extend(new);
+                }
             }
-            Some(n)
-        })
-        .collect();
-        let used: Vec<u64> = self.sel.iter().copied().filter(|id| self.shapes.iter().any(|s| s.id == *id && (s.kind == Kind::Group || line_of(s).is_some()))).collect();
+            if cut {
+                used.push(*id);
+                out.extend(mine);
+            }
+        }
+        if used.is_empty() {
+            self.set_status(self.t("ops.no_cross"));
+            return;
+        }
         self.sel = used;
         self.replace_selection(out, false);
     }
@@ -723,26 +786,50 @@ mod tests {
         a.sel = ids;
         a.run("ops.trim");
         let pieces: Vec<Shape> = a.shapes.iter().filter(|s| a.sel.contains(&s.id)).cloned().collect();
-        assert!(pieces.iter().filter(|s| s.style.fill.is_some()).count() >= 2, "the arcs keep the fill");
-        // Delete the overhangs of the line and the lower half of the circle.
-        let gone: Vec<u64> = pieces.iter().filter(|s| s.bounds().0 < -1.0 || s.bounds().2 > 21.0 || (s.bounds().1 > 9.0 && s.bounds().3 - s.bounds().1 > 1.0)).map(|s| s.id).collect();
-        assert_eq!(gone.len(), 3, "two overhangs and the lower arc");
-        a.shapes.retain(|s| !gone.contains(&s.id));
-        // The upper arc and the chord, the chord picked first: one filled half disc.
-        let mut rest: Vec<u64> = a.sel.iter().copied().filter(|id| !gone.contains(id)).collect();
-        rest.reverse();
-        assert_eq!(rest.len(), 2);
-        a.sel = rest;
+        let parts: Vec<u64> = pieces.iter().filter(|s| !s.is_open() && s.style.fill == Some([200, 30, 30])).map(|s| s.id).collect();
+        assert_eq!((pieces.len(), parts.len()), (5, 2), "two closed parts and three pieces of the line");
+        a.sel = parts;
         a.run("ops.union");
-        assert_eq!(a.sel.len(), 1, "one area");
+        assert_eq!(a.sel.len(), 1, "one area again");
         let s = a.shapes.iter().find(|s| s.id == a.sel[0]).cloned().unwrap_or_default();
-        assert!(!s.is_open() && s.style.fill == Some([200, 30, 30]));
-        assert!(s.hit((10.0, 5.0), 0.1) && !s.hit((10.0, 15.0), 0.1));
+        assert!(!s.is_open() && s.hit((10.0, 5.0), 0.1) && s.hit((10.0, 15.0), 0.1));
         // A line that does not close is reported and left alone.
         let (mut a, ids) = app_with(vec![Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (10.0, 10.0)), Shape::from_drag(0, Kind::Rect, (5.0, 5.0), (15.0, 15.0)), Shape::line(0, (30.0, 0.0), (40.0, 0.0))]);
         a.sel = ids;
         a.run("ops.union");
         assert_eq!(a.shapes.len(), 2, "union plus the line");
+    }
+
+    /// A rectangle and a construction line (finding 7 of 1.22.8): closed parts, never a shape taken apart for nothing.
+    #[test]
+    fn a_construction_line_cuts_an_area_into_closed_parts() {
+        let mut r = Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (40.0, 25.0));
+        r.text = "Raum".into();
+        let (mut a, ids) = app_with(vec![r.clone()]);
+        r.style.set_pattern(Some("t_concrete"));
+        a.shapes[0].style = r.style.clone();
+        a.shapes[0].layers = vec![0];
+        a.shapes[0].data = vec![shapes::DataField { name: "nr".into(), ..Default::default() }];
+        a.sel = ids.clone();
+        // Nothing crosses it: it stays, however often.
+        for _ in 0..2 {
+            a.run("ops.trim");
+            assert!(a.shapes.len() == 1 && a.shapes[0].id == ids[0] && a.shapes[0].kind == Kind::Rect);
+        }
+        a.page.clines.push(crate::page::CLine::new((0.0, 5.0), 30.0));
+        a.canvas.selected = Some(crate::canvas::Sel::CLine(0));
+        a.run("ops.trim");
+        assert_eq!((a.shapes.len(), a.page.clines.len()), (2, 1));
+        let area: f64 = a.shapes.iter().map(|s| ops::signed_area(&s.outline()).abs()).sum();
+        assert!((area - 1000.0).abs() < 1e-6 && a.shapes.iter().all(|s| !s.is_open() && s.style.pattern.is_some() && s.style.fill == r.style.fill));
+        assert_eq!(a.shapes.iter().filter(|s| s.text == "Raum" && s.data.len() == 1).count(), 1);
+        assert!(a.shapes.iter().all(|s| s.layers == [0]));
+        // A line that ends inside does not divide it.
+        let (mut a, ids) = app_with(vec![r, Shape::line(0, (-5.0, 10.0), (20.0, 10.0))]);
+        a.sel = ids.clone();
+        a.run("ops.trim");
+        assert!(a.shapes.iter().any(|s| s.id == ids[0] && s.kind == Kind::Rect));
+        assert_eq!(a.shapes.len(), 3, "the line in two pieces");
     }
 
     #[test]
