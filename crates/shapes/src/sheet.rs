@@ -94,6 +94,7 @@ pub fn copy_part(p: Part, from: &Style, to: &mut Style) {
             to.begin = from.begin.clone();
             to.end = from.end.clone();
             to.radius = from.radius;
+            to.bevel = from.bevel;
         }
         Part::Fill => {
             to.fill = from.fill;
@@ -110,7 +111,7 @@ pub fn copy_part(p: Part, from: &Style, to: &mut Style) {
 fn part_fields(p: Part, s: &Style) -> Vec<(String, serde_json::Value)> {
     let Ok(serde_json::Value::Object(map)) = serde_json::to_value(s) else { return Vec::new() };
     let keys: &[&str] = match p {
-        Part::Line => &["line", "line_w", "dash", "dash_scale", "cap", "begin", "end", "radius"],
+        Part::Line => &["line", "line_w", "dash", "dash_scale", "cap", "begin", "end", "radius", "bevel"],
         Part::Fill => &["fill", "transparency", "gradient", "pattern", "shadow"],
         Part::Text => &[],
     };

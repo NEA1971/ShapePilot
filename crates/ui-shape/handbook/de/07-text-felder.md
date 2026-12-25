@@ -69,7 +69,7 @@ Die Kategorien:
 
 | Kategorie | Felder |
 |---|---|
-| Shape | Name, ID, Master, Art, Breite, Höhe, Winkel, Ebenen, Daten 1–3 und alle Shape-Daten-Felder |
+| Shape | Name, ID, Master, Art, Breite, Höhe, Winkel, Ebenen und alle Shape-Daten-Felder |
 | Seite | Seitenname, Seitennummer, Seitenanzahl, Blatt (Nummer/Anzahl), Maßstab, Blattformat |
 | Zeichnungseigenschaften | Titel, Untertitel, Zeichnungsnummer, Projekt, Autor und alle weiteren Eigenschaften aus **Datei › Eigenschaften…**, Revisionsliste, Dateiname, Text je Zeichnungssprache |
 | System | Datum und Uhrzeit |

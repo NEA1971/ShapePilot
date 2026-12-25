@@ -929,9 +929,14 @@ impl Shape {
                     self.to_page((self.w / 2.0 * t.cos(), self.h / 2.0 * t.sin()))
                 })
                 .collect(),
+            Kind::Rect if self.chamfered() => {
+                let (r, a, b) = (self.corner_radius(), self.w / 2.0, self.h / 2.0);
+                [(a - r, -b), (a, r - b), (a, b - r), (a - r, b), (r - a, b), (-a, b - r), (-a, r - b), (r - a, -b)].map(|p| self.to_page(p)).to_vec()
+            }
             Kind::Rect if self.corner_radius() > 1e-9 => self.rounded(self.corner_radius()),
             Kind::Rect | Kind::Text | Kind::Group => self.corners().to_vec(),
-            Kind::Poly if !self.corners.is_empty() && self.pts.len() >= 3 => crate::cad::outline(&self.path(), self.closed, &self.corners, self.style.radius),
+            Kind::Poly if !self.corners.is_empty() && self.pts.len() >= 3 => crate::cad::outline(&self.path(), self.closed, &self.corners, crate::cad::Rest::of(&self.style)),
+            Kind::Poly if self.style.bevel && self.style.radius > 1e-9 && self.pts.len() >= 3 => crate::cad::outline(&self.path(), self.closed, &[], crate::cad::Rest::of(&self.style)),
             Kind::Poly if self.style.radius > 1e-9 && self.pts.len() >= 3 => round_corners(&self.path(), self.style.radius, self.closed),
             Kind::Poly | Kind::Arc => {
                 let p = self.path();
@@ -1141,6 +1146,32 @@ impl Shape {
     /// The corner radius in effect: at most half the shorter side.
     pub fn corner_radius(&self) -> f64 {
         if self.kind == Kind::Rect { self.style.radius.min(self.w / 2.0).min(self.h / 2.0).max(0.0) } else { 0.0 }
+    }
+
+    /// A box whose corners are cut off.
+    pub fn chamfered(&self) -> bool {
+        self.style.bevel && self.corner_radius() > 1e-9
+    }
+
+    /// Data 1–3 from Visio and older drawings (without fields of their own since 1.22.10) as shape
+    /// data, also of the members.
+    pub fn free_fields_to_data(&mut self) {
+        for (k, v) in [&mut self.special.data1, &mut self.special.data2, &mut self.special.data3].into_iter().enumerate() {
+            let value = std::mem::take(v);
+            if value.trim().is_empty() {
+                continue;
+            }
+            let base = format!("Data{}", k + 1);
+            let taken = |n: &str, d: &[DataField]| d.iter().any(|f| f.name.eq_ignore_ascii_case(n));
+            let mut name = base.clone();
+            while taken(&name, &self.data) {
+                name.push('_');
+            }
+            self.data.push(DataField { name, label: format!("Daten {}", k + 1), value, ..DataField::default() });
+        }
+        for m in &mut self.children {
+            m.free_fields_to_data();
+        }
     }
 
     /// Outline of the box with rounded corners of radius `r` (9 points per corner).
@@ -1872,6 +1903,22 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_1_to_3_become_shape_data() {
+        let mut m = Shape::from_drag(2, Kind::Rect, (0.0, 0.0), (5.0, 5.0));
+        m.special.data3 = "innen".into();
+        let mut s = Shape::from_drag(1, Kind::Rect, (0.0, 0.0), (5.0, 5.0));
+        s.special.data1 = "A".into();
+        s.special.help = "Hilfe".into();
+        s.data.push(DataField { name: "data1".into(), value: "belegt".into(), ..Default::default() });
+        s.children.push(m);
+        s.free_fields_to_data();
+        s.free_fields_to_data();
+        assert_eq!(s.data.iter().map(|d| (d.name.as_str(), d.label.as_str(), d.value.as_str())).collect::<Vec<_>>(), [("data1", "", "belegt"), ("Data1_", "Daten 1", "A")]);
+        assert_eq!(s.children[0].data[0].name, "Data3");
+        assert_eq!(s.special, crate::sheet::Special { help: "Hilfe".into(), ..Default::default() });
+    }
 
     #[test]
     fn cropping_keeps_the_picture_in_place() {

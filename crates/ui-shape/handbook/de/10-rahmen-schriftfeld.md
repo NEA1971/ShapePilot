@@ -2,7 +2,7 @@
 
 Technische Zeichnungen brauchen einen Rahmen, ein Schriftfeld mit Titel, Nummer und Revision und oft eine Feldeinteilung am Rand. ShapePilot baut das aus drei Teilen zusammen:
 
-- dem **Rahmen** der Seite – Rahmenlinien, Feldeinteilung, Faltmarken, Kopf- und Fußzeile, rechtlicher Hinweis und auf Wunsch ein einfaches Schriftfeld,
+- dem **Rahmen** der Seite – Rahmenlinien, Feldeinteilung, Faltmarken, Kopf- und Fußzeile, rechtlicher Hinweis,
 - den **Zeichnungsköpfen** – eigenständigen Shapes aus der Schablone „Rahmen und Zeichnungsköpfe“, die sich an eine Ecke des Rahmens andocken,
 - den **Eigenschaften der Zeichnung** – Titel, Nummer, Projekt, Autor, Revisionen und Logo, die Rahmen und Zeichnungsköpfe auf allen Seiten füllen.
 
@@ -40,32 +40,39 @@ Unter **Logo** lädst du ein Bild oder eine SVG-Datei hoch oder wählst ein scho
 Du hast zwei Wege:
 
 - Ziehe den Master **Rahmen ISO 5457** oder **Druckrand** aus der Schablone **Rahmen und Zeichnungsköpfe** auf die Seite. Er passt sich selbst dem Papierformat an. Ein zweiter Rahmen ersetzt den ersten.
-- Oder öffne den **Rahmen- und Zeichnungskopf-Manager** und wähle **Rahmen einfügen** bzw. eine Rahmen-Vorlage mit **Für diese Seite verwenden** oder **Für alle Seiten verwenden**.
+- Oder öffne das Rahmen-Fenster (siehe unten), wähle dort einen der beiden Rahmen und klicke auf **Rahmen einfügen**.
+
+| Rahmen | Wofür |
+|---|---|
+| **Rahmen ISO 5457** | technische Zeichnungen: Rahmen mit Feldeinteilung bis an den Papierrand, dazu ein Zeichnungskopf |
+| **Druckrand** | einfache Blätter ohne Zeichnungskopf: eine dünne Linie 5 mm vom Papierrand, darunter eine Fußzeile mit Titel, Blatt und Datum |
+
+Beim **Druckrand** stehen alle Angaben in der Kopf- und der Fußzeile, und nur diese beiden stellst du ein. Die mitgelieferte Fußzeile lautet `{title} · {pageno}/{pages} · {today}`; die Kopfzeile ist leer.
 
 Der Rahmen gehört zur Seite: Er passt sich an, wenn sich Format oder Ausrichtung ändern, auch beim Drehen der Seite, und neue Seiten übernehmen ihn.
 
 ### Den Rahmen einstellen
 
-Den Rahmen-Manager öffnest du mit einem Doppelklick auf den Rand des Rahmens, über **Objekteigenschaften › Rahmen**, im klassischen Menü über **Seite › Rahmen bearbeiten…** oder mit einem Klick auf die Blattangabe in der Statusleiste. Er zeigt links die **Rahmen-Vorlagen**, rechts die Einstellungen und eine **Vorschau** der aktuellen Seite.
+Das Rahmen-Fenster öffnest du mit einem Doppelklick auf den Rand des Rahmens, über **Objekteigenschaften › Rahmen**, im klassischen Menü über **Seite › Rahmen bearbeiten…** oder mit einem Klick auf die Blattangabe in der Statusleiste. Es zeigt links die Einstellungen und rechts eine **Vorschau** der aktuellen Seite. Änderungen wirken sofort auf den Rahmen dieser Seite.
 
 | Einstellung | Bedeutung |
 |---|---|
-| Abstand zum Papierrand | links, oben, rechts, unten; links meist größer für den Heftrand |
+| Abstand zum Papierrand | links, oben, rechts, unten; neue Rahmen beginnen am Papierrand (0 mm), für einen Heftrand vergrößerst du links |
 | Rahmenlinie | Breite der Rahmenlinie |
 | Feldeinteilung | Felder am Rahmen, Zahlen waagerecht, Buchstaben senkrecht, mit ungefährer **Feldgröße** und **Rahmenstärke** |
-| Faltmarken (DIN 824) | keine, Form A mit Heftrand oder Form B ohne Heftrand |
-| Mittenmarken | Markierungen in der Mitte jeder Seite |
+| Faltmarken (DIN 824) | **Faltmarken zeigen** schaltet sie ein, vorgewählt ist Form B ohne Heftrand; Form A ist mit Heftrand. In neuen Rahmen sind sie aus |
+| Mittenmarken | Markierungen in der Mitte jeder Seite, in neuen Rahmen aus |
 | Kopfzeile, Fußzeile | Text mit Feldern, nur bei Rahmen ohne Feldeinteilung |
 | Rechtlicher Hinweis | nicht drucken, links senkrecht oder unten links waagerecht, mit Schrifthöhe |
-| Schriftkopf | keiner, einfach oder nach DIN EN ISO 7200, mit Größe, Zeilen- und Schrifthöhe |
+| Schrifthöhe | Größe der Schrift in Feldeinteilung, Kopf- und Fußzeile |
 
 Die Felder der Feldeinteilung verteilt ShapePilot gleichmäßig, in gerader Anzahl und symmetrisch nach ISO 5457; die Buchstaben I und O werden ausgelassen.
 
 In Kopf- und Fußzeile setzt du Felder in geschweiften Klammern ein: {title}, {subtitle}, {number}, {project}, {author}, {checker}, {approved}, {revision}, {date}, {today}, {now}, {page}, {pageno}, {pages}, {sheet}, {scale} und {format}. „Blatt {sheet} – {title}“ ergibt etwa „Blatt 2/5 – Übersichtsplan“.
 
-### Rahmen-Vorlagen
+### Den Rahmen entfernen
 
-Die Rahmen-Vorlagen gehören zum Programm und stehen in jeder Zeichnung zur Verfügung. **Neu**, **Duplizieren** und **Löschen** verwalten sie; „aktiv“ markiert die Vorlage der aktuellen Seite. Mit **Ohne Rahmen (diese Seite)** bzw. **Rahmen entfernen** verschwindet der Rahmen von der Seite.
+**Rahmen entfernen** im Rahmen-Fenster nimmt den Rahmen von der Seite; angedockte Zeichnungsköpfe bleiben stehen.
 
 ## Zeichnungsköpfe
 

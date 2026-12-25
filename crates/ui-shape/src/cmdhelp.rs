@@ -101,7 +101,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("format.shadow", "Stellt Schattenfarbe, Versatz und Transparenz ein.", "Sets the shadow colour, offset and transparency."),
     ("format.style", "Weist den markierten Shapes eine Formatvorlage zu.", "Applies a style to the selected shapes."),
     ("format.text", "Öffnet den Text im Format-Fenster: Schrift, Größe, Farbe, Ausrichtung.", "Opens the text in the format window: font, size, colour, alignment."),
-    ("format.corners", "Rundet die Ecken der markierten Shapes ab.", "Rounds the corners of the selected shapes."),
+    ("format.corners", "Rundet die Ecken der markierten Shapes ab oder schneidet sie flach ab (Fase).", "Rounds the corners of the selected shapes or cuts them off (chamfer)."),
     ("format.style_define", "Legt Formatvorlagen an und ändert sie.", "Creates and changes styles."),
     ("format.behavior", "Legt fest, wie sich ein Shape beim Markieren, Verschieben und Verbinden verhält.", "Sets how a shape behaves when it is selected, moved and connected."),
     ("format.double_click", "Legt fest, was ein Doppelklick auf das Shape tut.", "Sets what a double-click on the shape does."),

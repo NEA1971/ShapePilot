@@ -50,7 +50,7 @@ impl Value {
 pub trait Env {
     /// `Prop.Name`: the shape data field `name`.
     fn prop(&self, name: &str) -> Option<Value>;
-    /// `Width`, `Height`, `Angle`, `PinX`, `PinY`, `Data1`–`Data3`.
+    /// `Width`, `Height`, `Angle`, `PinX`, `PinY`, and `Data1`–`Data3` for the shape data of these names.
     fn cell(&self, name: &str) -> Option<Value>;
     /// A function the formula language does not have itself (NAME, PAGENAME, …), upper case.
     fn call(&self, name: &str, args: &[Value]) -> Option<Value>;
@@ -475,6 +475,10 @@ pub fn to_visio(src: &str) -> Option<String> {
                 if !ok {
                     return None;
                 }
+                // Shape data since 1.22.10.
+                if matches!(up.as_str(), "DATA1" | "DATA2" | "DATA3") {
+                    out.push_str("Prop.");
+                }
                 out.push_str(id);
             }
             Tok::Op(o) => out.push_str(o),
@@ -511,7 +515,7 @@ fn visio_names(t: Vec<Tok>) -> Vec<Tok> {
                 ("SHAPE", "width") => Some(vec![Tok::Id("Width".into())]),
                 ("SHAPE", "height") => Some(vec![Tok::Id("Height".into())]),
                 ("SHAPE", "angle") => Some(vec![Tok::Id("Angle".into())]),
-                ("SHAPE", "data1" | "data2" | "data3") => Some(vec![Tok::Id(format!("Data{}", &k[4..]))]),
+                ("SHAPE", "data1" | "data2" | "data3") => Some(vec![Tok::Id(format!("Prop.Data{}", &k[4..]))]),
                 ("PROP", _) if !k.is_empty() && k.chars().all(|c| c.is_alphanumeric() || c == '_') => {
                     let Some(Tok::Str(orig)) = t.get(i + 2) else { break };
                     Some(vec![Tok::Id(format!("Prop.{}", orig.trim()))])

@@ -506,7 +506,8 @@ impl ShapeApp {
         self.pages = d
             .pages
             .into_iter()
-            .map(|p| {
+            .map(|mut p| {
+                p.shapes.iter_mut().for_each(crate::shapes::Shape::free_fields_to_data);
                 max_id = p.shapes.iter().map(crate::shapes::Shape::max_id).fold(max_id, u64::max);
                 PageEntry { name: p.name, settings: p.settings, frame: p.frame, view: p.view, shapes: p.shapes, history: Default::default() }
             })
@@ -551,7 +552,8 @@ impl ShapeApp {
             None => self.canvas.fit = Some(crate::canvas::Fit::WholePage),
         }
         self.frames = d.frames;
-        for m in d.masters {
+        for mut m in d.masters {
+            m.shape.free_fields_to_data();
             if !self.doc_masters.iter().any(|x| x.id == m.id) {
                 self.doc_masters.push(m);
             }

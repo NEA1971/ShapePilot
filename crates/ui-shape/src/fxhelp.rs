@@ -358,15 +358,6 @@ pub(crate) const FX: &[Fx] = &[
         kw: "position lage mitte x y koordinate",
     },
     Fx {
-        name: "Data1 / Data2 / Data3",
-        group: 1,
-        insert: "Data1",
-        sig: ["Data1  ·  Data2  ·  Data3", "Data1  ·  Data2  ·  Data3"],
-        text: ["Die Felder Daten 1–3 des Shapes (Objekteigenschaften › Spezial).", "The fields Data 1–3 of the shape (Object properties › Special)."],
-        ex: &[["UPPER(Data1)", "Daten 1 in Großbuchstaben", "UPPER(Data1)", "Data 1 in capitals"]],
-        kw: "daten spezial",
-    },
-    Fx {
         name: "Prop.Name",
         group: 1,
         insert: "Prop.",
@@ -405,8 +396,8 @@ pub(crate) const FX: &[Fx] = &[
         insert: "SHAPE(",
         sig: ["SHAPE(Eigenschaft)", "SHAPE(property)"],
         text: [
-            "Eine Eigenschaft des Shapes über ihren Namen: \"name\", \"id\", \"master\", \"layers\", \"width\", \"height\", \"angle\", \"kind\", \"data1\"–\"data3\".",
-            "A property of the shape by its name: \"name\", \"id\", \"master\", \"layers\", \"width\", \"height\", \"angle\", \"kind\", \"data1\"–\"data3\".",
+            "Eine Eigenschaft des Shapes über ihren Namen: \"name\", \"id\", \"master\", \"layers\", \"width\", \"height\", \"angle\", \"kind\".",
+            "A property of the shape by its name: \"name\", \"id\", \"master\", \"layers\", \"width\", \"height\", \"angle\", \"kind\".",
         ],
         ex: &[["SHAPE(\"kind\")", "z. B. Rechteck", "SHAPE(\"kind\")", "e.g. Rectangle"]],
         kw: "eigenschaft art typ",

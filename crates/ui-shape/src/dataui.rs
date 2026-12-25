@@ -162,6 +162,20 @@ pub(crate) fn item_field<'a>(it: &'a Item, name: &str) -> Option<&'a DataField> 
     it.data.iter().find(|d| d.name.eq_ignore_ascii_case(n)).or_else(|| it.data.iter().find(|d| d.label.trim().eq_ignore_ascii_case(n)))
 }
 
+/// Data 1–3 for formulas: the shape data field `Data1` …, else what an older version kept.
+fn free_field(data: &[DataField], old: &crate::sheet::Special, name: &str) -> Value {
+    data.iter().find(|d| d.name.eq_ignore_ascii_case(name)).map_or_else(
+        || {
+            Value::Str(match name.chars().last() {
+                Some('1') => old.data1.clone(),
+                Some('2') => old.data2.clone(),
+                _ => old.data3.clone(),
+            })
+        },
+        data_value,
+    )
+}
+
 /// Whether a field value equals `want` (numbers as numbers, yes/no as truth, texts without case).
 fn same_value(d: &DataField, want: &Value) -> bool {
     if let (Some(a), Some(b)) = (d.value.trim().replace(',', ".").parse::<f64>().ok(), want.num()) {
@@ -214,9 +228,8 @@ impl Env for ShapeEnv<'_> {
             "ANGLE" => Value::Num(s.angle),
             "PINX" => Value::Num(s.pin.0),
             "PINY" => Value::Num(s.pin.1),
-            "DATA1" => Value::Str(s.special.data1.clone()),
-            "DATA2" => Value::Str(s.special.data2.clone()),
-            "DATA3" => Value::Str(s.special.data3.clone()),
+            // Data 1–3 are shape data since 1.22.10 (in stored versions still fields of their own).
+            "DATA1" | "DATA2" | "DATA3" => free_field(&self.s.data, &self.s.special, name),
             _ => return None,
         })
     }
@@ -288,9 +301,7 @@ impl Env for ShapeEnv<'_> {
                         "width" => Value::Num(it.w),
                         "height" => Value::Num(it.h),
                         "angle" => Value::Num(it.angle),
-                        "data1" => Value::Str(it.special.data1.clone()),
-                        "data2" => Value::Str(it.special.data2.clone()),
-                        "data3" => Value::Str(it.special.data3.clone()),
+                        k @ ("data1" | "data2" | "data3") => free_field(&it.data, &it.special, k),
                         _ => return None,
                     });
                 }
@@ -303,9 +314,7 @@ impl Env for ShapeEnv<'_> {
                     "height" => Value::Num(self.s.h),
                     "angle" => Value::Num(self.s.angle),
                     "kind" => Value::Str(self.kind.clone()),
-                    "data1" => Value::Str(self.s.special.data1.clone()),
-                    "data2" => Value::Str(self.s.special.data2.clone()),
-                    "data3" => Value::Str(self.s.special.data3.clone()),
+                    k @ ("data1" | "data2" | "data3") => free_field(&self.s.data, &self.s.special, k),
                     _ => return None,
                 }
             }
@@ -1548,9 +1557,6 @@ impl ShapeApp {
                     f("fld.height", "SHAPE(\"height\")", "0.0\" mm\""),
                     f("fld.angle", "SHAPE(\"angle\")", "0\"°\""),
                     f("fld.layers", "SHAPE(\"layers\")", ""),
-                    f("fld.data1", "SHAPE(\"data1\")", ""),
-                    f("fld.data2", "SHAPE(\"data2\")", ""),
-                    f("fld.data3", "SHAPE(\"data3\")", ""),
                 ]));
                 v
             }

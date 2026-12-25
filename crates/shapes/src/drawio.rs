@@ -1435,7 +1435,7 @@ fn write_shape(o: &mut Out<'_>, s: &Shape, parent: &str, origin: (f64, f64), sha
         Kind::Ellipse => st.push_str("ellipse;"),
         Kind::Text => st.push_str("text;"),
         Kind::Rect if s.image.is_some() => {}
-        Kind::Rect => {
+        Kind::Rect if !s.chamfered() => {
             if s.style.radius > 1e-6 {
                 st.push_str(&format!("rounded=1;absoluteArcSize=1;arcSize={};", f(2.0 * s.style.radius / K)));
             } else {

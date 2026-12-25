@@ -69,10 +69,19 @@ pub(crate) fn template_ui(ui: &mut Ui, lang: Lang, t: &mut FrameTemplate) {
         ui.checkbox(&mut t.center_marks, tx("frame.marks_on"));
         ui.end_row();
         ui.label(tx("frame.fold"));
-        egui::ComboBox::from_id_salt("sp_frame_fold").selected_text(tx(t.fold.text_id())).show_ui(ui, |ui| {
-            for k in FoldKind::ALL {
-                ui.selectable_value(&mut t.fold, k, tx(k.text_id()));
+        ui.horizontal(|ui| {
+            let mut on = t.fold != FoldKind::None;
+            if ui.checkbox(&mut on, tx("frame.fold_on")).changed() {
+                t.fold = if on { FoldKind::FormB } else { FoldKind::None };
             }
+            let shown = if on { t.fold } else { FoldKind::FormB };
+            ui.add_enabled_ui(on, |ui| {
+                egui::ComboBox::from_id_salt("sp_frame_fold").selected_text(tx(shown.text_id())).show_ui(ui, |ui| {
+                    for k in [FoldKind::FormA, FoldKind::FormB] {
+                        ui.selectable_value(&mut t.fold, k, tx(k.text_id()));
+                    }
+                });
+            });
         });
         ui.end_row();
         let simple = !t.zones;

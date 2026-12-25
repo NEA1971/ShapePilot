@@ -42,9 +42,11 @@ Beginnt ein Wert mit „=“, wird er eine Formel – etwa `=PROP("Leistung")*PR
 
 > **Für Visio-Umsteiger:** Shape-Daten heißen auch in Visio so; ältere Visio-Versionen nannten sie „Benutzerdefinierte Eigenschaften“. Sie werden mit Visio-Zeichnungen in beide Richtungen ausgetauscht. Datensätze entsprechen den Shape-Datensätzen in Visio.
 
-### Daten 1 bis 3
+### Hilfetext
 
-Unabhängig von den Shape-Daten hat jedes Shape die drei freien Felder **Daten 1**, **Daten 2** und **Daten 3** sowie einen **Hilfetext** unter **Objekteigenschaften › Spezial**, wie in Visio. Der Hilfetext erscheint als Hinweis, wenn die Maus über dem Shape steht.
+Jedes Shape kann unter **Objekteigenschaften › Spezial** einen **Hilfetext** haben. Er erscheint als Hinweis, wenn die Maus über dem Shape steht.
+
+> **Für Visio-Umsteiger:** Die Felder Daten 1 bis 3 aus Visios Fenster „Spezial“ gibt es in ShapePilot nicht. Stehen in einer Visio-Zeichnung oder in einer Zeichnung aus einer älteren Version Angaben darin, werden sie zu Shape-Daten mit den Namen „Daten 1“ bis „Daten 3“.
 
 ## Shape-Daten importieren und exportieren
 

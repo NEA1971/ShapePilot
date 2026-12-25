@@ -698,11 +698,6 @@ impl ShapeApp {
                 ui.label(tr(lang, "spec.id"));
                 ui.label(s.id.to_string());
                 ui.end_row();
-                for (t, v) in [("spec.data1", &mut sp.data1), ("spec.data2", &mut sp.data2), ("spec.data3", &mut sp.data3)] {
-                    ui.label(tr(lang, t));
-                    ui.add(egui::TextEdit::singleline(v).desired_width(150.0));
-                    ui.end_row();
-                }
                 ui.label(tr(lang, "spec.help"));
                 ui.add(egui::TextEdit::multiline(&mut sp.help).desired_width(150.0).desired_rows(2));
                 ui.end_row();
@@ -1467,11 +1462,6 @@ impl ShapeApp {
                 ui.label(tr(lang, "spec.layers"));
                 ui.label(if layers.is_empty() { "–".to_string() } else { layers.join(", ") });
                 ui.end_row();
-                for (t, v) in [("spec.data1", &mut d.sp.data1), ("spec.data2", &mut d.sp.data2), ("spec.data3", &mut d.sp.data3)] {
-                    ui.label(tr(lang, t));
-                    ui.add(egui::TextEdit::singleline(v).desired_width(260.0));
-                    ui.end_row();
-                }
                 ui.label(tr(lang, "spec.help"));
                 ui.add(egui::TextEdit::multiline(&mut d.sp.help).desired_width(260.0).desired_rows(2));
                 ui.end_row();

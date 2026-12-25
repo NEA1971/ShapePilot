@@ -81,5 +81,9 @@ and order; requirements per version live outside this repository.
 - Findings of 1.22.8 (1.22.9): the help is a window of the system (`cmdref_window` in `system.rs`, `ShapeApp::window_icon`/`app_id` from
   the host); wrap a `LayoutJob` in a row or grid with `put` (`handbook.rs`), egui lets it run on otherwise. `ops::split` cuts an area
   along open lines, `trim_op` leaves alone what nothing cuts. The coordinates are blue on the sheet, red beside it.
+- Corners, frame, Data 1–3 (1.22.10): `Style::bevel` with `Style::radius` as size is a chamfer at all corners (`cad::Rest` carries both
+  through trimming, extending and joining; Visio and draw.io get the outline). `Special::data1..3` exist only to read old files,
+  `free_fields_to_data` turns them into shape data. `FrameTemplate::fresh` holds the values of new frames; `Default` stays what a
+  missing value in an older file means.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

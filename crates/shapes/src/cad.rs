@@ -26,6 +26,14 @@ impl Cut {
         }
     }
 
+    /// A cut from the style (negative) as one of its own.
+    fn own(self) -> Cut {
+        match self {
+            Cut::Round(r) => Cut::Round(r.abs()),
+            Cut::Bevel(a, b) => Cut::Bevel(a.abs(), b.abs()),
+        }
+    }
+
     fn is_none(self) -> bool {
         match self {
             Cut::Round(r) => r <= EPS,
@@ -50,6 +58,32 @@ impl Cut {
 pub struct Corner {
     pub at: usize,
     pub cut: Cut,
+}
+
+/// What the style gives to every corner without a cut of its own: size, and whether the corner is cut
+/// off (a chamfer) instead of rounded.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Rest {
+    pub r: f64,
+    pub bevel: bool,
+}
+
+impl Rest {
+    const NONE: Rest = Rest { r: 0.0, bevel: false };
+
+    pub(crate) fn of(s: &crate::style::Style) -> Rest {
+        Rest { r: s.radius, bevel: s.bevel }
+    }
+
+    /// Of a box, whose size is limited by its sides.
+    fn of_box(s: &Shape) -> Rest {
+        Rest { r: s.corner_radius(), bevel: s.style.bevel }
+    }
+
+    /// As the cut of a corner: marked by a negative size.
+    fn cut(self) -> Cut {
+        if self.bevel { Cut::Bevel(-self.r, -self.r) } else { Cut::Round(-self.r) }
+    }
 }
 
 /// The id of a text saying why something cannot be done.
@@ -82,18 +116,17 @@ fn unit(v: P) -> Option<P> {
     (l > 1e-9).then(|| (v.0 / l, v.1 / l))
 }
 
-/// The cut of each of `n` corners: its own, else `r` for all.
-fn cuts_of(n: usize, corners: &[Corner], r: f64) -> Vec<Option<Cut>> {
+/// The cut of each of `n` corners: its own, else `rest` for all.
+fn cuts_of(n: usize, corners: &[Corner], rest: Rest) -> Vec<Option<Cut>> {
     let mut v = vec![None; n];
     for c in corners {
         if let Some(x) = v.get_mut(c.at) {
             *x = Some(c.cut);
         }
     }
-    if r > EPS {
-        // The radius for all corners, as in `round_corners`: marked by a negative value here.
+    if rest.r > EPS {
         for x in v.iter_mut().filter(|x| x.is_none()) {
-            *x = Some(Cut::Round(-r));
+            *x = Some(rest.cut());
         }
     }
     v
@@ -125,6 +158,10 @@ fn setbacks(v: &[P], closed: bool, cuts: &[Option<Cut>]) -> Vec<(f64, f64, f64)>
                 }
                 Cut::Round(r) => {
                     let t = r / (ang / 2.0).tan();
+                    (t, t, ang)
+                }
+                Cut::Bevel(r, _) if *r < 0.0 => {
+                    let t = (-r).min(la / 2.0).min(lb / 2.0);
                     (t, t, ang)
                 }
                 Cut::Bevel(a, b) => (*a, *b, ang),
@@ -185,9 +222,9 @@ fn drawn(v: &[P], closed: bool, cuts: &[Option<Cut>]) -> Vec<(P, usize)> {
     out
 }
 
-/// The outline of a path whose corners have cuts of their own; the others get radius `r`.
-pub(crate) fn outline(v: &[P], closed: bool, corners: &[Corner], r: f64) -> Vec<P> {
-    drawn(v, closed, &cuts_of(v.len(), corners, r)).into_iter().map(|p| p.0).collect()
+/// The outline of a path whose corners have cuts of their own; the others get `rest`.
+pub(crate) fn outline(v: &[P], closed: bool, corners: &[Corner], rest: Rest) -> Vec<P> {
+    drawn(v, closed, &cuts_of(v.len(), corners, rest)).into_iter().map(|p| p.0).collect()
 }
 
 /// The corners of a box, polyline or polygon with their cuts as a CAD program writes them: points,
@@ -195,8 +232,8 @@ pub(crate) fn outline(v: &[P], closed: bool, corners: &[Corner], r: f64) -> Vec<
 /// positive counter-clockwise), and whether it is closed. `None` for other kinds.
 pub fn bulged(s: &Shape) -> Option<(Vec<(P, f64)>, bool)> {
     let (v, cuts, closed) = match s.kind {
-        Kind::Rect => (s.corners().to_vec(), cuts_of(4, &[], s.corner_radius()), true),
-        Kind::Poly => (s.path(), cuts_of(s.pts.len(), &s.corners, s.style.radius), s.closed),
+        Kind::Rect => (s.corners().to_vec(), cuts_of(4, &[], Rest::of_box(s)), true),
+        Kind::Poly => (s.path(), cuts_of(s.pts.len(), &s.corners, Rest::of(&s.style)), s.closed),
         _ => return None,
     };
     let n = v.len();
@@ -294,11 +331,11 @@ impl Way {
                     line(o, vec![None; n], true)
                 }
             },
-            Kind::Rect => line(s.corners().to_vec(), cuts_of(4, &[], s.corner_radius()), true),
+            Kind::Rect => line(s.corners().to_vec(), cuts_of(4, &[], Rest::of_box(s)), true),
             Kind::Poly => {
                 let v = s.path();
                 let n = v.len();
-                (n >= 2).then(|| line(v, cuts_of(n, &s.corners, s.style.radius), s.closed)).flatten()
+                (n >= 2).then(|| line(v, cuts_of(n, &s.corners, Rest::of(&s.style)), s.closed)).flatten()
             }
             Kind::Text | Kind::Group => None,
         }
@@ -474,7 +511,7 @@ impl Way {
     }
 
     /// The part from place `a` to place `b` as a shape; corners that are whole stay corners.
-    fn part(&self, a: f64, b: f64, radius: f64) -> Shape {
+    fn part(&self, a: f64, b: f64, rest: Rest) -> Shape {
         let Way::Line { v, cuts, closed, pts } = self else {
             return Shape::arc(0, self.at(a), self.at((a + b) / 2.0), self.at(b));
         };
@@ -506,13 +543,13 @@ impl Way {
                 _ => w.push((p, c)),
             }
         }
-        from_corners(&w, false, radius)
+        from_corners(&w, false, rest)
     }
 }
 
-/// A line, polyline or polygon through corners with their cuts; `radius` is the radius its style
+/// A line, polyline or polygon through corners with their cuts; `rest` is what its style
 /// gives to all others.
-fn from_corners(w: &[(P, Option<Cut>)], closed: bool, radius: f64) -> Shape {
+fn from_corners(w: &[(P, Option<Cut>)], closed: bool, rest: Rest) -> Shape {
     let pts: Vec<P> = w.iter().map(|x| x.0).collect();
     if let ([a, b], false) = (pts.as_slice(), closed) {
         return Shape::line(0, *a, *b);
@@ -523,12 +560,11 @@ fn from_corners(w: &[(P, Option<Cut>)], closed: bool, radius: f64) -> Shape {
         let end = !closed && (i == 0 || i + 1 == n);
         let cut = match c {
             // The one all have: nothing to say.
-            Some(Cut::Round(r)) if *r < 0.0 && (r + radius).abs() < 1e-9 => continue,
-            Some(Cut::Round(r)) => Cut::Round(r.abs()),
-            Some(b) => *b,
+            Some(c) if rest.r > EPS && *c == rest.cut() => continue,
+            Some(c) => c.own(),
             None => Cut::Round(0.0),
         };
-        if !end && (!cut.is_none() || radius > EPS) {
+        if !end && (!cut.is_none() || rest.r > EPS) {
             s.corners.push(Corner { at: i, cut });
         }
     }
@@ -694,7 +730,7 @@ pub fn trim(s: &Shape, p: P, edges: &[Edge]) -> Res<Trimmed> {
     let (u, _) = w.nearest(p);
     let e = w.end();
     let all = w.crossings(edges);
-    let r = s.style.radius;
+    let r = Rest::of(&s.style);
     if w.closed() {
         if all.len() < 2 {
             return Err(if all.is_empty() { "cad.e_no_cross" } else { "cad.e_one_cross" });
@@ -774,7 +810,7 @@ pub fn extend(s: &Shape, p: P, edges: &[Edge]) -> Res<Trimmed> {
             let grown = Way::Arc { c: *c, r: *r, a: a2, sweep: s2 };
             let added = Way::Arc { c: *c, r: *r, a: from, sweep: step };
             let to = added.at(t);
-            (grown.part(0.0, s2.abs(), 0.0), added.between(0.0, t), to)
+            (grown.part(0.0, s2.abs(), Rest::NONE), added.between(0.0, t), to)
         }
         Way::Line { v, cuts, .. } => {
             let mut v = v.clone();
@@ -789,7 +825,7 @@ pub fn extend(s: &Shape, p: P, edges: &[Edge]) -> Res<Trimmed> {
                 *x = to;
             }
             let corners: Vec<(P, Option<Cut>)> = v.iter().copied().zip(cuts.iter().copied()).collect();
-            (from_corners(&corners, false, s.style.radius), vec![end, to], to)
+            (from_corners(&corners, false, Rest::of(&s.style)), vec![end, to], to)
         }
     };
     let from = w.at(if at_start { 0.0 } else { e });
@@ -812,7 +848,7 @@ pub fn parallel(s: &Shape, d: f64, p: P) -> Res<Shape> {
             if w.closed() {
                 Shape::from_drag(0, Kind::Ellipse, (c.0 - r2, c.1 - r2), (c.0 + r2, c.1 + r2))
             } else {
-                Way::Arc { c: *c, r: r2, a: *a, sweep: *sweep }.part(0.0, sweep.abs(), 0.0)
+                Way::Arc { c: *c, r: r2, a: *a, sweep: *sweep }.part(0.0, sweep.abs(), Rest::NONE)
             }
         }
         Way::Line { v, cuts, closed, .. } => {
@@ -827,7 +863,9 @@ pub fn parallel(s: &Shape, d: f64, p: P) -> Res<Shape> {
                 let mut g = Shape::from_drag(0, Kind::Rect, (s.pin.0 - bw / 2.0, s.pin.1 - bh / 2.0), (s.pin.0 + bw / 2.0, s.pin.1 + bh / 2.0));
                 g.angle = s.angle;
                 if s.corner_radius() > EPS {
-                    radius = (s.corner_radius() + k).max(0.0);
+                    // A chamfer moved aside grows less than a radius.
+                    let grow = if s.style.bevel { k * (2.0 - std::f64::consts::SQRT_2) } else { k };
+                    radius = (s.corner_radius() + grow).max(0.0);
                 }
                 g
             } else {
@@ -840,7 +878,7 @@ pub fn parallel(s: &Shape, d: f64, p: P) -> Res<Shape> {
                 let k = if left { d } else { -d };
                 let moved = beside(v, *closed, cuts, k)?;
                 radius = 0.0;
-                from_corners(&moved, *closed, 0.0)
+                from_corners(&moved, *closed, Rest::NONE)
             }
         }
     };
@@ -1009,11 +1047,11 @@ pub fn cut_corner(s: &Shape, at: usize, cut: Cut) -> Res<Shape> {
     n.corners.retain(|k| k.at != at);
     // Room: what the neighbours leave of the edges.
     n.corners.push(Corner { at, cut: Cut::Round(0.0) });
-    let others = fitted(&v, n.closed, &cuts_of(c, &n.corners, n.style.radius));
+    let others = fitted(&v, n.closed, &cuts_of(c, &n.corners, Rest::of(&n.style)));
     n.corners.pop();
     if !cut.is_none() {
         n.corners.push(Corner { at, cut });
-        let (ta, tb, ang) = setbacks(&v, n.closed, &cuts_of(c, &n.corners, 0.0)).get(at).copied().unwrap_or_default();
+        let (ta, tb, ang) = setbacks(&v, n.closed, &cuts_of(c, &n.corners, Rest::NONE)).get(at).copied().unwrap_or_default();
         if ang <= 0.0 {
             return Err("cad.e_straight");
         }
@@ -1082,7 +1120,7 @@ pub fn join(a: &Shape, pa: P, b: &Shape, pb: P, cut: Cut) -> Res<Joined> {
     // The part of each that stays, ending next to the new corner.
     let keep = |v: &[P], c: &[Option<Cut>], i: usize, p: P, r: f64| -> Res<Vec<(P, Option<Cut>)>> {
         let mut w: Vec<(P, Option<Cut>)> =
-            v.iter().copied().zip(c.iter().map(|c| c.map(|c| if let Cut::Round(r) = c { Cut::Round(r.abs()) } else { c }))).collect();
+            v.iter().copied().zip(c.iter().map(|c| c.map(Cut::own))).collect();
         let _ = r;
         let m = w.len();
         let turned = |w: &mut Vec<(P, Option<Cut>)>| {
@@ -1125,7 +1163,7 @@ pub fn join(a: &Shape, pa: P, b: &Shape, pb: P, cut: Cut) -> Res<Joined> {
         if let Some(f) = w.first_mut() {
             *f = (x, Some(Cut::Round(0.0)));
         }
-        let s = reshaped(a, from_corners(&w, true, a.style.radius));
+        let s = reshaped(a, from_corners(&w, true, Rest::of(&a.style)));
         let cut = if ia == 0 { cut.turned() } else { cut };
         return Ok(Joined { shape: cut_corner(&s, 0, cut)?, corner: 0 });
     }
@@ -1138,7 +1176,7 @@ pub fn join(a: &Shape, pa: P, b: &Shape, pb: P, cut: Cut) -> Res<Joined> {
     let corner = w.len();
     w.push((x, Some(Cut::Round(0.0))));
     w.extend(rest);
-    let mut s = reshaped(a, from_corners(&w, false, a.style.radius));
+    let mut s = reshaped(a, from_corners(&w, false, Rest::of(&a.style)));
     s.style.end = Default::default();
     s.style.begin = Default::default();
     Ok(Joined { shape: cut_corner(&s, corner, cut)?, corner })
@@ -1160,6 +1198,41 @@ mod tests {
         let mut v = Vec::new();
         shapes.iter().for_each(|s| edges(s, &mut v));
         v
+    }
+
+    #[test]
+    fn a_chamfer_at_all_corners() {
+        let mut s = Shape::from_drag(1, Kind::Rect, (0.0, 0.0), (40.0, 20.0));
+        s.style.radius = 4.0;
+        s.style.bevel = true;
+        let near = |a: &[P], b: &[P]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| len(sub(*x, *y)) < 1e-9);
+        assert!(near(&s.outline(), &[(36.0, 0.0), (40.0, 4.0), (40.0, 16.0), (36.0, 20.0), (4.0, 20.0), (0.0, 16.0), (0.0, 4.0), (4.0, 0.0)]), "{:?}", s.outline());
+        // As points for CAD files: no bulges.
+        assert!(bulged(&s).is_some_and(|(v, closed)| closed && v.len() == 8 && v.iter().all(|x| x.1 == 0.0)));
+        // Rounding one corner keeps the others chamfered.
+        let p = cut_corner(&s, 0, Cut::Round(3.0)).unwrap();
+        assert!(p.kind == Kind::Poly && p.corners.len() == 1 && p.style.bevel);
+        let o = p.outline();
+        assert!(o.iter().any(|q| len(sub(*q, (36.0, 0.0))) < 1e-9) && !o.iter().any(|q| len(sub(*q, (4.0, 0.0))) < 1e-6));
+        // Too large: half the shorter side.
+        s.style.radius = 100.0;
+        assert_eq!(s.corner_radius(), 10.0);
+        // A polyline: the same rule, its ends stay.
+        let mut l = Shape::poly(2, &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], false);
+        l.style.radius = 2.0;
+        l.style.bevel = true;
+        assert!(near(&l.outline(), &[(0.0, 0.0), (8.0, 0.0), (10.0, 2.0), (10.0, 10.0)]), "{:?}", l.outline());
+        // Cut to a length: what is left keeps the chamfer from its style.
+        let mut e = Vec::new();
+        edges(&Shape::line(3, (4.0, -5.0), (4.0, 5.0)), &mut e);
+        let t = trim(&l, (1.0, 0.0), &e).unwrap();
+        assert!(t.parts.len() == 1 && t.parts[0].corners.is_empty(), "{:?}", t.parts);
+        assert!(near(&t.parts[0].outline(), &[(4.0, 0.0), (8.0, 0.0), (10.0, 2.0), (10.0, 10.0)]));
+        // Beside a chamfered box: every edge at the same distance.
+        s.style.radius = 4.0;
+        let g = parallel(&s, 2.0, (100.0, 10.0)).unwrap().outline();
+        let slant = |o: &[P]| (o[0].0 - o[0].1 - (s.outline()[0].0 - s.outline()[0].1)) / 2f64.sqrt();
+        assert!((slant(&g) - 2.0).abs() < 1e-9, "{}", slant(&g));
     }
 
     #[test]

@@ -824,7 +824,7 @@ fn shape_xml(w: &mut PageW<'_, '_>, o: &mut String, s: &Shape, fr: Frame, page_p
     if !group && picture.is_none() && foreign.is_none() {
         secs.push_str(&style_cells(o, st, one_d || !closed, closed));
         if s.kind == Kind::Rect {
-            cell(o, "Rounding", &w.len(s.corner_radius()));
+            cell(o, "Rounding", &w.len(if s.chamfered() { 0.0 } else { s.corner_radius() }));
         }
     } else if picture.is_some() || foreign.is_some() {
         match st.line {
@@ -1100,7 +1100,7 @@ fn geometry(w: &PageW<'_, '_>, s: &Shape, pts: &[P], w_mm: f64, h_mm: f64, close
         g.push_str("</Row>");
     };
     match s.kind {
-        Kind::Rect | Kind::Text if !one_d => {
+        Kind::Rect | Kind::Text if !one_d && !s.chamfered() => {
             let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)];
             for (i, (fx, fy)) in corners.iter().enumerate() {
                 let fxs = |v: f64| if v == 0.0 { "Width*0".to_string() } else { "Width*1".to_string() };
@@ -1915,6 +1915,23 @@ mod tests {
     }
 
     #[test]
+    fn a_chamfered_box_goes_out_as_a_polygon() {
+        let set = PageSettings::default();
+        let mut s = Shape::from_drag(1, Kind::Rect, (10.0, 10.0), (60.0, 30.0));
+        s.style.radius = 5.0;
+        s.style.bevel = true;
+        let want = s.outline();
+        let shapes = vec![s];
+        let pages = [OutPage { name: "Seite-1", settings: &set, shapes: &shapes, background: None }];
+        let Ok((bytes, _)) = export_vsdx_doc(&pages, &[], &[], true, &|_| None) else { panic!("exported") };
+        let Ok((d, _)) = crate::visio::import_vsdx(&bytes, &set, "Bild") else { panic!("imported") };
+        let got = d.pages[0].shapes[0].outline();
+        assert_eq!(got.len(), 8, "{got:?}");
+        assert!(want.iter().all(|w| got.iter().any(|g| (g.0 - w.0).hypot(g.1 - w.1) < 1e-3)), "{got:?}");
+        assert!(d.pages[0].shapes[0].style.radius < 1e-9);
+    }
+
+    #[test]
     fn every_shape_gets_its_own_visio_id() {
         let r = |id, x: f64| Shape::from_drag(id, Kind::Rect, (x, 0.0), (x + 1.0, 1.0));
         let g = Shape::group(5, vec![r(7, 0.0), r(9, 2.0)]);
@@ -2196,7 +2213,7 @@ mod tests {
         let got = &p.shapes[0];
         assert_eq!(got.layers, vec![0, 1]);
         assert!(got.lock.x && got.lock.delete && !got.lock.y);
-        assert_eq!(got.special.data1, "A&B");
+        assert_eq!(got.data.iter().map(|d| (d.name.as_str(), d.value.as_str())).collect::<Vec<_>>(), [("Data1", "A&B")], "Data 1 becomes shape data");
         assert_eq!(got.behavior.double_click, DoubleClick::Page("Seite-2".into()));
         let normal = d.meta.styles.iter().find(|x| x.name == "Normal").map(|x| x.id);
         assert!(normal.is_some() && got.styles.line == normal, "{:?} {:?}", got.styles, d.meta.styles.iter().map(|x| (x.id, &x.name)).collect::<Vec<_>>());

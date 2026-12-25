@@ -378,8 +378,11 @@ pub struct Style {
     /// Line ends (lines only).
     pub begin: LineEnd,
     pub end: LineEnd,
-    /// Corner radius of rectangles, mm.
+    /// Size of the corners of rectangles and polylines, mm: their radius, or the length cut off.
     pub radius: f64,
+    /// The corners are cut off (chamfers) instead of rounded.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bevel: bool,
     pub text: TextStyle,
     /// A colour gradient instead of the plain fill colour (only with a fill; its first stop is
     /// the fill colour).
@@ -407,6 +410,7 @@ impl Default for Style {
             begin: LineEnd::default(),
             end: LineEnd::default(),
             radius: 0.0,
+            bevel: false,
             text: TextStyle::default(),
             gradient: None,
             pattern: None,

@@ -2351,13 +2351,24 @@ impl ShapeApp {
                     }
                 }
                 if any_rect {
-                    ui.label(tr(lang, "fmt.radius"));
+                    ui.label(tr(lang, "fmt.corners"));
                     let rects: Vec<&Style> = parts.iter().filter(|s| matches!(s.kind, Kind::Rect | Kind::Poly)).map(|s| &s.style).collect();
                     let cr = common(&rects, |s| s.radius);
-                    let mut r = cr.unwrap_or(0.0);
-                    if ui.add(num(&mut r, cr.is_none(), " mm", 0.1, 0.0..=1000.0)).changed() {
-                        ch.push(Box::new(move |s: &mut Style| s.radius = r));
-                    }
+                    let cb = common(&rects, |s| s.bevel);
+                    let name = |b: bool| tr(lang, if b { "fmt.corner_bevel" } else { "fmt.corner_round" });
+                    ui.horizontal(|ui| {
+                        egui::ComboBox::from_id_salt("fmt_corner_kind").width(90.0).selected_text(cb.map_or("–", name)).show_ui(ui, |ui| {
+                            for b in [false, true] {
+                                if ui.selectable_label(cb == Some(b), name(b)).clicked() {
+                                    ch.push(Box::new(move |s: &mut Style| s.bevel = b));
+                                }
+                            }
+                        });
+                        let mut r = cr.unwrap_or(0.0);
+                        if ui.add(num(&mut r, cr.is_none(), " mm", 0.1, 0.0..=1000.0)).on_hover_text(tr(lang, "fmt.corner_size_hint")).changed() {
+                            ch.push(Box::new(move |s: &mut Style| s.radius = r));
+                        }
+                    });
                     ui.end_row();
                 }
             });

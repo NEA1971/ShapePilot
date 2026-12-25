@@ -1943,6 +1943,7 @@ fn page_shapes(cx: &mut Ctx, content: &Node, masters: &Masters, rep: &mut Drawin
         }
         s.name = eff.attr("Name").or_else(|| eff.attr("NameU")).filter(|n| !n.trim().is_empty()).map(|n| n.chars().take(200).collect());
         s.data = data_of(&eff);
+        s.free_fields_to_data();
         let mut v = Vec::new();
         ids_in(el, &mut v, 0);
         // A 1-D shape (a connector): keep its begin and end for the gluing below.

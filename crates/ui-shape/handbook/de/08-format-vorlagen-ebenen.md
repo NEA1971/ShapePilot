@@ -47,7 +47,12 @@ Weit herausgezoomt, wenn die Linien auf dem Bildschirm ineinanderlaufen würden,
 
 ### Ecken
 
-**Format › Shape-Format › Ecken…** rundet die Ecken mit einem **Eckenradius** ab.
+**Format › Shape-Format › Ecken…** öffnet im Format-Fenster die Zeile **Ecken**. Links wählst du die Art, rechts daneben die Größe in mm:
+
+- **Rund** – die Größe ist der Radius.
+- **Fase** – die Ecke wird gerade abgeschnitten; die Größe ist die Länge, die an beiden Seiten der Ecke wegfällt. An einem rechten Winkel ergibt das 45°.
+
+Bei 0 mm bleiben die Ecken spitz. Die Angabe gilt für alle Ecken von Rechtecken, Linienzügen und Vielecken; an kurzen Seiten wird sie kleiner, höchstens bis zur halben Seite. Einzelne Ecken bearbeitest du mit **Abrunden** und **Fasen** im Register **CAD**.
 
 ### Farben wählen
 

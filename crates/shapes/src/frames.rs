@@ -322,11 +322,17 @@ impl Default for FrameTemplate {
 }
 
 impl FrameTemplate {
+    /// A new frame with zones (1.22.10): up to the edge of the paper, without marks. The values of
+    /// [`Default`] stay what missing ones in older files mean.
+    pub fn fresh() -> FrameTemplate {
+        FrameTemplate { margin: [0.0; 4], center_marks: false, fold: FoldKind::None, notice: NoticePos::None, ..FrameTemplate::default() }
+    }
+
     /// The templates a new library starts with.
     pub fn presets() -> Vec<FrameTemplate> {
         vec![
-            FrameTemplate { name: "ISO 5457 + ISO 7200".into(), ..FrameTemplate::default() },
-            FrameTemplate { name: "ISO 5457 einfach".into(), title: TitleKind::Simple, ..FrameTemplate::default() },
+            FrameTemplate { name: "ISO 5457 + ISO 7200".into(), ..FrameTemplate::fresh() },
+            FrameTemplate { name: "ISO 5457 einfach".into(), title: TitleKind::Simple, ..FrameTemplate::fresh() },
             FrameTemplate {
                 name: "Druckrand".into(),
                 margin: [5.0, 5.0, 5.0, 5.0],
@@ -941,7 +947,7 @@ pub fn frame_shape(mut t: FrameTemplate, size: (f32, f32)) -> crate::shapes::Sha
 /// The frame templates of the shipped stencil: ISO 5457 (with fields) and a print margin.
 pub fn frame_templates(english: bool) -> [FrameTemplate; 2] {
     let p = FrameTemplate::presets();
-    let iso = FrameTemplate { name: if english { "Frame ISO 5457" } else { "Rahmen ISO 5457" }.into(), title: TitleKind::None, ..FrameTemplate::default() };
+    let iso = FrameTemplate { name: if english { "Frame ISO 5457" } else { "Rahmen ISO 5457" }.into(), title: TitleKind::None, ..FrameTemplate::fresh() };
     let print = p.into_iter().nth(2).map(|t| FrameTemplate { name: if english { "Print margin" } else { "Druckrand" }.into(), ..t }).unwrap_or_default();
     [iso, print]
 }
@@ -1075,6 +1081,17 @@ pub fn migrate(t: &FrameTemplate, size: (f32, f32), english: bool) -> Vec<crate:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_frames_are_plain_and_old_ones_stay() {
+        let [iso, print] = frame_templates(false);
+        assert_eq!((iso.margin, iso.band_mm, iso.line_mm, iso.zones, iso.center_marks, iso.fold), ([0.0; 4], 5.0, 0.7, true, false, FoldKind::None));
+        assert_eq!((iso.notice, iso.text_mm), (NoticePos::None, 2.5));
+        assert!(!print.zones && print.footer.contains("{title}"));
+        // Values missing in an older file mean what they meant then.
+        let old: FrameTemplate = serde_json::from_str(r#"{"name":"alt","v":1}"#).unwrap();
+        assert!(old.fold == FoldKind::FormA && old.center_marks && old.margin == [15.0, 5.0, 5.0, 5.0], "{old:?}");
+    }
 
     #[test]
     fn frames_fill_the_page_and_heads_dock() {

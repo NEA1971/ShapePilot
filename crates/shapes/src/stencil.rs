@@ -94,6 +94,7 @@ pub fn read(bytes: &[u8]) -> Result<Stencil, String> {
             && let Ok(mut m) = serde_json::from_str::<Master>(&t)
         {
             m.shape.sanitize();
+            m.shape.free_fields_to_data();
             m.name.truncate(200);
             masters.push(m);
         }
