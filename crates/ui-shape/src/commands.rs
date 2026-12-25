@@ -206,7 +206,6 @@ pub const COMMANDS: &[Cmd] = &[
     c("view.cmdline", "square-terminal"),
     c("cmdline.focus", "text-cursor-input"),
     c("view.data_links", "link-2"),
-    c("view.page_breaks", "scissors-line-dashed"),
     c("view.zoom_in", "zoom-in"),
     c("view.zoom_out", "zoom-out"),
     c("view.whole_page", "maximize"),
@@ -727,7 +726,7 @@ pub const TABS: &[Tab] = &[
         groups: &[
             Group {
                 title: "grp.show",
-                items: &[IconRows(&[&["view.rulers", "view.grid", "view.guides"], &["view.clines", "view.connection_points", "view.page_breaks", "view.data_links"]])],
+                items: &[IconRows(&[&["view.rulers", "view.grid", "view.guides"], &["view.clines", "view.connection_points", "view.data_links"]])],
             },
             Group {
                 title: "grp.zoom",
@@ -897,7 +896,6 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("view.cmdline"),
             M("cmdline.focus"),
             M("view.data_links"),
-            M("view.page_breaks"),
             S,
             M("view.views"),
             S,
@@ -1196,6 +1194,13 @@ mod tests {
         for (i, c) in COMMANDS.iter().enumerate() {
             assert!(COMMANDS.iter().skip(i + 1).all(|d| d.id != c.id), "duplicate {}", c.id);
         }
+    }
+
+    #[test]
+    fn no_command_is_shown_without_effect() {
+        // "Shapes anordnen" is put off by the owner and shown greyed out.
+        let dead: Vec<_> = COMMANDS.iter().map(|c| c.id).filter(|id| !is_active(id)).collect();
+        assert_eq!(dead, ["page.layout"], "greyed out");
     }
 
     #[test]

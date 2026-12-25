@@ -192,7 +192,6 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("view.guides", "Blendet die Führungslinien ein oder aus.", "Shows or hides the guides."),
     ("view.clines", "Blendet die Konstruktionslinien ein oder aus.", "Shows or hides the construction lines."),
     ("view.connection_points", "Blendet die Verbindungspunkte der Shapes ein oder aus.", "Shows or hides the connection points of the shapes."),
-    ("view.page_breaks", "Zeigt, wo die Zeichnung beim Drucken auf mehrere Blätter geteilt wird.", "Shows where the drawing is split across sheets when printing."),
     ("view.zoom_in", "Vergrößert die Ansicht.", "Zooms in."),
     ("view.zoom_out", "Verkleinert die Ansicht.", "Zooms out."),
     ("view.whole_page", "Zeigt die ganze Seite im Fenster.", "Fits the whole page in the window."),

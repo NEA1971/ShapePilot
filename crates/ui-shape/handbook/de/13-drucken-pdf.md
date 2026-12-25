@@ -52,4 +52,4 @@ Liegen bei Originalgröße Teile des Blatts außerhalb des bedruckbaren Bereichs
 
 Nach **Drucken…** wählst du Drucker, Papier, Ausrichtung und Anzahl im gewohnten Windows-Druckdialog. Ist unter Windows kein Drucker eingerichtet, meldet ShapePilot das; es genügt auch „Microsoft Print to PDF“, oder du exportierst direkt als PDF.
 
-> **Für Visio-Umsteiger:** Eine Seite in ShapePilot entspricht immer genau einem Blatt. Große Pläne druckst du mit **An Papier anpassen** verkleinert oder exportierst sie als PDF im Originalformat für den Plotter. Das Aufteilen einer Seite auf mehrere Druckblätter („Seitenumbrüche“) folgt in einer späteren Version.
+> **Für Visio-Umsteiger:** Eine Seite in ShapePilot entspricht immer genau einem Blatt. Große Pläne druckst du mit **An Papier anpassen** verkleinert oder exportierst sie als PDF im Originalformat für den Plotter. Das Aufteilen einer Seite auf mehrere Druckblätter („Seitenumbrüche“) gibt es nicht.

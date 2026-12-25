@@ -1473,7 +1473,6 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("view.grid", "Raster", "Grid"),
     ("view.guides", "Führungslinien", "Guides"),
     ("view.connection_points", "Verbindungspunkte", "Connection Points"),
-    ("view.page_breaks", "Seitenumbrüche", "Page Breaks"),
     ("view.zoom_in", "Vergrößern", "Zoom In"),
     ("view.zoom_out", "Verkleinern", "Zoom Out"),
     ("view.whole_page", "Ganze Seite", "Whole Page"),
