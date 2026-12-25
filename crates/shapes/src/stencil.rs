@@ -274,6 +274,20 @@ mod tests {
         }
     }
 
+    /// The files that are shipped hold what the code makes: after a change here, write them again
+    /// (`write_shipped_stencils`).
+    #[test]
+    fn the_shipped_files_are_up_to_date() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/stencils");
+        for (english, sub) in [(false, "de"), (true, "en")] {
+            for mut st in builtin(english) {
+                let Ok(b) = std::fs::read(dir.join(sub).join(format!("{}.{EXT}", st.name))) else { panic!("{} is missing", st.name) };
+                st.masters.iter_mut().for_each(|m| m.shape.sanitize());
+                assert!(read(&b).is_ok_and(|x| x.masters == st.masters), "{} is out of date", st.name);
+            }
+        }
+    }
+
     #[test]
     fn builtin_stencils_are_sound() {
         for english in [false, true] {
