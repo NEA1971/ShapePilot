@@ -13,7 +13,7 @@ ShapePilot liest und schreibt die Formate von Visio (ab Visio 2013, .vsdx und .v
 - die Master der Dokumentschablone,
 - Bilder; Vektorbilder im Format EMF oder WMF werden als Zeichnung dargestellt.
 
-Nach dem Öffnen meldet die Statusleiste, wie viele Seiten, Shapes und Verbinder gelesen wurden und wie viele Verbinderenden kleben. Schraffuren und Füllmuster kennt ShapePilot noch nicht; solche Flächen bekommen eine helle Füllung in der Farbe des Musters, und die Meldung nennt ihre Zahl. Klebt ein Verbinder an einer Stelle ohne Verbindungspunkt, bekommt das Shape beim Export nach Visio dort einen; draw.io merkt sich die Stelle selbst. Linienenden, die es in ShapePilot nicht gibt, werden durch das ähnlichste ersetzt. Was ShapePilot nicht lesen kann – etwa eingebettete Office-Objekte –, erscheint als Platzhalter.
+Nach dem Öffnen meldet die Statusleiste, wie viele Seiten, Shapes und Verbinder gelesen wurden und wie viele Verbinderenden kleben. Schraffuren und Füllmuster kommen als Muster an und lassen sich im Format-Fenster ändern (Kapitel 8). Die alten Farbverläufe von Visio, die dort als Muster 25 bis 40 zählen, werden zu einer Mischfarbe; die Meldung nennt ihre Zahl. Klebt ein Verbinder an einer Stelle ohne Verbindungspunkt, bekommt das Shape beim Export nach Visio dort einen; draw.io merkt sich die Stelle selbst. Linienenden, die es in ShapePilot nicht gibt, werden durch das ähnlichste ersetzt. Was ShapePilot nicht lesen kann – etwa eingebettete Office-Objekte –, erscheint als Platzhalter.
 
 Gespeichert wird die geöffnete Zeichnung als ShapePilot-Zeichnung (.spdx). Die Visio-Datei bleibt unverändert.
 
@@ -52,6 +52,12 @@ Einige Dinge kennt Visio nicht oder anders. Die Meldung nach dem Export nennt, w
 ### Exportieren
 
 **Datei › Als draw.io-Zeichnung exportieren…** schreibt eine .drawio-Datei mit Seiten, Ebenen, Shapes, Verbindern, Gruppen und Bildern. Rahmen, Ansichtsfenster und Hintergründe werden als einfache Shapes und Bilder geschrieben, weil draw.io sie nicht kennt. draw.io (diagrams.net) ist kostenlos im Browser und als Desktop-Programm erhältlich – ein guter Weg, eine Zeichnung an Leute ohne Visio weiterzugeben, die sie bearbeiten sollen.
+
+## Muster in anderen Programmen
+
+- **Visio** hat 23 feste Muster und keinen eigenen Abstand. Beim Export nimmt ShapePilot das ähnlichste, eine technische Schraffur wird dort also zu einer einfachen. Kommt die Datei zurück, stehen Muster, Abstand und Winkel wieder da, solange das Muster in Visio nicht geändert wurde.
+- **draw.io** kennt Schraffur, Kreuzschraffur und Punkte, dazu Abstand und Winkel. Eine Hintergrundfarbe hat es dabei nicht; ShapePilot merkt sie sich für den Rückweg.
+- **DXF und DWG** bekommen eine echte Schraffur mit allen Linien, Abstand, Winkel und Hintergrundfarbe. Schraffuren aus CAD-Zeichnungen werden zu Flächen mit Muster; kennt ShapePilot es nicht, behält es seinen Namen und seine Linien und lässt sich in Farbe, Abstand und Winkel ändern.
 
 ## DXF und DWG
 

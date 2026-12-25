@@ -1513,7 +1513,10 @@ fn recolor(s: &mut Shape, c: [u8; 3], transparency: u8) {
     if s.style.line.is_some() {
         s.style.line = Some(c);
     }
-    if s.style.fill.is_some() {
+    if let Some(p) = &mut s.style.pattern {
+        p.color = c;
+        s.style.transparency = transparency.max(s.style.transparency);
+    } else if s.style.fill.is_some() {
         s.style.fill = Some(c);
         s.style.transparency = transparency.max(s.style.transparency);
         s.style.gradient = None;

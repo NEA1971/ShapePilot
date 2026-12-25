@@ -206,6 +206,9 @@ pub(crate) fn styled(s: &Shape, mode: ColorMode) -> Shape {
                     st.fill = Some(crate::style::WHITE);
                 }
                 st.gradient = None;
+                if let Some(p) = &mut st.pattern {
+                    p.color = crate::style::BLACK;
+                }
                 if st.line.is_some() {
                     st.line = Some(crate::style::BLACK);
                 }
@@ -854,6 +857,7 @@ impl ShapeApp {
                 let mut edge = one.clone();
                 edge.style.fill = None;
                 edge.style.gradient = None;
+                edge.style.pattern = None;
                 edge.text.clear();
                 crate::format::paint_shape_jumping(&painter, &edge, &to64, z, &self.fonts, false, exact, None);
             }

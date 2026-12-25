@@ -88,6 +88,13 @@ pub struct Settings {
     /// Größe & Position: lines by their ends; scaling to the base size.
     pub sp_ends: bool,
     pub sp_to_base: bool,
+    /// The switches of Snap & Glue that are on, as edited and as they were when the window opened
+    /// (or were applied last): only what was changed here is taken over.
+    pub snap: std::collections::BTreeSet<&'static str>,
+    pub snap_was: std::collections::BTreeSet<&'static str>,
+    pub snap_px: f32,
+    /// The angles of the isometric extension lines.
+    pub iso: Vec<f32>,
     /// "Auswählen…" for that logo was clicked (the file dialog opens after the window).
     pub pick_logo: bool,
 }
@@ -491,11 +498,10 @@ fn cline_ui(ui: &mut Ui, lang: Lang, page: &PageSettings, l: &mut CLine) -> bool
 
 impl ShapeApp {
     /// Snap & Glue: the switches for snapping, gluing and extension lines, and the strength; one
-    /// section each, the switches in two columns.
-    fn snap_glue_ui(&mut self, ui: &mut Ui, head: &mut dyn FnMut(&mut Ui, &'static str)) {
-        let lang = self.lang;
+    /// section each, the switches in two columns. They count from OK or Übernehmen on.
+    fn snap_glue_ui(ui: &mut Ui, lang: Lang, st: &mut Settings, head: &mut dyn FnMut(&mut Ui, &'static str)) {
         let mut flip: Option<&'static str> = None;
-        let grid = |ui: &mut Ui, salt: &str, ids: &[&'static str], flip: &mut Option<&'static str>, toggles: &std::collections::BTreeSet<String>| {
+        let grid = |ui: &mut Ui, salt: &str, ids: &[&'static str], flip: &mut Option<&'static str>, toggles: &std::collections::BTreeSet<&'static str>| {
             egui::Grid::new(salt).num_columns(2).spacing([24.0, 4.0]).show(ui, |ui| {
                 for pair in ids.chunks(2) {
                     for id in pair {
@@ -509,7 +515,7 @@ impl ShapeApp {
             });
         };
         head(ui, "snap");
-        grid(ui, "sp_set_snap0", &["snap.enabled"], &mut flip, &self.toggles);
+        grid(ui, "sp_set_snap0", &["snap.enabled"], &mut flip, &st.snap);
         ui.add_space(4.0);
         grid(
             ui,
@@ -528,31 +534,31 @@ impl ShapeApp {
                 "snap.to_extensions",
             ],
             &mut flip,
-            &self.toggles,
+            &st.snap,
         );
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(tr(lang, "sg.strength"));
-            ui.add(egui::Slider::new(&mut self.snap_px, 2.0..=50.0).suffix(" px"));
+            ui.add(egui::Slider::new(&mut st.snap_px, 2.0..=50.0).suffix(" px"));
         });
         head(ui, "glue");
-        grid(ui, "sp_set_glue0", &["glue.enabled"], &mut flip, &self.toggles);
+        grid(ui, "sp_set_glue0", &["glue.enabled"], &mut flip, &st.snap);
         ui.add_space(4.0);
-        grid(ui, "sp_set_glue", &["glue.to_geometry", "glue.to_guides", "glue.to_handles", "glue.to_vertices", "glue.to_connection_points"], &mut flip, &self.toggles);
+        grid(ui, "sp_set_glue", &["glue.to_geometry", "glue.to_guides", "glue.to_handles", "glue.to_vertices", "glue.to_connection_points"], &mut flip, &st.snap);
         head(ui, "ext");
         grid(
             ui,
             "sp_set_ext",
             &["ext.endpoint", "ext.midpoint", "ext.linear", "ext.tangent", "ext.alignment_box", "ext.center_axes", "ext.horz_endpoint", "ext.vert_endpoint", "ext.ellipse_center", "ext.isometric"],
             &mut flip,
-            &self.toggles,
+            &st.snap,
         );
         ui.label(RichText::new(tr(lang, "sg.ext_hint")).small().weak());
         ui.horizontal_wrapped(|ui| {
             ui.label(tr(lang, "sg.iso"));
             let mut drop = None;
             let mut done = false;
-            for (i, a) in self.iso_angles.iter_mut().enumerate() {
+            for (i, a) in st.iso.iter_mut().enumerate() {
                 let r = ui.add(egui::DragValue::new(a).range(0.0..=180.0).speed(1.0).max_decimals(1).suffix("°"));
                 done |= r.lost_focus() || r.drag_stopped();
                 if crate::widgets::icon_button(ui, "x", true).on_hover_text(tr(lang, "sg.iso_drop")).clicked() {
@@ -561,20 +567,27 @@ impl ShapeApp {
                 ui.add_space(4.0);
             }
             if let Some(i) = drop {
-                self.iso_angles.remove(i);
+                st.iso.remove(i);
             }
             if done {
-                self.iso_angles = crate::snapext::tidy_angles(std::mem::take(&mut self.iso_angles));
+                st.iso = crate::snapext::tidy_angles(std::mem::take(&mut st.iso));
             }
-            if self.iso_angles.len() < crate::snapext::ISO_MAX && ui.button(tr(lang, "sg.iso_add")).clicked() {
+            if st.iso.len() < crate::snapext::ISO_MAX && ui.button(tr(lang, "sg.iso_add")).clicked() {
                 // The first free one in steps of 15°.
-                let free = (0..180).step_by(15).map(|a| a as f32).find(|a| !self.iso_angles.iter().any(|b| (a - b).abs() < 0.01));
-                self.iso_angles.push(free.unwrap_or(1.0));
+                let free = (0..180).step_by(15).map(|a| a as f32).find(|a| !st.iso.iter().any(|b| (a - b).abs() < 0.01));
+                st.iso.push(free.unwrap_or(1.0));
             }
         });
-        if let Some(id) = flip {
-            self.run(id);
+        if let Some(id) = flip
+            && !st.snap.remove(id)
+        {
+            st.snap.insert(id);
         }
+    }
+
+    /// The switches of Snap & Glue that are on.
+    fn snap_switches(&self) -> std::collections::BTreeSet<&'static str> {
+        crate::commands::COMMANDS.iter().map(|c| c.id).filter(|id| ["snap.", "glue.", "ext."].iter().any(|g| id.starts_with(g)) && self.toggles.contains(*id)).collect()
     }
 
     /// Open the Settings window on `tab`, scrolled to section `jump`.
@@ -607,6 +620,10 @@ impl ShapeApp {
             default_oldest_top: self.default_oldest_top,
             sp_ends: self.sp_ends,
             sp_to_base: self.sp_to_base,
+            snap: self.snap_switches(),
+            snap_was: self.snap_switches(),
+            snap_px: self.snap_px,
+            iso: self.iso_angles.clone(),
             pick_logo: false,
         })));
     }
@@ -787,7 +804,7 @@ impl ShapeApp {
                         ui.label(RichText::new(tr(lang, "set.sp_scale")).small());
                         ui.radio_value(&mut st.sp_to_base, false, tr(lang, "set.sp_relative"));
                         ui.radio_value(&mut st.sp_to_base, true, tr(lang, "set.sp_to_base"));
-                        self.snap_glue_ui(ui, &mut head);
+                        Self::snap_glue_ui(ui, lang, st, &mut head);
                     }
                     Tab::Drawing => {
                         ui.label(RichText::new(tr(lang, "set.drawing_hint")).weak().small());
@@ -928,6 +945,13 @@ impl ShapeApp {
         self.default_oldest_top = st.default_oldest_top;
         self.sp_ends = st.sp_ends;
         self.sp_to_base = st.sp_to_base;
+        for id in st.snap.symmetric_difference(&st.snap_was) {
+            if self.toggles.contains(*id) != st.snap.contains(id) {
+                self.run(id);
+            }
+        }
+        self.snap_px = st.snap_px.clamp(2.0, 50.0);
+        self.iso_angles = crate::snapext::tidy_angles(st.iso.clone());
     }
 
     /// While a command waits for its new key: take the next key press.
@@ -1122,6 +1146,12 @@ impl ShapeApp {
                 Dialog::Settings(st) => {
                     let st = st.clone();
                     self.apply_settings_edit(&st);
+                    let now = self.snap_switches();
+                    if let Dialog::Settings(st) = &mut dialog {
+                        st.snap = now.clone();
+                        st.snap_was = now;
+                        st.iso = self.iso_angles.clone();
+                    }
                     if b.default {
                         self.default_english = st.english;
                         self.default_date = st.date;

@@ -526,6 +526,7 @@ pub(crate) fn picture_shape(b: &Background, pic: &crate::media::Picture) -> Shap
     s.style.fill = None;
     s.style.line = None;
     s.style.gradient = None;
+    s.style.pattern = None;
     s.style.shadow = None;
     s.style.transparency = ((1.0 - b.opacity.clamp(0.0, 1.0)) * 100.0).round() as u8;
     s.image = Some(pic.clone());

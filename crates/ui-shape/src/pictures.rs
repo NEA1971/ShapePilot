@@ -444,7 +444,7 @@ impl ShapeApp {
         s.logo = true;
         self.remember();
         s.id = self.new_id();
-        s.style = crate::style::Style { fill: None, line: None, gradient: None, ..self.default_style.clone() };
+        s.style = crate::style::Style { fill: None, line: None, gradient: None, pattern: None, ..self.default_style.clone() };
         s.sanitize();
         let sid = s.id;
         self.shapes.push(s);
@@ -477,7 +477,7 @@ impl ShapeApp {
         s.image = Some(media::Picture::new(&id, px));
         self.remember();
         s.id = self.new_id();
-        s.style = crate::style::Style { fill: None, line: None, gradient: None, ..self.default_style.clone() };
+        s.style = crate::style::Style { fill: None, line: None, gradient: None, pattern: None, ..self.default_style.clone() };
         s.sanitize();
         let sid = s.id;
         self.shapes.push(s);

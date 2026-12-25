@@ -12,6 +12,9 @@ use cadcraft_shapes::shapes::P;
 /// (as Visio) the second.
 pub(crate) const CAPITAL: f64 = 0.716;
 
+/// The application name under which AutoCAD keeps a hatch's background colour.
+pub(crate) const HATCH_BACK: &str = "HATCHBACKGROUNDCOLOR";
+
 /// The file endings of CAD drawings.
 pub const EXTS: [&str; 2] = ["dxf", "dwg"];
 

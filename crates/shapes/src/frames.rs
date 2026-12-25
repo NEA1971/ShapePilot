@@ -994,6 +994,7 @@ pub fn put_logo(s: &mut crate::shapes::Shape, id: &str, px: (u32, u32)) {
     s.style.fill = None;
     s.style.line = None;
     s.style.gradient = None;
+    s.style.pattern = None;
     s.text.clear();
     s.rich = Default::default();
     if id.is_empty() || px.0 == 0 || px.1 == 0 {

@@ -354,6 +354,9 @@ fn drawings_of_others() {
                     continue;
                 };
                 let m = s.shapes(&o, middle);
+                for p in m.shapes.iter().filter_map(|s| s.style.pattern.as_ref().map(|p| (p.title(false), p.kind.clone(), p.spacing, p.angle, p.color, s.style.fill))).take(30) {
+                    println!("  {p:?}");
+                }
                 println!(
                     "{name}: unit {unit:?}, picture {} pieces {:.1}x{:.1}, {} shapes, dims {} + {} plain, left out {:?}, notes {:?}",
                     pic.pieces.len(),
@@ -401,4 +404,50 @@ fn values_at_the_edge_of_rounding() {
         .collect();
     let shown: Vec<String> = all.iter().filter_map(|s| s.children.last().map(|t| t.text.clone())).collect();
     assert_eq!(written, shown);
+}
+
+/// Patterns go out as hatches with their lines and come back (1.22.7).
+#[test]
+fn patterns_there_and_back() {
+    use cadcraft_shapes::pattern::{CUSTOM, Family, Pattern};
+    let layers = cadcraft_shapes::sheet::Layers::default();
+    let looks = [
+        (Some([255, 230, 0]), Pattern { color: [200, 0, 0], ..Pattern::new("diag_down") }),
+        (None, Pattern { color: [0, 0, 255], spacing: 3.5, angle: 20.0, ..Pattern::new("t_concrete") }),
+        (None, Pattern::new("dots_2")),
+        (None, Pattern { kind: CUSTOM.into(), name: "DASH".into(), spacing: 2.0, lines: vec![Family { delta: (0.5, 1.0), dashes: vec![1.0, -1.0], ..Family::default() }], ..Pattern::new("cross") }),
+    ];
+    let mut all = Vec::new();
+    for (i, (fill, p)) in looks.iter().enumerate() {
+        let x = 10.0 + 50.0 * i as f64;
+        let mut s = Shape::poly_with_holes(1 + i as u64, &[(x, 10.0), (x + 40.0, 10.0), (x + 40.0, 40.0), (x, 40.0)], &[vec![(x + 10.0, 20.0), (x + 20.0, 20.0), (x + 20.0, 30.0), (x + 10.0, 30.0)]]);
+        (s.style.fill, s.style.pattern, s.style.line) = (*fill, Some(p.clone()), None);
+        all.push(s);
+    }
+    all[1].angle = 15.0;
+    let env = Env { ratio: 0.1, comma: true, style: Default::default() };
+    for name in ["muster.dxf", "muster.dwg"] {
+        if name.ends_with("dwg") {
+            cadcraft_io::dwg_worker::allow_in_process();
+        }
+        let (bytes, rep) = write::write(&Page { shapes: &all, layers: &layers, env: env.clone() }, name).expect("written");
+        if let Ok(dir) = std::env::var("SHAPEPILOT_CAD_OUT") {
+            std::fs::write(std::path::Path::new(&dir).join(name), &bytes).expect("saved");
+        }
+        assert_eq!((rep.shapes, rep.left_out), (4, 0));
+        let s = read::open(&bytes, name).expect("read");
+        let mut o = opts(&s, 0.1, 1.0);
+        o.at = (0.0, 0.0);
+        let m = s.shapes(&o, (0.0, 0.0));
+        assert_eq!(m.shapes.len(), 4, "{name}");
+        for (i, (s, (fill, p))) in m.shapes.iter().zip(&looks).enumerate() {
+            let q = s.style.pattern.as_ref().expect("a pattern");
+            assert_eq!((s.style.fill, q.color, q.kind.as_str(), s.holes.len()), (*fill, p.color, p.kind.as_str(), 1), "{name} {i}");
+            let turn = if i == 1 { 15.0 } else { 0.0 };
+            assert!(near(q.spacing, p.spacing) && (i == 3 || near(q.angle, p.angle + turn)), "{name} {i}: {q:?}");
+            if i == 3 {
+                assert!(near(q.lines[0].dashes[0], 1.0) && near(q.lines[0].delta.0, 0.5) && q.name == "DASH", "{q:?}");
+            }
+        }
+    }
 }

@@ -15,10 +15,23 @@ Die Befehle **Format › Shape-Format › Text…**, **Linie…**, **Füllbereic
 
 ### Füllung
 
-- **Farbe** und **Transparenz**.
+- **Farbe** und **Transparenz**. Hat das Shape ein Muster, heißt die Farbe **Hintergrund**: Sie erscheint zwischen den Linien; „Keine“ lässt durchsehen, was darunter liegt.
+- **Muster:** Schraffuren, Gitter und Punkte sowie technische Schraffuren (siehe unten).
 - **Farbverlauf:** Kein, Linear, Kreisförmig oder Rechteckig, mit **Farbe 2**. Lineare Verläufe haben eine **Richtung** (von links nach rechts, von oben nach unten, diagonal …), kreisförmige und rechteckige einen **Ausgang** (Mitte oder eine Ecke). **Mischung** verschiebt die Stelle, an der beide Farben halb und halb gemischt sind.
 
 Verläufe mit mehr als zwei Farbstufen aus Visio-Zeichnungen bleiben erhalten; das Fenster zeigt dann die Zahl der Stufen.
+
+### So geht's: Eine Fläche schraffieren
+
+1. Markiere ein oder mehrere Shapes und klappe im Format-Fenster **Füllung** auf.
+2. Wähle bei **Muster** eines aus der Liste. Oben stehen die Schraffuren und Punkte, wie Visio sie kennt, darunter technische Schraffuren: Stahl, Leichtmetall, Mauerwerk, Ziegelverband, Beton, Stahlbeton, Erdreich, Sand, Kies, Dämmung weich und hart, Holz, Glas, Rasen und Wasser.
+3. Stelle bei Bedarf **Musterfarbe**, **Hintergrund**, **Abstand** und **Winkel** ein.
+
+Der **Abstand** gilt auf dem Papier: Machst du das Shape größer, kommen Linien dazu, das Muster wird nicht gestreckt. Mit dem Shape dreht sich auch das Muster; der **Winkel** dreht es zusätzlich, gegen den Uhrzeigersinn. Muster und Farbverlauf schließen sich aus: Wählst du das eine, entfällt das andere. **Kein** nimmt das Muster wieder weg.
+
+Weit herausgezoomt, wenn die Linien auf dem Bildschirm ineinanderlaufen würden, zeigt ShapePilot die Fläche als hellen Ton in der Musterfarbe. Im PDF und im Druck stehen immer die einzelnen Linien.
+
+> **Technische Schraffuren** sind den üblichen Darstellungen nachempfunden. Verlangt ein Auftraggeber die Schraffuren einer bestimmten Norm, vergleiche sie vorher mit dieser.
 
 ### Linie
 

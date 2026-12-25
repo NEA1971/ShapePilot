@@ -94,7 +94,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("para.middle", "Setzt den Text in die Mitte des Textblocks.", "Puts the text in the middle of the text block."),
     ("para.bottom", "Setzt den Text an den unteren Rand des Textblocks.", "Puts the text at the bottom of the text block."),
     // Format
-    ("format.fill", "Öffnet die Füllung im Format-Fenster: Farbe, Farbverlauf, Transparenz.", "Opens the fill in the format window: colour, gradient, transparency."),
+    ("format.fill", "Öffnet die Füllung im Format-Fenster: Farbe, Muster, Farbverlauf, Transparenz.", "Opens the fill in the format window: colour, pattern, gradient, transparency."),
     ("format.line", "Öffnet die Linie im Format-Fenster: Farbe, Breite, Linienart, Linienenden.", "Opens the line in the format window: colour, weight, dash, line ends."),
     ("format.fill_color", "Setzt die Füllfarbe der markierten Shapes.", "Sets the fill colour of the selected shapes."),
     ("format.line_color", "Setzt die Linienfarbe der markierten Shapes.", "Sets the line colour of the selected shapes."),
@@ -273,6 +273,11 @@ pub fn describe(lang: crate::Lang, id: &str) -> &'static str {
 
 /// Longer explanations for the commands that need more than one sentence (German, English).
 pub const LONG: &[(&str, &str, &str)] = &[
+    (
+        "format.fill",
+        "Unter „Füllung“ stehen Farbe, Muster, Farbverlauf und Transparenz der markierten Shapes.\n\nMuster sind Schraffuren, Gitter, Punkte und technische Schraffuren wie Beton oder Dämmung. Musterfarbe, Hintergrund (auch „Keine“), Abstand und Winkel sind einstellbar. Der Abstand gilt auf dem Papier und bleibt gleich, wenn du das Shape größer oder kleiner machst; gedreht wird das Muster mit dem Shape. Muster und Farbverlauf schließen sich aus.",
+        "\"Fill\" holds colour, pattern, gradient and transparency of the selected shapes.\n\nPatterns are hatches, grids, dots and technical hatches such as concrete or insulation. Pattern colour, background (also none), spacing and angle can be set. The spacing is that on paper and stays the same when you resize the shape; the pattern turns with the shape. Pattern and gradient exclude each other.",
+    ),
     (
         "file.protect",
         "Mit dem Kennwort zum Öffnen wird die Zeichnung samt Versionen verschlüsselt gespeichert; ohne Kennwort lässt sie sich nicht öffnen. Das Kennwort zum Schützen braucht es zum Abschalten des Zeichnungsschutzes, zum Ändern des Shape-Schutzes und zum Abschalten der Rollenprüfung. Gespeichert wird nur ein Prüfwert; ein vergessenes Kennwort lässt sich nicht wiederherstellen.",

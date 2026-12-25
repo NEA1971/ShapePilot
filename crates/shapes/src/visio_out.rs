@@ -351,6 +351,10 @@ fn arrow_size(s: EndSize) -> &'static str {
     }
 }
 
+/// The user cell with ShapePilot's own pattern, spacing and angle: Visio has only its own patterns
+/// and no spacing.
+pub const PATTERN_ROW: &str = "ShapePilotPattern";
+
 /// Line, fill and gradient cells (and the gradient section, returned separately).
 fn style_cells(o: &mut String, st: &Style, line_ends: bool, fill: bool) -> String {
     let mut sec = String::new();
@@ -368,6 +372,19 @@ fn style_cells(o: &mut String, st: &Style, line_ends: bool, fill: bool) -> Strin
         cell(o, "BeginArrowSize", arrow_size(st.begin.size));
         cell(o, "EndArrow", arrow(st.end.kind));
         cell(o, "EndArrowSize", arrow_size(st.end.size));
+    }
+    if let Some(p) = st.pattern.as_ref().filter(|_| fill) {
+        let t = num(f64::from(st.transparency.min(100)) / 100.0);
+        cell(o, "FillForegnd", &hex(p.color));
+        cell(o, "FillBkgnd", &hex(st.fill.unwrap_or(crate::style::WHITE)));
+        cell(o, "FillPattern", &p.visio().to_string());
+        cell(o, "FillForegndTrans", &t);
+        cell(o, "FillBkgndTrans", if st.fill.is_some() { &t } else { "1" });
+        cell(o, "FillGradientEnabled", "0");
+        if p.kind != crate::pattern::CUSTOM && crate::pattern::Pattern::from_visio(i64::from(p.visio()), p.color).as_ref() != Some(p) {
+            let _ = write!(sec, "<Section N='User'><Row N='{PATTERN_ROW}'><Cell N='Value' V='{}' U='STR'/><Cell N='Prompt' V=''/></Row></Section>", esc(&p.code()));
+        }
+        return sec;
     }
     match st.fill.filter(|_| fill) {
         Some(c) => {
@@ -1066,7 +1083,7 @@ fn glue_formula(w: &PageW<'_, '_>, s: &Shape, g: &Glue) -> Option<(String, Strin
 /// ellipses, everything else as the points of its outline.
 fn geometry(w: &PageW<'_, '_>, s: &Shape, pts: &[P], w_mm: f64, h_mm: f64, closed: bool, one_d: bool) -> String {
     let mut g = String::from("<Section N='Geometry' IX='0'>");
-    cell(&mut g, "NoFill", if closed && s.style.fill.is_some() && !one_d { "0" } else { "1" });
+    cell(&mut g, "NoFill", if closed && s.style.filled() && !one_d { "0" } else { "1" });
     cell(&mut g, "NoLine", if s.style.line.is_some() { "0" } else { "1" });
     cell(&mut g, "NoShow", "0");
     cell(&mut g, "NoSnap", "0");

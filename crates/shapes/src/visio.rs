@@ -910,22 +910,32 @@ fn style_of(doc: &Doc, el: &Node) -> Style {
     }
     let fp = num(doc.cell(el, "FillPattern", "FillStyle"), 1.0);
     let mut fill = doc.color(doc.cell(el, "FillForegnd", "FillStyle")).unwrap_or([255, 255, 255]);
+    let mut no_back = false;
     if num(doc.cell(el, "FillGradientEnabled", "FillStyle"), 0.0) > 0.5
         && let Some(g) = gradient_of(doc, el)
     {
         fill = g.stops.first().map_or(fill, |st| st.color);
         s.gradient = Some(g);
     }
-    // Patterns are not drawn yet: a light tint of the pattern's colour over its background instead
-    // of a solid area (24 hatches, then Visio's old gradients).
-    if fp > 1.5 && s.gradient.is_none() {
+    // Patterns 2–24: lines and dots in the foreground colour over the background colour.
+    if s.gradient.is_none()
+        && let Some(p) = crate::pattern::Pattern::from_visio(fp as i64, fill)
+    {
+        // Our own pattern, its spacing and angle come along in a user cell (while the number is
+        // the one written with it).
+        let own = section(el, "User").and_then(|u| u.all("Row").find(|r| r.attr("N") == Some(crate::visio_out::PATTERN_ROW))).and_then(|r| own_cell(r, "Value"));
+        let own = own.and_then(|c| crate::pattern::Pattern::from_code(c, fill)).filter(|o| o.visio() == p.visio());
+        s.pattern = Some(own.unwrap_or(p));
+        fill = doc.color(doc.cell(el, "FillBkgnd", "FillStyle")).unwrap_or([255, 255, 255]);
+        no_back = num(doc.cell(el, "FillBkgndTrans", "FillStyle"), 0.0) > 0.99;
+    } else if fp > 1.5 && s.gradient.is_none() {
+        // Visio's old gradients: both colours mixed.
         let back = doc.color(doc.cell(el, "FillBkgnd", "FillStyle")).unwrap_or([255, 255, 255]);
-        let part = if fp > 24.5 { 0.5 } else { 0.2 };
         for (c, b) in fill.iter_mut().zip(back) {
-            *c = (f64::from(*c) * part + f64::from(b) * (1.0 - part)).round() as u8;
+            *c = ((f64::from(*c) + f64::from(b)) / 2.0).round() as u8;
         }
     }
-    s.fill = (fp > 0.0).then_some(fill);
+    s.fill = (fp > 0.0 && !no_back).then_some(fill);
     s.transparency = (num(doc.cell(el, "FillForegndTrans", "FillStyle"), 0.0).clamp(0.0, 1.0) * 100.0).round() as u8;
     s.begin = line_end(num(doc.cell(el, "BeginArrow", "LineStyle"), 0.0), num(doc.cell(el, "BeginArrowSize", "LineStyle"), 2.0));
     s.end = line_end(num(doc.cell(el, "EndArrow", "LineStyle"), 0.0), num(doc.cell(el, "EndArrowSize", "LineStyle"), 2.0));
@@ -1162,12 +1172,12 @@ fn text_of(el: &Node) -> String {
 fn piece(cx: &mut Ctx, pts: &[P], closed: bool, ellipse: Option<(P, P, P)>, style: &Style, fill: bool, line: bool) -> Option<Shape> {
     let mut st = style.clone();
     if !fill || !closed {
-        st.fill = None;
+        st.clear_fill();
     }
     if !line {
         st.line = None;
     }
-    if st.fill.is_none() && st.line.is_none() {
+    if !st.filled() && st.line.is_none() {
         return None;
     }
     if !closed {
@@ -1259,7 +1269,7 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
         let crop = if iw > 1e-9 && ih > 1e-9 { [(-ox / iw).max(0.0), (-oy / ih).max(0.0), ((ox + iw - w) / iw).max(0.0), ((oy + ih - h) / ih).max(0.0)] } else { [0.0; 4] };
         let px = crate::media::get(&mid).and_then(|b| crate::media::dims(&b)).unwrap_or((0, 0));
         s.image = Some(crate::media::Picture { id: mid, px, crop });
-        s.style = Style { fill: None, line: None, ..style.clone() };
+        s.style = Style { line: None, ..style.for_text() };
         own.push(s);
     } else if el.attr("Type") == Some("Foreign") {
         let fmt = foreign_format(el);
@@ -1345,7 +1355,7 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
             }
         }
     }
-    let filled = own.iter().any(|s| s.style.fill.is_some());
+    let filled = own.iter().any(|s| s.style.filled());
     let mut kids: Vec<Shape> = Vec::new();
     if let Some(list) = el.first("Shapes") {
         for k in list.all("Shape") {
@@ -1366,7 +1376,7 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
             let (y0, y1) = (c.iter().map(|q| q.1).fold(f64::INFINITY, f64::min), c.iter().map(|q| q.1).fold(f64::NEG_INFINITY, f64::max));
             let id = cx.id();
             let mut t = Shape::from_drag(id, Kind::Text, (x0, y0), (x1.max(x0 + 0.1), y1.max(y0 + 0.1)));
-            t.style = Style { fill: None, line: None, ..style.clone() };
+            t.style = Style { line: None, ..style.for_text() };
             t
         }
         0 => return None,
@@ -1383,7 +1393,7 @@ fn convert(cx: &mut Ctx, el: &Node, parent: &Xf, depth: usize) -> Option<Shape> 
         // Without the last digits' noise, which would make -180° of 180°.
         s.angle = crate::shapes::norm_angle(((s.angle + turn) * 1e7).round() / 1e7);
     }
-    if num(cx.doc.cell(el, "FillPattern", "FillStyle"), 1.0) > 1.5 && style.fill.is_some() && style.gradient.is_none() && filled {
+    if num(cx.doc.cell(el, "FillPattern", "FillStyle"), 1.0) > 1.5 && style.pattern.is_none() && style.fill.is_some() && style.gradient.is_none() && filled {
         cx.patterns += 1;
     }
     if !text.trim().is_empty() {
@@ -2197,12 +2207,19 @@ mod tests {
     }
 
     #[test]
-    fn a_hatch_becomes_a_light_fill_and_a_mirrored_shape_is_no_half_turn() {
+    fn a_hatch_stays_one_and_a_mirrored_shape_is_no_half_turn() {
         let d = std::f64::consts::PI;
         let m = |deg: f64, fx: f64| { let (s, c) = (deg * d / 180.0).sin_cos(); Xf([c * fx, s * fx, -s, c, 0.0, 0.0]) };
         assert!((m(30.0, 1.0).turn() - 30.0).abs() < 1e-9 && (m(30.0, -1.0).turn() - 30.0).abs() < 1e-9 && m(0.0, -1.0).turn() == 0.0);
         let el = parse_xml("<Shape ID='1'><Cell N='FillPattern' V='3'/><Cell N='FillForegnd' V='#000000'/><Cell N='FillBkgnd' V='#FFFFFF'/></Shape>").unwrap_or_default();
-        assert_eq!(style_of(&Doc::new(None), &el).fill, Some([204, 204, 204]));
+        let st = style_of(&Doc::new(None), &el);
+        assert_eq!((st.fill, st.pattern.as_ref().map(|p| (p.kind.as_str(), p.color))), (Some([255, 255, 255]), Some(("cross", [0, 0, 0]))));
+        let el = parse_xml("<Shape ID='1'><Cell N='FillPattern' V='7'/><Cell N='FillForegnd' V='#FF0000'/><Cell N='FillBkgndTrans' V='1'/></Shape>").unwrap_or_default();
+        let st = style_of(&Doc::new(None), &el);
+        assert_eq!((st.fill, st.pattern.map(|p| (p.kind, p.color))), (None, Some(("vertical".to_string(), [255, 0, 0]))));
+        // One of Visio's old gradients: mixed.
+        let el = parse_xml("<Shape ID='1'><Cell N='FillPattern' V='30'/><Cell N='FillForegnd' V='#000000'/><Cell N='FillBkgnd' V='#FFFFFF'/></Shape>").unwrap_or_default();
+        assert_eq!(style_of(&Doc::new(None), &el).fill, Some([128, 128, 128]));
     }
 
     #[test]

@@ -1677,6 +1677,7 @@ impl ShapeApp {
                         s.viewport = None;
                         s.style.fill = None;
                         s.style.gradient = None;
+                        s.style.pattern = None;
                         if let Some((bytes, px)) = png
                             && let Some(id) = crate::media::put(bytes)
                         {

@@ -73,6 +73,7 @@ pub mod i18n;
 mod shipped;
 pub mod icons;
 pub use cadcraft_shapes::page;
+pub use cadcraft_shapes::pattern;
 pub use cadcraft_shapes::rich;
 pub use cadcraft_shapes::sheet;
 pub use cadcraft_shapes::route;

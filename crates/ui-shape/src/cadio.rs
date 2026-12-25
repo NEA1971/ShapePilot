@@ -233,7 +233,7 @@ impl ShapeApp {
             };
             let mut s = Shape::from_drag(0, Kind::Rect, (o.at.0 - pic.w / 2.0, o.at.1 - pic.h / 2.0), (o.at.0 + pic.w / 2.0, o.at.1 + pic.h / 2.0));
             s.image = Some(media::Picture::new(&id, px));
-            s.style = crate::style::Style { fill: None, line: None, gradient: None, ..self.default_style.clone() };
+            s.style = crate::style::Style { fill: None, line: None, gradient: None, pattern: None, ..self.default_style.clone() };
             s.name = Some(stem);
             let mut v = vec![s];
             self.remember();

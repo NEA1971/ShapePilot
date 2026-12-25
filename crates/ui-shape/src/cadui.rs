@@ -208,7 +208,7 @@ impl ShapeApp {
                 let mut plan = Plan { change: parts.next().into_iter().collect(), new: parts.collect(), moved: t.moved, ..Plan::default() };
                 if tool == CadTool::Trim {
                     plan.cut = t.piece;
-                    let lost = t.opened && (!s.text.trim().is_empty() || s.style.fill.is_some());
+                    let lost = t.opened && (!s.text.trim().is_empty() || s.style.filled());
                     plan.note = lost.then_some("cad.opened");
                 } else {
                     plan.add = t.piece;

@@ -1351,6 +1351,7 @@ impl ShapeApp {
                 let mut edge = shown.clone();
                 edge.style.fill = None;
                 edge.style.gradient = None;
+                edge.style.pattern = None;
                 edge.text.clear();
                 crate::format::paint_shape_jumping(painter, &edge, &to, zoom, &self.fonts, false, false, None);
             }

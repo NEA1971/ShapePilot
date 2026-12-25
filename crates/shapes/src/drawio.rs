@@ -867,8 +867,38 @@ fn apply_style(s: &mut Shape, st: &Sty, short: f64, edge: bool) {
     if !edge {
         match st.color("fillColor") {
             Some(c) => s.style.fill = c,
-            None if s.style.fill.is_some() => s.style.fill = Some(crate::style::WHITE),
+            None if s.style.filled() => s.style.fill = Some(crate::style::WHITE),
             None => {}
+        }
+    }
+    if !edge && let Some(color) = s.style.fill {
+        // Hatches: the fill colour is that of the lines, there is no background. Our own files say
+        // more in a key draw.io leaves alone.
+        let kind = match st.get("fillStyle") {
+            Some("hatch" | "hachure" | "dashed" | "zigzag" | "zigzag-line") => Some("horizontal"),
+            Some("cross-hatch") => Some("cross"),
+            Some("dots") => Some("dots_grid"),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            let own = st.get("shapepilotPattern").and_then(|v| v.rsplit_once('/')).and_then(|(code, back)| Some((crate::pattern::Pattern::from_code(code, color)?, crate::style::from_hex(back))));
+            (s.style.pattern, s.style.fill) = match own {
+                Some((p, back)) => (Some(p), back),
+                None => {
+                    let gap = st.num("hachureGap").filter(|g| *g > 0.0).unwrap_or(if st.on("sketch") { 4.0 } else { 10.0 }).max(1.0);
+                    let turn = if kind == "dots_grid" { 0.0 } else { -st.num("hachureAngle").unwrap_or(-45.0) };
+                    let (kind, turn) = match (kind, turn.rem_euclid(180.0)) {
+                        ("horizontal", t) if (t - 45.0).abs() < 4.5 => ("diag_up", 0.0),
+                        ("horizontal", t) if (t - 135.0).abs() < 4.5 => ("diag_down", 0.0),
+                        ("horizontal", t) if (t - 90.0).abs() < 0.5 => ("vertical", 0.0),
+                        ("cross", t) if (t.rem_euclid(90.0) - 45.0).abs() < 4.5 => ("diag_cross", 0.0),
+                        ("cross", t) if t.rem_euclid(90.0) < 0.5 => ("cross", 0.0),
+                        k => k,
+                    };
+                    let mut p = crate::pattern::Pattern { color, spacing: gap * K, angle: turn, ..crate::pattern::Pattern::new(kind) };
+                    (p.sanitize().then_some(p), None)
+                }
+            };
         }
     }
     match st.color("strokeColor") {
@@ -1186,6 +1216,29 @@ fn style_line(s: &Shape, st: &mut String) {
 }
 
 fn style_fill(s: &Shape, st: &mut String) {
+    if let Some(p) = &s.style.pattern {
+        // The nearest of draw.io's hatches, spacing and angle as they are; ours to find it again.
+        let (kind, angle) = match p.visio() {
+            8..=12 | 17 | 18 => ("dots", p.angle),
+            3 | 23 => ("cross-hatch", 0.0),
+            4 | 24 => ("cross-hatch", 45.0),
+            6 | 13 | 19 => ("hatch", 0.0),
+            7 | 14 | 20 => ("hatch", 90.0),
+            5 | 15 | 21 => ("hatch", 135.0),
+            _ => ("hatch", 45.0),
+        };
+        // Plain lines at an angle of their own keep it.
+        let angle = p.families().first().filter(|f| f.dashes.is_empty()).map_or(angle, |f| f.angle + p.angle);
+        let back = s.style.fill.map_or_else(|| "none".to_string(), |c| hex(c).to_string());
+        st.push_str(&format!("fillColor={};fillStyle={kind};hachureGap={};hachureAngle={};fillWeight={};", hex(p.color), f((p.spacing / K).max(1.0)), f(-angle), f(p.weight() / K)));
+        if p.kind != crate::pattern::CUSTOM {
+            st.push_str(&format!("shapepilotPattern={}/{back};", p.code()));
+        }
+        if s.style.transparency > 0 {
+            st.push_str(&format!("fillOpacity={};", 100 - u32::from(s.style.transparency.min(100))));
+        }
+        return;
+    }
     match s.style.fill {
         Some(c) => st.push_str(&format!("fillColor={};", hex(c))),
         None => st.push_str("fillColor=none;"),

@@ -146,6 +146,7 @@ impl ShapeApp {
         s.style = self.default_style.clone();
         s.style.fill = None;
         s.style.gradient = None;
+        s.style.pattern = None;
         s.viewport = Some(Viewport { view: id, ..Viewport::default() });
         s.lock.aspect = true;
         s.lock.rotate = true;

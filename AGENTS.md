@@ -74,5 +74,9 @@ and order; requirements per version live outside this repository.
   (`objects.rs`), edges, boxes around shapes and helper lines ("Shape-Erweiterungen") from `crates/ui-shape/src/snapext.rs`.
   A connector end glued to a place without a connection point is `Glue::at` (parts of half the size; `edge` keeps it on the
   outline); Visio gets connection points for them (`glue::places_as_points`). Every switch shown has an effect.
+- Fill patterns (1.22.7): `crates/shapes/src/pattern.rs` (`Style::pattern`; the list `DEFS` as families of lines, `pieces` cuts them at
+  outline and holes, Visio's numbers, the code kept in Visio and draw.io files). `Style::fill` is then the background, `Style::filled`
+  tells whether an area shows anything, `clear_fill` empties it. Drawn by `fill_pattern` in `format.rs` (a tint when too fine for the
+  screen, always lines in PDF and print). Snap & Glue in the settings window are `Settings::snap`, taken over with OK or Apply.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

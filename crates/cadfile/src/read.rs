@@ -8,11 +8,13 @@ use cadcraft_color::{Color, Rgb as CRgb};
 use cadcraft_doc::{
     self as cdoc, Common, DimKind as CDim, Dimension, Drawing, Entity, EntityKind, HAlign as CH, Insert, Lineweight, MText, Space, Text, VAlign as CV,
 };
+use cadcraft_doc::library;
 use cadcraft_geom::{Bounds2, Ellipse as GEllipse, Mat3, Polyline, Vec2};
 use cadcraft_render as render;
 use cadcraft_shapes::dim::{self, Anchor, Dim, DimKind, DimStyle, Env};
 use cadcraft_shapes::ops::{self, Op};
 use cadcraft_shapes::page::Unit;
+use cadcraft_shapes::pattern::{self, Family, Pattern};
 use cadcraft_shapes::shapes::{DataField, Kind, P, Shape};
 use cadcraft_shapes::style::{BLACK, Dash, HAlign, MM_PER_PT, Rgb, Seg, Style, TextStyle, VAlign};
 use cadcraft_shapes::vecpic::{Piece, VecPic};
@@ -281,6 +283,39 @@ struct Ctx {
     depth: usize,
 }
 
+/// The colour behind a pattern as AutoCAD keeps it: true colour or an index.
+fn ground(e: &Common) -> Option<Color> {
+    let at = e.xdata.iter().position(|t| t.code == 1001 && t.value.trim().eq_ignore_ascii_case(crate::HATCH_BACK))?;
+    let v = e.xdata.get(at + 1).filter(|t| t.code == 1071)?.value.trim().parse::<i32>().ok()?.cast_unsigned();
+    let [kind, r, g, b] = v.to_be_bytes();
+    match kind {
+        0xC2 => Some(Color::True(CRgb(r, g, b))),
+        0xC3 if b > 0 => Some(Color::Index(b)),
+        _ => None,
+    }
+}
+
+/// The lines of a hatch's pattern on the page (mm).
+struct Lines {
+    /// One of ShapePilot's own patterns.
+    own: Option<Pattern>,
+    families: Vec<Family>,
+    name: String,
+    color: Rgb,
+    back: Option<Rgb>,
+}
+
+impl Lines {
+    /// The pattern for a shape with its middle at `pin`.
+    fn at(&self, pin: P) -> Option<Pattern> {
+        if let Some(p) = &self.own {
+            return Some(p.clone());
+        }
+        let f = self.families.iter().map(|f| Family { origin: (f.origin.0 - pin.0, f.origin.1 - pin.1), ..f.clone() }).collect();
+        Pattern::from_lines(&self.name, f, self.color)
+    }
+}
+
 struct Conv<'a> {
     d: &'a Drawing,
     o: &'a Opts,
@@ -499,7 +534,14 @@ impl Conv<'_> {
             }
             EntityKind::Insert(i) => self.insert(i, e, ctx, out),
             EntityKind::Dimension(dm) => self.dimension(dm, e, ctx, out),
-            EntityKind::Hatch(h) if h.solid || h.gradient.is_some() => self.solid_hatch(h, e, ctx, out),
+            EntityKind::Hatch(h) if h.solid || h.gradient.is_some() => self.hatch(h, None, e, ctx, out),
+            EntityKind::Hatch(h) => match self.pattern(h, e, ctx) {
+                Some(p) => self.hatch(h, Some(&p), e, ctx, out),
+                None => {
+                    let e = e.clone();
+                    self.group(None, &e, ctx, out, |c, v| c.drawn(&e, ctx, v));
+                }
+            },
             EntityKind::Solid(s) | EntityKind::Trace(s) => {
                 let c = &s.corners;
                 let st = self.style(com, ctx);
@@ -531,7 +573,7 @@ impl Conv<'_> {
             }),
             EntityKind::Table(t) => self.group(None, e, ctx, out, |c, v| c.table(t, com, ctx, v)),
             EntityKind::Tolerance(t) => self.group(None, e, ctx, out, |c, v| c.tolerance(t, com, ctx, v)),
-            EntityKind::Leader(_) | EntityKind::MLine(_) | EntityKind::Hatch(_) | EntityKind::Face3d(_) | EntityKind::PolyfaceMesh(_) => {
+            EntityKind::Leader(_) | EntityKind::MLine(_) | EntityKind::Face3d(_) | EntityKind::PolyfaceMesh(_) => {
                 self.group(None, e, ctx, out, |c, v| c.drawn(e, ctx, v));
             }
             EntityKind::Viewport(_) => {}
@@ -613,10 +655,47 @@ impl Conv<'_> {
         }
     }
 
-    fn solid_hatch(&mut self, h: &cdoc::Hatch, e: &Entity, ctx: &Ctx, out: &mut Vec<Shape>) {
+    /// The pattern of a hatch: its lines on the page, its colour and that of the ground between.
+    fn pattern(&self, h: &cdoc::Hatch, e: &Entity, ctx: &Ctx) -> Option<Lines> {
+        ctx.m.similarity_scale()?;
+        let layer = self.layer_name(&e.common, ctx);
+        let mut k = EntityKind::Hatch(h.clone());
+        k.transform(&ctx.m);
+        let EntityKind::Hatch(h) = k else { return None };
+        let lines = if h.pattern_lines.is_empty() { library::pattern_for(self.d, &h.pattern)?.lines } else { h.pattern_lines.clone() };
+        // More than a pattern keeps: as lines are drawn.
+        if lines.is_empty() || lines.len() > 64 || lines.iter().any(|l| l.dashes.len() > 32) {
+            return None;
+        }
+        let k = library::effective_hatch_pattern_scale(h.scale) * self.o.k;
+        let turn = h.angle.to_degrees();
+        // One of ours, not mirrored.
+        let own = h.pattern.strip_prefix("SP_").map(str::to_ascii_lowercase).filter(|n| pattern::def_of(n).is_some()).map(|n| Pattern { spacing: k, angle: turn, ..Pattern::new(&n) });
+        let own = own.filter(|p| {
+            let f = p.families();
+            f.len() == lines.len() && f.iter().zip(&lines).all(|(a, b)| ((a.angle - b.angle + 180.0).rem_euclid(360.0) - 180.0).abs() < 0.01 && (a.delta.1 - b.delta.1).abs() < 0.01)
+        });
+        let families = lines
+            .iter()
+            .map(|l| Family {
+                angle: l.angle + turn,
+                origin: self.pt(h.origin + Vec2::new(l.origin.0, l.origin.1).rotate(h.angle) * library::effective_hatch_pattern_scale(h.scale)),
+                delta: (l.delta.0 * k, l.delta.1 * k),
+                dashes: l.dashes.iter().map(|d| d * k).collect(),
+            })
+            .collect();
+        let color = self.style(&e.common, ctx).line?;
+        let p = Lines { own: own.map(|p| Pattern { color, ..p }), families, name: h.pattern.clone(), color, back: h.background.or_else(|| ground(&e.common)).map(|b| self.rgb(b, &layer, ctx)) };
+        p.at((0.0, 0.0)).is_some().then_some(p)
+    }
+
+    /// The area of a hatch, filled or with `lines`.
+    fn hatch(&mut self, h: &cdoc::Hatch, lines: Option<&Lines>, e: &Entity, ctx: &Ctx, out: &mut Vec<Shape>) {
         let layer = self.layer_name(&e.common, ctx);
         let st = self.style(&e.common, ctx);
         let fill = h.gradient.as_ref().map_or(st.line, |g| Some(self.rgb(g.color1, &layer, ctx)));
+        let fill = lines.map_or(fill, |l| l.back);
+        let look = |s: &Shape, st: &Style| Style { pattern: lines.and_then(|l| l.at(s.pin)), ..st.clone() };
         let st = Style { fill, line: None, ..st };
         let rings: Vec<Vec<P>> = h
             .loops
@@ -635,14 +714,18 @@ impl Conv<'_> {
             return;
         }
         if let [r] = rings.as_slice() {
-            self.put(Shape::poly(0, r, true), st, &e.common, ctx, out);
+            let s = Shape::poly(0, r, true);
+            let st = look(&s, &st);
+            self.put(s, st, &e.common, ctx, out);
             return;
         }
         // Covered an odd number of times: islands stay open.
         let areas = ops::boolean(Op::Combine, &rings.into_iter().map(|r| vec![r]).collect::<Vec<_>>());
         self.group(None, e, ctx, out, |c, v| {
             for a in areas {
-                c.put(Shape::poly_with_holes(0, &a.outer, &a.holes), st.clone(), &e.common, ctx, v);
+                let s = Shape::poly_with_holes(0, &a.outer, &a.holes);
+                let st = look(&s, &st);
+                c.put(s, st, &e.common, ctx, v);
             }
         });
     }

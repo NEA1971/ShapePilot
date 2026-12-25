@@ -242,7 +242,7 @@ impl ShapeApp {
         }
         // Pieces of one area may be united on their own.
         let enough = rs.len() >= 2 || (from_lines > 0 && op.is_some() && !rs.is_empty());
-        let line_look = lines.iter().find(|s| s.style.fill.is_some()).or(lines.first()).copied();
+        let line_look = lines.iter().find(|s| s.style.filled()).or(lines.first()).copied();
         let first = if lines_first { line_look } else { ops_in.first().copied() };
         let (true, Some(first)) = (enough, first) else {
             self.set_status(self.t(if lines_open { "ops.lines_open" } else { "ops.need_two" }));

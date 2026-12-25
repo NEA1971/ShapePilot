@@ -7,7 +7,7 @@ use egui::{Color32, CursorIcon, FontId, Pos2, RichText, Sense, Shape as EShape, 
 use crate::fonts::FontStore;
 use crate::shapes::{self, Kind, Shape};
 use crate::style::{self, Dash, EndKind, EndSize, GradKind, HAlign, LineCap, Mark, Rgb, Seg, Shadow, Style, VAlign};
-use crate::{ShapeApp, tr};
+use crate::{Lang, ShapeApp, pattern, tr};
 
 /// Most recent colours kept.
 const RECENT: usize = 8;
@@ -24,6 +24,8 @@ pub enum Target {
     TextBg,
     /// The end colour of a fill gradient.
     Gradient,
+    /// The lines of a fill pattern.
+    Pattern,
     /// The shadow colour.
     Shadow,
     /// Colours of the page settings (Einstellungen › Zeichnung): grid, major grid lines,
@@ -44,6 +46,7 @@ impl Target {
             Target::Text => Some(s.text.color),
             Target::TextBg => s.text.bg,
             Target::Gradient => s.gradient.as_ref().map(style::Gradient::end_color),
+            Target::Pattern => s.pattern.as_ref().map(|p| p.color),
             Target::Shadow => s.shadow.as_ref().map(|x| x.color),
             Target::Grid | Target::GridMajor | Target::CLines | Target::Layer => None,
         }
@@ -78,6 +81,11 @@ impl Target {
                 Some(c) => s.gradient.get_or_insert_with(|| style::Gradient::two(s.fill.unwrap_or(style::WHITE), c)).set_end_color(c),
                 None => s.gradient = None,
             },
+            Target::Pattern => {
+                if let (Some(p), Some(c)) = (&mut s.pattern, c) {
+                    p.color = c;
+                }
+            }
             Target::Shadow => {
                 if let (Some(sh), Some(c)) = (&mut s.shadow, c) {
                     sh.color = c;
@@ -588,7 +596,7 @@ fn paint_shadow(painter: &egui::Painter, s: &Shape, sh: &Shadow, to: &impl Fn(sh
             }
             continue;
         }
-        if st.fill.is_some() || m.image.is_some() {
+        if st.filled() || m.image.is_some() {
             fill_polygon(painter, &pts, col, exact);
         }
         if st.line.is_some() {
@@ -697,6 +705,7 @@ pub(crate) fn paint_shape_jumping(painter: &egui::Painter, s: &Shape, to: &impl 
                     let one: Vec<Pos2> = crate::ops::bridged(&outline, &holes).into_iter().map(to).collect();
                     fill_polygon(painter, &one, color(c, st.fill_alpha()), exact);
                 }
+                fill_pattern(painter, s, &outline, &holes, to, zoom, exact);
                 if let Some(c) = st.line {
                     stroke_path(painter, pts.clone(), true, Stroke::new(w_px, color(c, 255)), &look, [false; 2]);
                     for h in &holes {
@@ -705,10 +714,13 @@ pub(crate) fn paint_shape_jumping(painter: &egui::Painter, s: &Shape, to: &impl 
                 }
             } else if let Some(pic) = &s.image {
                 paint_picture(painter, s, pic, to, exact);
-            } else if let Some(c) = st.fill {
-                if st.gradient.is_none() || !gradient_fill(painter, s, &outline, to, if exact { GRADIENT_STEP_EXACT } else { GRADIENT_STEP }) {
+            } else {
+                if let Some(c) = st.fill
+                    && (st.gradient.is_none() || !gradient_fill(painter, s, &outline, to, if exact { GRADIENT_STEP_EXACT } else { GRADIENT_STEP }))
+                {
                     fill_polygon(painter, &pts, color(c, st.fill_alpha()), exact);
                 }
+                fill_pattern(painter, s, &outline, &[], to, zoom, exact);
             }
             if holes.is_empty()
                 && let Some(c) = st.line
@@ -721,6 +733,85 @@ pub(crate) fn paint_shape_jumping(painter: &egui::Painter, s: &Shape, to: &impl 
         crate::richtext::paint_text(painter, s, to, zoom, fonts);
     }
     crate::richtext::mark_shape_links(painter, s, to);
+}
+
+/// Closer than this on the screen (pixels) a pattern is a tint.
+const PATTERN_MIN: f32 = 2.5;
+
+/// The pattern of a shape over its fill: lines and dots cut off at the outline and the holes. On the
+/// screen a tint of its colour when they would lie too close to tell apart.
+fn fill_pattern(painter: &egui::Painter, s: &Shape, outline: &[shapes::P], holes: &[Vec<shapes::P>], to: &impl Fn(shapes::P) -> Pos2, zoom: f32, exact: bool) {
+    let Some(p) = &s.style.pattern else { return };
+    let alpha = s.style.fill_alpha();
+    let near = p.families().iter().map(|f| if f.dashes.iter().any(|d| *d > 0.0) || f.dashes.is_empty() { f.delta.1.abs() } else { f.delta.0.hypot(f.delta.1) }).fold(f64::INFINITY, f64::min) as f32 * p.spacing as f32 * zoom;
+    let pieces = (exact || near >= PATTERN_MIN)
+        .then(|| {
+            let rings: Vec<Vec<shapes::P>> = std::iter::once(outline).chain(holes.iter().map(Vec::as_slice)).map(|r| r.iter().map(|q| s.to_local(*q)).collect()).collect();
+            // On the screen only what can be seen: its corners in the shape's box.
+            let view = (!exact).then(|| seen(painter.clip_rect().expand(4.0), s, to)).flatten();
+            p.pieces(&rings, view, if exact { 200_000 } else { 30_000 })
+        })
+        .flatten();
+    let Some(pieces) = pieces else {
+        let tint = color(p.color, (f64::from(alpha) * p.cover()).round() as u8);
+        let one: Vec<Pos2> = if holes.is_empty() { outline.iter().map(|q| to(*q)).collect() } else { crate::ops::bridged(outline, holes).into_iter().map(to).collect() };
+        fill_polygon(painter, &one, tint, exact);
+        return;
+    };
+    let w = p.weight() as f32 * zoom;
+    draw_pieces(painter, &pieces, w, color(p.color, alpha), exact, &|q| to(s.to_page(q)));
+}
+
+fn draw_pieces(painter: &egui::Painter, pieces: &[pattern::Piece], w: f32, col: Color32, exact: bool, to: &impl Fn(shapes::P) -> Pos2) {
+    let stroke = Stroke::new(if exact { w } else { w.max(1.0) }, col);
+    for x in pieces {
+        match x {
+            pattern::Piece::Line(a, b) => {
+                painter.line_segment([to(*a), to(*b)], stroke);
+            }
+            pattern::Piece::Dot(a) => {
+                painter.circle_filled(to(*a), if exact { w / 2.0 } else { (w / 2.0).max(0.8) }, col);
+            }
+        }
+    }
+}
+
+/// The screen area `r` in the box of `s`, from its middle: left, bottom, right, top.
+fn seen(r: egui::Rect, s: &Shape, to: &impl Fn(shapes::P) -> Pos2) -> Option<[f64; 4]> {
+    // `to` is a plain scale, turn and shift: three points tell it.
+    let at = |q: shapes::P| to(s.to_page(q));
+    let (o, x, y) = (at((0.0, 0.0)), at((10.0, 0.0)), at((0.0, 10.0)));
+    let (u, v) = ((x - o) / 10.0, (y - o) / 10.0);
+    let det = f64::from(u.x) * f64::from(v.y) - f64::from(u.y) * f64::from(v.x);
+    if !det.is_finite() || det.abs() < 1e-12 || !r.is_finite() {
+        return None;
+    }
+    let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for c in [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()] {
+        let d = c - o;
+        let l = ((f64::from(d.x) * f64::from(v.y) - f64::from(d.y) * f64::from(v.x)) / det, (f64::from(u.x) * f64::from(d.y) - f64::from(u.y) * f64::from(d.x)) / det);
+        b = [b[0].min(l.0), b[1].min(l.1), b[2].max(l.0), b[3].max(l.1)];
+    }
+    Some(b)
+}
+
+/// A small picture of a pattern (black on white), clickable.
+fn pattern_swatch(ui: &mut Ui, size: egui::Vec2, p: &pattern::Pattern) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    if ui.is_rect_visible(r) {
+        let painter = ui.painter_at(r);
+        painter.rect_filled(r, 0.0, Color32::WHITE);
+        // As large as on paper at about 100 %.
+        let z = 3.6f32;
+        let (w, h) = (f64::from(size.x / z) / 2.0, f64::from(size.y / z) / 2.0);
+        let ring = vec![(-w, -h), (w, -h), (w, h), (-w, h)];
+        let o = r.center();
+        if let Some(v) = p.pieces(&[ring], None, 2000) {
+            draw_pieces(&painter, &v, p.weight() as f32 * z, color(p.color, 255), false, &|q: shapes::P| pos2(o.x + q.0 as f32 * z, o.y - q.1 as f32 * z));
+        }
+        painter.rect_stroke(r, 0.0, Stroke::new(1.0, ui.visuals().weak_text_color()), egui::StrokeKind::Inside);
+    }
+    resp
 }
 
 /// Whether a polygon is convex (either turning direction).
@@ -1337,7 +1428,7 @@ impl ShapeApp {
         }
         if more {
             self.open_format(match target {
-                Target::Fill | Target::Gradient => 0,
+                Target::Fill | Target::Gradient | Target::Pattern => 0,
                 Target::Line => 1,
                 Target::Text | Target::TextBg => 2,
                 Target::Shadow => 3,
@@ -1348,6 +1439,73 @@ impl ShapeApp {
     }
 
     /// A colour button with its menu: no colour, palette, recent, custom colour, eyedropper.
+    /// Rows of the fill section for a pattern: kind, colour of its lines, spacing, angle.
+    fn pattern_rows(&mut self, ui: &mut Ui, st: &[&Style], ch: &mut Vec<Change>) {
+        let lang = self.lang;
+        let english = lang == Lang::En;
+        let now = common(st, |s| s.pattern.clone().map(|p| (p.kind.clone(), p.title(english))));
+        ui.label(tr(lang, "fmt.pattern"));
+        let shown = match &now {
+            Some(Some((_, t))) => t.as_str(),
+            Some(None) => tr(lang, "fmt.pat_none"),
+            None => "–",
+        };
+        egui::ComboBox::from_id_salt("fmt_pattern").width(170.0).height(420.0).selected_text(shown).show_ui(ui, |ui| {
+            let mut pick: Option<Option<&'static str>> = None;
+            if ui.selectable_label(now == Some(None), tr(lang, "fmt.pat_none")).clicked() {
+                pick = Some(None);
+            }
+            for technical in [false, true] {
+                ui.add_space(4.0);
+                ui.label(RichText::new(tr(lang, if technical { "fmt.pat_tech" } else { "fmt.pat_plain" })).small().weak());
+                for d in pattern::DEFS.iter().filter(|d| d.technical() == technical) {
+                    ui.horizontal(|ui| {
+                        let on = matches!(&now, Some(Some((k, _))) if k == d.id);
+                        let a = pattern_swatch(ui, vec2(52.0, 20.0), &pattern::Pattern::new(d.id)).clicked();
+                        let b = ui.selectable_label(on, if english { d.en } else { d.de }).clicked();
+                        if a || b {
+                            pick = Some(Some(d.id));
+                        }
+                    });
+                }
+            }
+            if let Some(k) = pick {
+                ch.push(Box::new(move |s: &mut Style| s.set_pattern(k)));
+                ui.close();
+            }
+        });
+        ui.end_row();
+        if !matches!(now, Some(Some(_))) && !(now.is_none() && st.iter().all(|s| s.pattern.is_some())) {
+            return;
+        }
+        ui.label(tr(lang, "fmt.pat_color"));
+        if let Some(Some(c)) = self.color_button(ui, Target::Pattern, common(st, |s| s.pattern.as_ref().map(|p| p.color)), false) {
+            ch.push(Box::new(move |s: &mut Style| Target::Pattern.set(s, Some(c))));
+        }
+        ui.end_row();
+        let first = st.iter().find_map(|s| s.pattern.clone()).unwrap_or_default();
+        ui.label(tr(lang, "fmt.pat_spacing"));
+        let mut v = first.spacing;
+        if ui.add(egui::DragValue::new(&mut v).range(0.1..=1000.0).speed(0.05).max_decimals(2).suffix(" mm")).on_hover_text(tr(lang, "fmt.pat_spacing_hint")).changed() {
+            ch.push(Box::new(move |s: &mut Style| {
+                if let Some(p) = &mut s.pattern {
+                    p.spacing = v;
+                }
+            }));
+        }
+        ui.end_row();
+        ui.label(tr(lang, "fmt.pat_angle"));
+        let mut a = first.angle;
+        if ui.add(egui::DragValue::new(&mut a).range(-360.0..=360.0).speed(1.0).max_decimals(1).suffix("°")).on_hover_text(tr(lang, "fmt.pat_angle_hint")).changed() {
+            ch.push(Box::new(move |s: &mut Style| {
+                if let Some(p) = &mut s.pattern {
+                    p.angle = a.rem_euclid(360.0);
+                }
+            }));
+        }
+        ui.end_row();
+    }
+
     /// Rows of the fill section for a colour gradient: kind, end colour, direction or origin.
     fn gradient_rows(&mut self, ui: &mut Ui, st: &[&Style], ch: &mut Vec<Change>) {
         let lang = self.lang;
@@ -1366,6 +1524,7 @@ impl ShapeApp {
                         Some(k) => {
                             let g = s.gradient.get_or_insert_with(|| style::Gradient::two(s.fill.unwrap_or(style::WHITE), style::from_hsv(210.0, 0.75, 0.8)));
                             g.kind = k;
+                            s.pattern = None;
                         }
                     }));
                 }
@@ -2086,7 +2245,8 @@ impl ShapeApp {
             }
             egui::CollapsingHeader::new(tr(lang, "fmt.fill")).id_salt("fmt_fill").default_open(false).open(force(0)).show(ui, |ui| {
                 egui::Grid::new("fmt_fill_g").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
-                    ui.label(tr(lang, "fmt.color"));
+                    let ground = st.iter().any(|s| s.pattern.is_some());
+                    ui.label(tr(lang, if ground { "fmt.pat_ground" } else { "fmt.color" }));
                     if let Some(c) = self.color_button(ui, Target::Fill, common(&st, |s| s.fill), true) {
                         ch.push(Box::new(move |s: &mut Style| s.fill = c));
                     }
@@ -2097,6 +2257,7 @@ impl ShapeApp {
                         ch.push(Box::new(move |s: &mut Style| s.transparency = t));
                     }
                     ui.end_row();
+                    self.pattern_rows(ui, &st, &mut ch);
                     self.gradient_rows(ui, &st, &mut ch);
                 });
             });

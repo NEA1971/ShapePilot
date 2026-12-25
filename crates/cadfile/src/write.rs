@@ -5,12 +5,14 @@ use std::sync::Arc;
 
 use cadcraft_color::{Color, Rgb as CRgb};
 use cadcraft_doc::{
-    self as cdoc, Attrib, Block, Common, DimKind as CDim, Dimension, Drawing, Entity, EntityKind, Hatch, HatchLoop, Insert, Lineweight, MText, Space,
+    self as cdoc, Attrib, Block, Common, DimKind as CDim, Dimension, Drawing, Entity, EntityKind, Hatch, HatchLoop, Insert, Lineweight, MText, RawTag, Space,
     Text, Transparency,
 };
+use cadcraft_doc::library::PatternLine;
 use cadcraft_geom::{PolyVertex, Vec2, Vec3};
 use cadcraft_shapes::cad;
 use cadcraft_shapes::dim::{self, Arrow, DimKind, DimStyle, Env};
+use cadcraft_shapes::pattern::{self, Pattern};
 use cadcraft_shapes::shapes::{Kind, P, Shape, arc_points, circle3};
 use cadcraft_shapes::sheet::Layers;
 use cadcraft_shapes::style::{Dash, HAlign, LineEnd, Mark, Rgb, Seg, Style, VAlign};
@@ -281,6 +283,9 @@ impl Out<'_> {
                 None => s.outline().into_iter().map(|p| PolyVertex::new(o.at(p))).collect(),
             }
         };
+        if let Some(p) = st.pattern.as_ref().filter(|_| !s.is_open() && s.link.is_none()) {
+            self.pattern(s, p, ring(self, s), out);
+        } else
         // White areas are paper here; on the dark screen of a CAD program they would glare.
         if !s.is_open()
             && s.link.is_none()
@@ -377,6 +382,46 @@ impl Out<'_> {
             [a, b] => out.push((c.clone(), EntityKind::Line(cdoc::Line { a: self.at3(*a), b: self.at3(*b) }))),
             v => out.push((c.clone(), polyline(v.iter().map(|p| PolyVertex::new(self.at(*p))).collect(), false))),
         }
+    }
+
+    /// A pattern as a hatch with its own lines, the fill colour as its background.
+    fn pattern(&mut self, s: &Shape, p: &Pattern, ring: Vec<PolyVertex>, out: &mut Vec<Item>) {
+        let mut c = self.common(s, p.color, &s.style);
+        c.linetype = "Continuous".into();
+        c.lineweight = weight(p.weight());
+        if s.style.transparency > 0 {
+            c.transparency = Transparency::Percent(s.style.transparency.min(90));
+        }
+        let name = if p.kind == pattern::CUSTOM { p.name.clone() } else { format!("SP_{}", p.kind) };
+        let name: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')).take(31).collect();
+        let lines = p.families().into_iter().map(|f| PatternLine { angle: f.angle, origin: f.origin, delta: f.delta, dashes: f.dashes }).collect();
+        let mut loops = vec![HatchLoop { vertices: ring, outer: true, boundary_flags: None, sources: Vec::new() }];
+        loops.extend(s.hole_paths().into_iter().map(|h| HatchLoop {
+            vertices: h.into_iter().map(|p| PolyVertex::new(self.at(p))).collect(),
+            outer: false,
+            boundary_flags: None,
+            sources: Vec::new(),
+        }));
+        let EntityKind::Hatch(h) = solid(loops) else { return };
+        let back = s.style.fill.filter(|f| *f != [255, 255, 255]);
+        if let Some(b) = back {
+            // Where AutoCAD keeps the colour behind a pattern.
+            let v = 0xC200_0000_u32 | u32::from(b[0]) << 16 | u32::from(b[1]) << 8 | u32::from(b[2]);
+            c.xdata = vec![RawTag { code: 1001, value: crate::HATCH_BACK.into() }, RawTag { code: 1071, value: v.cast_signed().to_string() }];
+        }
+        out.push((
+            c,
+            EntityKind::Hatch(Hatch {
+                pattern: if name.is_empty() { "SP_CUSTOM".into() } else { name.to_ascii_uppercase() },
+                solid: false,
+                scale: p.spacing * self.k,
+                angle: (p.angle + s.angle).rem_euclid(360.0).to_radians(),
+                origin: self.at(s.pin),
+                background: back.map(color),
+                pattern_lines: lines,
+                ..h
+            }),
+        ));
     }
 
     /// The sign at the end of a line.

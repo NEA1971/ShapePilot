@@ -385,6 +385,10 @@ pub struct Style {
     /// the fill colour).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gradient: Option<Gradient>,
+    /// A pattern or hatch over the fill colour, which then is the background (`None`: nothing
+    /// between the lines). Never together with a gradient.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<crate::pattern::Pattern>,
     /// A shadow under the shape (a group's shadow lies under all its members).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shadow: Option<Shadow>,
@@ -405,6 +409,7 @@ impl Default for Style {
             radius: 0.0,
             text: TextStyle::default(),
             gradient: None,
+            pattern: None,
             shadow: None,
         }
     }
@@ -413,7 +418,31 @@ impl Default for Style {
 impl Style {
     /// The default look of a new text shape: no fill, no line.
     pub fn for_text(&self) -> Style {
-        Style { fill: None, line: None, ..self.clone() }
+        Style { fill: None, line: None, gradient: None, pattern: None, ..self.clone() }
+    }
+
+    /// Whether the area shows something: a colour or a pattern.
+    pub fn filled(&self) -> bool {
+        self.fill.is_some() || self.pattern.is_some()
+    }
+
+    /// Without colour, gradient and pattern.
+    pub fn clear_fill(&mut self) {
+        self.fill = None;
+        self.gradient = None;
+        self.pattern = None;
+    }
+
+    /// Put pattern `kind` over the fill (`None`: take it away). The colour of a pattern already
+    /// there stays; a gradient goes.
+    pub fn set_pattern(&mut self, kind: Option<&str>) {
+        let Some(kind) = kind else {
+            self.pattern = None;
+            return;
+        };
+        let color = self.pattern.as_ref().map_or_else(|| self.line.unwrap_or(BLACK), |p| p.color);
+        self.pattern = Some(crate::pattern::Pattern { color, ..crate::pattern::Pattern::new(kind) });
+        self.gradient = None;
     }
 
     /// Fill opacity 0–255.
@@ -434,6 +463,12 @@ impl Style {
         self.text.font.truncate(200);
         if let Some(g) = &mut self.gradient {
             g.sanitize();
+        }
+        if self.pattern.as_mut().is_some_and(|p| !p.sanitize()) {
+            self.pattern = None;
+        }
+        if self.pattern.is_some() {
+            self.gradient = None;
         }
         self.dash_scale = fin(self.dash_scale, 25.0, 400.0, 100.0);
         if let Some(sh) = &mut self.shadow {

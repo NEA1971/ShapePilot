@@ -1212,3 +1212,93 @@ fn points_of_shapes_go_before_ortho() {
     let s = &h.app.shapes[2];
     assert!(s.w > 35.0 && s.h > 15.0);
 }
+
+/// Patterns go to Visio and draw.io and come back, are drawn, and leave with a gradient (1.22.7).
+#[test]
+fn patterns_are_drawn_and_survive_visio_and_drawio() {
+    use crate::pattern::Pattern;
+    use crate::shapes::{Kind, Shape};
+    let mut h = H::new();
+    let looks = [
+        (Some([255, 255, 200]), Pattern { color: [200, 0, 0], ..Pattern::new("diag_down") }),
+        (None, Pattern { color: [0, 90, 0], spacing: 3.3, angle: 20.0, ..Pattern::new("t_concrete") }),
+        (Some([255, 255, 255]), Pattern::new("dots_3")),
+        (None, Pattern { spacing: 1.5, ..Pattern::new("cross") }),
+    ];
+    for (i, (fill, p)) in looks.iter().enumerate() {
+        let x = 20.0 + 45.0 * i as f64;
+        h.app.add_shape(Shape::from_drag(0, Kind::Rect, (x, 100.0), (x + 35.0, 130.0)), false);
+        if let Some(s) = h.app.shapes.last_mut() {
+            (s.style.fill, s.style.pattern) = (*fill, Some(p.clone()));
+            s.angle = 10.0 * i as f64;
+        }
+    }
+    for ext in ["vsdx", "drawio"] {
+        let p = std::env::temp_dir().join(format!("sp_pattern_{}.{ext}", std::process::id()));
+        let to = p.clone();
+        h.app.file_dialog = Some(Box::new(move |_| Some(to.clone())));
+        h.app.run(if ext == "vsdx" { "file.export_visio" } else { "file.export_drawio" });
+        let mut b = crate::ShapeApp::new("x", crate::Lang::De);
+        b.open_file(&p);
+        let _ = std::fs::remove_file(&p);
+        assert_eq!(b.shapes.len(), 4, "{ext}");
+        for (s, (fill, p)) in b.shapes.iter().zip(&looks) {
+            assert_eq!((&s.style.fill, s.style.pattern.as_ref()), (fill, Some(p)), "{ext}");
+        }
+    }
+    // Drawn as single lines and dots; without fill it is still picked inside.
+    let count = |h: &mut H| {
+        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 900.0))), ..Default::default() };
+        let app = &mut h.app;
+        let mut out = h.ctx.run_ui(raw, |ui| app.ui(ui));
+        out.textures_delta.clear();
+        out.shapes.len()
+    };
+    let with = count(&mut h);
+    h.click(h.at((85.0, 115.0)));
+    assert_eq!(h.app.sel, vec![h.app.shapes[1].id]);
+    for s in &mut h.app.shapes {
+        s.style.set_pattern(None);
+    }
+    h.app.sel.clear();
+    h.frame(vec![]);
+    assert!(with > count(&mut h) + 100);
+    // A gradient and a pattern never stay together.
+    let mut st = crate::style::Style { gradient: Some(crate::style::Gradient::default()), ..Default::default() };
+    st.set_pattern(Some("cross"));
+    assert!(st.gradient.is_none() && st.pattern.is_some());
+}
+
+/// Snapping and gluing in the Settings window wait for OK (1.22.7).
+#[test]
+fn snapping_in_the_settings_waits_for_ok() {
+    let mut h = H::new();
+    let open = |h: &mut H| {
+        h.app.open_settings(crate::dialogs::Tab::Tools, Some("snap"));
+        h.frame(vec![]);
+        match &mut h.app.dialog {
+            Some(crate::dialogs::Dialog::Settings(s)) => {
+                assert!(s.snap.contains("snap.to_grid") && !s.snap.contains("ext.isometric"));
+                s.snap.remove("snap.to_grid");
+                s.snap.insert("ext.isometric");
+                s.snap_px = 22.0;
+                s.iso = vec![15.0];
+                (**s).clone()
+            }
+            _ => panic!("the window"),
+        }
+    };
+    let before = (h.app.toggles.clone(), h.app.snap_px, h.app.iso_angles.clone());
+    open(&mut h);
+    h.frame(vec![]);
+    h.app.dialog = None;
+    h.frame(vec![]);
+    assert_eq!((h.app.toggles.clone(), h.app.snap_px, h.app.iso_angles.clone()), before, "cancelled");
+    let st = open(&mut h);
+    // A switch flipped in the status bar meanwhile stays.
+    h.app.run("snap.to_guides");
+    let guides = h.app.toggles.contains("snap.to_guides");
+    h.app.apply_settings_edit(&st);
+    assert!(!h.app.toggles.contains("snap.to_grid") && h.app.toggles.contains("ext.isometric"));
+    assert_eq!((h.app.toggles.contains("snap.to_guides"), h.app.snap_px, h.app.iso_angles.clone()), (guides, 22.0, vec![15.0]));
+}

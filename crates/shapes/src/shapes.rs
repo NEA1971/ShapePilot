@@ -1208,7 +1208,7 @@ impl Shape {
                 let in_box = l.0.abs() <= self.w / 2.0 + tol && l.1.abs() <= self.h / 2.0 + tol;
                 in_box && (!self.text.trim().is_empty() || self.members().iter().any(|m| m.hit(p, tol)))
             }
-            Kind::Poly | Kind::Arc if self.is_open() || (self.style.fill.is_none() && self.text.trim().is_empty()) => {
+            Kind::Poly | Kind::Arc if self.is_open() || (!self.style.filled() && self.text.trim().is_empty()) => {
                 self.segments().iter().any(|(a, b)| seg_dist(p, *a, *b) <= tol)
             }
             Kind::Poly | Kind::Arc => (inside(p, &self.outline()) && !self.hole_paths().iter().any(|h| inside(p, h))) || self.segments().iter().any(|(a, b)| seg_dist(p, *a, *b) <= tol),
@@ -1217,7 +1217,7 @@ impl Shape {
                 seg_dist(p, a, b) <= tol
             }
             // Without fill only the outline (and the text) can be picked, like Visio.
-            Kind::Rect | Kind::Ellipse if self.style.fill.is_none() && self.image.is_none() && self.text.trim().is_empty() => self.segments().iter().any(|(a, b)| seg_dist(p, *a, *b) <= tol),
+            Kind::Rect | Kind::Ellipse if !self.style.filled() && self.image.is_none() && self.text.trim().is_empty() => self.segments().iter().any(|(a, b)| seg_dist(p, *a, *b) <= tol),
             Kind::Rect | Kind::Text => {
                 let l = self.to_local(p);
                 l.0.abs() <= self.w / 2.0 + tol && l.1.abs() <= self.h / 2.0 + tol

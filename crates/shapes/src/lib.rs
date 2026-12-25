@@ -16,6 +16,7 @@ pub mod glue;
 pub mod media;
 pub mod ops;
 pub mod page;
+pub mod pattern;
 #[cfg(any(test, feature = "builtin-stencils"))]
 pub mod pictos;
 pub mod rich;
