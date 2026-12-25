@@ -568,12 +568,12 @@ pub(crate) const FX: &[Fx] = &[
         name: "REVISION",
         group: 3,
         insert: "REVISION(",
-        sig: ["REVISION(Zeile; Feld; Zeilen)", "REVISION(row; field; rows)"],
+        sig: ["REVISION(Zeile; Feld; Zeilen)  ·  REVISION(Version; Feld)", "REVISION(row; field; rows)  ·  REVISION(version; field)"],
         text: [
-            "Ein Eintrag der Änderungsliste (Datei › Eigenschaften): Zeile 1 = oben, Feld \"version\", \"description\", \"date\" oder \"name\", Zeilen der Tabelle (ohne: 3).",
-            "An entry of the revision list (File › Properties): row 1 = top, field \"version\", \"description\", \"date\" or \"name\", rows of the table (none: 3).",
+            "Ein Eintrag der Änderungsliste (Datei › Eigenschaften): Zeile 1 = oben, Feld \"version\", \"description\", \"date\" oder \"name\", Zeilen der Tabelle (ohne: 3). Mit einer Version als Text statt der Zeile kommt der Eintrag dieser Version. Bei „Neueste oben“ füllt sich die Tabelle von unten.",
+            "An entry of the revision list (File › Properties): row 1 = top, field \"version\", \"description\", \"date\" or \"name\", rows of the table (none: 3). With a version as text instead of the row, the entry of that version. With the newest at the top the table fills from the bottom.",
         ],
-        ex: &[["REVISION(1; \"version\")", "z. B. B", "REVISION(1; \"version\")", "e.g. B"]],
+        ex: &[["REVISION(1; \"version\")", "z. B. B", "REVISION(1; \"version\")", "e.g. B"], ["REVISION(\"1.0\"; \"date\")", "Datum der Version 1.0", "REVISION(\"1.0\"; \"date\")", "date of version 1.0"]],
         kw: "änderung änderungsliste revision index",
     },
     // --- Operators and units ---------------------------------------------------------------------

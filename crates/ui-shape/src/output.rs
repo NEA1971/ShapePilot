@@ -813,6 +813,10 @@ impl ShapeApp {
                 crate::frames::put_logo(s, &self.doc.logo, self.doc.logo_px);
             }
         }
+        // Texts of title blocks fit into their cells.
+        if let Some(c) = &self.last_ctx {
+            shapes.iter_mut().for_each(|s| crate::headui::fitted(c, &self.fonts, s));
+        }
         Some((settings, shapes))
     }
 

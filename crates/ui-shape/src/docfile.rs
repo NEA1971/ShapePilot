@@ -58,11 +58,18 @@ pub struct SaveOpts {
     pub template_dir: String,
     /// Stencil folder; empty is Documents/ShapePilot/Schablonen.
     pub stencil_dir: String,
+    /// The classes to choose from for the classification (1.22.11); `None`: [`default_classes`].
+    pub classes: Option<Vec<String>>,
+}
+
+/// The classes ShapePilot comes with.
+pub(crate) fn default_classes(lang: crate::Lang) -> Vec<String> {
+    ["class.public", "class.internal", "class.confidential", "class.secret"].iter().map(|k| crate::tr(lang, k).to_string()).collect()
 }
 
 impl Default for SaveOpts {
     fn default() -> Self {
-        SaveOpts { backup: true, beside: true, auto: true, minutes: 5, template_dir: String::new(), stencil_dir: String::new() }
+        SaveOpts { backup: true, beside: true, auto: true, minutes: 5, template_dir: String::new(), stencil_dir: String::new(), classes: None }
     }
 }
 
@@ -1676,6 +1683,9 @@ impl ShapeApp {
                 for s in &mut v {
                     if crate::frames::has_logo(s) {
                         crate::frames::put_logo(s, &d.meta.props.logo, d.meta.props.logo_px);
+                    }
+                    if let Some(c) = &self.last_ctx {
+                        crate::headui::fitted(c, &self.fonts, s);
                     }
                     // A viewport goes out as a picture of what it shows (300 dpi).
                     if s.viewport.is_some() {

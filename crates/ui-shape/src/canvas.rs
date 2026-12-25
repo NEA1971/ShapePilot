@@ -209,6 +209,7 @@ impl ShapeApp {
             {
                 self.text_editor(ui, center);
             }
+            self.head_arrow(ui, canvas, center);
             self.paint_link_hover(ui);
         });
     }

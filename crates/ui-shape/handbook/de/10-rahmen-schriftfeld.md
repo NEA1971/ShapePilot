@@ -15,19 +15,31 @@ Technische Zeichnungen brauchen einen Rahmen, ein Schriftfeld mit Titel, Nummer 
 | Titel, Untertitel | Übersichtsplan Leittechnik, Gebäude A |
 | Zeichnungsnummer | 4711-LT-001 |
 | Projekt | Neubau Betriebshof |
-| Erstellt durch, Geprüft von, Genehmigt von | Namen oder Kürzel |
+| Erstellt durch, Geprüft von, Genehmigt von | Namen oder Kürzel, daneben unter **am** je ein eigenes Datum |
 | Organisation, Verantwortliche Abteilung | Firma und Abteilung |
 | Technische Referenz, Dokumentenart, Dokumentenstatus | nach Bedarf, etwa für DIN EN ISO 7200 |
 | Änderung, Ausgabedatum | aktueller Änderungsstand und Datum |
-| Sprache, Rechtlicher Eigentümer, Klassifikation | weitere Angaben für das Schriftfeld nach ISO 7200 |
+| Sprache, Rechtlicher Eigentümer | weitere Angaben für das Schriftfeld nach ISO 7200 |
+| Klassifizierung | Auswahl aus deinen Klassen, etwa „Intern“ |
+| Eigene Felder | was sonst noch gebraucht wird, etwa eine Vertragsnummer |
 | Rechtlicher Hinweis | Schutzvermerk, der am Rahmen erscheinen kann |
 | Logo | ein Bild oder SVG für Zeichnungsköpfe |
 
 Dazu kommen die **Zeichnungssprache** – in ihr erscheinen Beschriftungen von Schriftfeld und Feldern, unabhängig von der Sprache der Oberfläche – und das **Datumsformat**. Maßstab, Blatt und Format kommen nicht aus den Eigenschaften, sondern von der jeweiligen Seite.
 
+Die Eigenschaften dürfen mehr enthalten, als der Zeichnungskopf zeigt. Welche davon er zeigt, wählst du im Zeichnungskopf selbst (siehe unten).
+
+### Eigene Felder
+
+Mit **Feld hinzufügen** legst du unter **Eigene Felder** ein Feld mit eigenem Namen und Wert an. Es steht danach überall zur Wahl, wo auch die übrigen Eigenschaften stehen: im Zeichnungskopf, unter **Einfügen › Text › Feld…** und als `{Name}` in Kopf- und Fußzeile. In Formeln heißt es `DOCPROPERTY("Name")`.
+
+### Die Klassen der Klassifizierung
+
+Welche Klassen zur Wahl stehen, legst du unter **Extras › Einstellungen… › Zeichnung › Klassifizierung** fest. Anzahl, Text und Reihenfolge sind frei. Vorgegeben sind Öffentlich, Intern, Vertraulich und Streng vertraulich. Die Liste gehört zum Programm, die gewählte Klasse zur Zeichnung: Eine Klasse, die in deiner Liste fehlt, bleibt in der Zeichnung stehen.
+
 ### Die Revisionsliste
 
-Unter **Revisionsliste** führst du die Änderungsstände der Zeichnung: je Zeile **Version**, **Beschreibung**, **Datum** und **Name**. **Revision hinzufügen** legt eine neue Zeile an. Arbeitest du mit Versionen, trägt ShapePilot beim Anlegen, Prüfen und Freigeben Änderung, Erstellt durch, Geprüft von, Genehmigt von und die Revisionsliste selbst ein (Kapitel 17, „So geht's: Versionsangaben im Zeichnungskopf“). Die **Reihenfolge in Revisionstabellen** – **Neueste oben** oder **Neueste unten** – bestimmt, wie Zeichnungsköpfe die Liste zeigen. Hat ein Zeichnungskopf weniger Zeilen als die Liste Einträge, zeigt er die Initialversion und die neuesten.
+Unter **Revisionsliste** führst du die Änderungsstände der Zeichnung: je Zeile **Version**, **Beschreibung**, **Datum** und **Name**. **Revision hinzufügen** legt eine neue Zeile an. Arbeitest du mit Versionen, trägt ShapePilot beim Anlegen, Prüfen und Freigeben Änderung, Erstellt durch, Geprüft von, Genehmigt von, die drei Daten dazu und die Revisionsliste selbst ein (Kapitel 17, „So geht's: Versionsangaben im Zeichnungskopf“). Die **Reihenfolge in Revisionstabellen** – **Neueste oben** oder **Neueste unten** – bestimmt, wie Zeichnungsköpfe die Liste zeigen. Bei „Neueste oben“ füllt sich die Tabelle von unten nach oben: Die erste Version steht in der untersten Zeile. Bei „Neueste unten“ beginnt sie in der obersten. Hat ein Zeichnungskopf weniger Zeilen als die Liste Einträge, zeigt er die Initialversion und die neuesten.
 
 ### Das Logo
 
@@ -78,10 +90,43 @@ In Kopf- und Fußzeile setzt du Felder in geschweiften Klammern ein: {title}, {s
 
 Ein Zeichnungskopf ist ein Shape mit Feldern, die sich aus den Eigenschaften der Zeichnung und der Seite füllen. Die Schablone **Rahmen und Zeichnungsköpfe** enthält zwei:
 
-- **Zeichnungskopf einfach** – Titel, Zeichnungsnummer, Projekt, Ausgabedatum, Maßstab, Erstellt durch, Änderung und Blatt,
-- **Zeichnungskopf ISO 7200** – das Schriftfeld nach DIN EN ISO 7200 mit Abteilung, Technischer Referenz, Dokumentenart und -status, Erstellt durch, Genehmigt von, Titel, Untertitel, Eigentümer, Zeichnungsnummer, Änderung, Ausgabedatum, Sprache, Klassifikation, Maßstab und Blatt.
+- **Zeichnungskopf ISO 7200** – das Schriftfeld nach DIN EN ISO 7200, 180 mm breit, mit Abteilung, Technischer Referenz, Dokumentenart und -status, Erstellt durch, Genehmigt von, Titel, Untertitel, Eigentümer, Zeichnungsnummer, Änderung, Ausgabedatum, Sprache, Klassifizierung, Maßstab und Blatt,
+- **Zeichnungskopf A3** – ein flacher Kopf für A3 quer, 295 × 15 mm, mit Revisionstabelle, Logo, Erstellt, Geprüft und Freigabe mit Datum, dreizeiligem Titel, Nummer, Datei, Klassifizierung und Blatt.
 
-Logo und Revisionstabelle kannst du in einem eigenen Zeichnungskopf ergänzen (siehe unten).
+Brauchst du nur eine Kopf- und eine Fußzeile, nimm statt eines Zeichnungskopfs den Rahmen **Druckrand**.
+
+### Was steht wo im Zeichnungskopf A3
+
+{{head}}
+
+| Nr. | Feld | Kommt aus |
+|---|---|---|
+| 1 | Revisionstabelle | Eigenschaften › Revisionsliste, von unten nach oben gefüllt |
+| 2 | Logo | Eigenschaften › Logo, mittig im ganzen freien Feld |
+| 3 | Text unter dem Logo | leer, bis du etwas wählst; im Bild die Organisation |
+| 4 | Erstellt | Erstellt durch, mit eigenem Datum |
+| 5 | Geprüft | Geprüft von, mit eigenem Datum |
+| 6 | Freigabe | Genehmigt von, mit eigenem Datum |
+| 7 | Titel | drei Zeilen: Projekt, Titel und Seitenname |
+| 8 | Dok.-Nr. | Zeichnungsnummer |
+| 9 | Datei | Dateiname |
+| 10 | Klassifizierung | Klassifizierung |
+| 11 | Blatt | Seitennummer der Seite |
+| 12 | von | Seitenanzahl der Zeichnung |
+
+### So geht's: Auswählen, was ein Feld zeigt
+
+1. Fahre mit der Maus über ein Feld des Zeichnungskopfs. Rechts im Feld erscheint ein kleiner Pfeil. Bei sehr kleiner Darstellung zoomst du vorher näher heran.
+2. Klicke auf den Pfeil und wähle in der Liste eine Eigenschaft, ein eigenes Feld, den Dateinamen, einen Wert der Seite, **Fester Text** oder **Leer**. Die Beschriftung des Felds ändert sich mit; bei **Leer** verschwindet sie.
+3. Mit **Zeile hinzufügen** zeigt ein Feld mehrere Angaben untereinander, etwa Projekt, Titel und Seitenname.
+
+Die Auswahl gilt für denselben Zeichnungskopf auf allen Seiten. Soll sie nur für die aktuelle Seite gelten, hakst du vorher **Nur auf dieser Seite** an. Der Pfeil erscheint nur auf dem Bildschirm und nicht in geschützten Zeichnungen oder in alten Versionen.
+
+In der Revisionstabelle wählst du für eine Zeile eine ganze Version: Nummer, Beschreibung, Datum und Name füllen sich zusammen. Vorgabe ist **Automatisch**.
+
+### Texte passen sich ein
+
+Ist ein Text zu lang oder zu hoch für sein Feld, zeigt und druckt ShapePilot ihn so viel kleiner, dass er hineinpasst. Größer als eingestellt wird er nie. Das gilt für alle Texte in angedockten Zeichnungsköpfen, auch in eigenen.
 
 ### So geht's: Zeichnungskopf auf alle Seiten
 
@@ -96,8 +141,8 @@ Ein angedockter Zeichnungskopf bleibt an seiner Ecke, wenn sich Format oder Ausr
 Ein eigener Zeichnungskopf ist ein gewöhnlicher Master mit Feldern (Kapitel 7):
 
 1. Kopiere einen der mitgelieferten Zeichnungsköpfe in eine eigene Schablone (**In eigene Schablone kopieren und bearbeiten**, Kapitel 4) oder zeichne einen neuen.
-2. Öffne ihn mit **Master bearbeiten** und ändere Linien, Texte und Felder. Felder für die Eigenschaften der Zeichnung findest du unter **Einfügen › Text › Feld… › Zeichnungseigenschaften**, die Revisionstabelle über die Funktion REVISION (Anhang B).
-3. Für das Logo fügst du mit **Einfügen › Grafik › Logo-Platzhalter** einen Platzhalter ein. Er zeigt das Logo der Zeichnung eingepasst und mittig; hat die Zeichnung kein Logo, bleibt er leer und wird nicht gedruckt.
+2. Öffne ihn mit **Master bearbeiten** und ändere Linien, Texte und Felder. Felder für die Eigenschaften der Zeichnung findest du unter **Einfügen › Text › Feld… › Zeichnungseigenschaften**, die Revisionstabelle über die Funktion REVISION (Anhang B). Solche Felder bekommen den Auswahlpfeil von selbst.
+3. Für das Logo fügst du mit **Einfügen › Grafik › Logo-Platzhalter** einen Platzhalter ein. Er zeigt das Logo der Zeichnung eingepasst und mittig; hat die Zeichnung kein Logo, bleibt er leer und wird nicht gedruckt. Liegt ein Text über seinem unteren Rand, rückt das Logo darüber.
 4. Speichere den Master und die Schablone.
 
 > **Für Visio-Umsteiger:** In Visio liegen Rahmen und Schriftfeld meist auf einer Hintergrundseite. In ShapePilot gehören sie zur Seite selbst und passen sich ihrem Format an. Beim Export nach Visio legt ShapePilot den Rahmen auf eine Hintergrundseite.

@@ -120,6 +120,9 @@ pub struct Shape {
     /// the drawing has none.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub logo: bool,
+    /// Its part in a title block (1.22.11).
+    #[serde(default, skip_serializing_if = "crate::head::Slot::is_none")]
+    pub slot: crate::head::Slot,
     /// A viewport (Ansichtsfenster): shows a named view of another page in its box.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewport: Option<Viewport>,
@@ -538,6 +541,7 @@ impl Shape {
                 frame: None,
                 dock: None,
                 logo: false,
+                slot: Default::default(),
                 viewport: None,
                 formulas: Default::default(),
                 hidden: false,
@@ -587,6 +591,7 @@ impl Shape {
                 frame: None,
                 dock: None,
                 logo: false,
+                slot: Default::default(),
                 viewport: None,
                 formulas: Default::default(),
                 hidden: false,

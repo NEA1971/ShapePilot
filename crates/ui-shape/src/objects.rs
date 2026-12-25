@@ -1314,13 +1314,18 @@ impl ShapeApp {
                 crate::pages::paint_frame_on(painter, t, (s.w as f32, s.h as f32), &self.doc, &info, zoom, to32, self.doc_lang());
                 continue;
             }
-            // Logo placeholders show the drawing's logo; without one a dashed box on screen.
+            // Logo placeholders show the drawing's logo; without one a dashed box on screen. The
+            // texts of a title block fit into their cells.
             let with_logo;
-            let s = if crate::frames::has_logo(s) {
+            let s = if crate::frames::has_logo(s) || s.dock.is_some() {
                 let mut c = s.clone();
-                crate::frames::put_logo(&mut c, &self.doc.logo, self.doc.logo_px);
+                crate::head::logo_room(&mut c);
                 if self.doc.logo.is_empty() {
-                    self.paint_logo_boxes(painter, s, &to);
+                    self.paint_logo_boxes(painter, &c, &to);
+                }
+                crate::frames::put_logo(&mut c, &self.doc.logo, self.doc.logo_px);
+                if self.text_edit.as_ref().is_none_or(|t| t.0 != s.id) {
+                    crate::headui::fitted(painter.ctx(), &self.fonts, &mut c);
                 }
                 with_logo = c;
                 &with_logo

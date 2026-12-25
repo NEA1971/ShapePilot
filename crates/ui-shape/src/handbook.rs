@@ -56,6 +56,8 @@ pub(crate) enum Insert {
     Commands,
     Formulas,
     Keys,
+    /// The A3 title block with numbered fields.
+    Head,
 }
 
 /// A block of a chapter.
@@ -299,6 +301,7 @@ pub(crate) fn parse(files: &[&str]) -> Vec<Chapter> {
                     "{{commands}}" => Some(Insert::Commands),
                     "{{formulas}}" => Some(Insert::Formulas),
                     "{{keys}}" => Some(Insert::Keys),
+                    "{{head}}" => Some(Insert::Head),
                     _ => None,
                 };
                 if let Some(w) = what {
@@ -681,6 +684,12 @@ pub(crate) fn chapter_ui(ui: &mut Ui, lang: Lang, ci: usize, focus: &mut String)
                 if ui.link(tr(lang, "help.goto_formulas")).clicked() {
                     nav = Some(Nav::Tab(1));
                 }
+            }
+            Block::Insert(Insert::Head) => {
+                let w = width.min(900.0);
+                let (r, _) = ui.allocate_exact_size(egui::vec2(w, head_height(lang, w)), egui::Sense::hover());
+                paint_head(ui.painter(), lang, r.min, w);
+                ui.add_space(6.0);
             }
             Block::Insert(Insert::Keys) => {
                 for (title, rows) in key_rows(lang) {
@@ -1083,11 +1092,30 @@ impl Pager {
         }
     }
 
+    /// The picture of the title block.
+    fn head(&mut self) {
+        let w = self.width();
+        let h = head_height(self.lang, w);
+        self.need(h);
+        // A layer of its own each time: the manual is laid out more than once in a frame.
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static N: AtomicU64 = AtomicU64::new(0);
+        let ctx = self.painter.ctx().clone();
+        let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new(("sp_handbook_head", N.fetch_add(1, Ordering::Relaxed))));
+        let painter = crate::viewport::capture_painter(&ctx, layer);
+        paint_head(&painter, self.lang, pos2(self.left(), self.y), w);
+        let shapes = crate::viewport::captured(&ctx, layer);
+        self.page().extend(shapes);
+        self.y += h;
+        self.gap(3.0);
+    }
+
     fn insert(&mut self, what: Insert) {
         let lang = self.lang;
         let (groups, head, shares): (Vec<(String, Vec<(Vec<Span>, Vec<Span>)>)>, Vec<&str>, &[f32]) = match what {
             Insert::Commands => (command_rows(lang), vec!["help.col_command", "help.col_text", "help.col_notes"], &[0.25, 0.55, 0.20]),
             Insert::Formulas => (formula_rows(lang), vec!["help.col_function", "help.col_examples", "help.col_notes"], &[0.27, 0.53, 0.20]),
+            Insert::Head => return self.head(),
             Insert::Keys => (key_rows(lang), vec!["help.col_command", "help.col_key"], &[0.6, 0.4]),
         };
         let head: Vec<Vec<Span>> = head.iter().map(|h| vec![Span::Text(tr(lang, h).to_string())]).collect();
@@ -1097,6 +1125,38 @@ impl Pager {
                 rows.into_iter().map(|(a, b)| if head.len() == 3 { vec![a, b, Vec::new()] } else { vec![a, b] }).collect();
             self.table(&head, &rows, Some(shares));
         }
+    }
+}
+
+/// Space between the two halves of the title block, as a share of the width.
+const HEAD_GAP: f32 = 0.03;
+
+/// Height of the picture of the title block at width `w`.
+fn head_height(lang: Lang, w: f32) -> f32 {
+    crate::headui::head_picture(lang).iter().map(|(s, _)| w * (s.h / s.w.max(1.0)) as f32 + w * HEAD_GAP).sum()
+}
+
+/// The title block in two halves below each other, `w` wide from `at`, with numbered fields.
+fn paint_head(painter: &egui::Painter, lang: Lang, at: Pos2, w: f32) {
+    let fonts = crate::fonts::FontStore::default();
+    let mut y = at.y + w * HEAD_GAP / 2.0;
+    for (mut s, marks) in crate::headui::head_picture(lang) {
+        crate::headui::fitted(painter.ctx(), &fonts, &mut s);
+        let k = w / s.w.max(1.0) as f32;
+        let h = s.h as f32 * k;
+        let (x0, y1) = (s.pin.0 - s.w / 2.0, s.pin.1 + s.h / 2.0);
+        let to = |p: crate::shapes::P| pos2(at.x + (p.0 - x0) as f32 * k, y + (y1 - p.1) as f32 * k);
+        painter.rect_filled(Rect::from_min_size(pos2(at.x, y), egui::vec2(w, h)), 0.0, Color32::WHITE);
+        crate::format::paint_shape(painter, &s, &to, k, &fonts, false);
+        // The logo field shows no logo here: a word instead.
+        for l in s.members().iter().filter(|m| m.logo) {
+            painter.text(to(l.pin), egui::Align2::CENTER_CENTER, tr(lang, "logo.placeholder"), FontId::proportional(k * 4.0), GREY);
+        }
+        for (p, n) in marks {
+            painter.circle_filled(to(p), k * 1.5, BLUE);
+            painter.text(to(p), egui::Align2::CENTER_CENTER, n.to_string(), FontId::proportional(k * 2.1), Color32::WHITE);
+        }
+        y += h + w * HEAD_GAP;
     }
 }
 

@@ -405,6 +405,7 @@ impl History {
         if d.meta.props.author.trim().is_empty() {
             d.meta.props.author = stamp.who().to_string();
         }
+        d.meta.props.author_date = stamp_date(&d.meta.props, &stamp);
         mark_revision(d, num, &stamp, in_revisions);
         Ok(self.push(d, num, stamp, in_revisions))
     }
@@ -433,6 +434,7 @@ impl History {
             v.notes.push(NOTE_CHECKED_BY_AUTHOR.into());
         }
         d.meta.props.checker = stamp.who().to_string();
+        d.meta.props.checker_date = stamp_date(&d.meta.props, &stamp);
         v.checked = Some(stamp);
         Ok(())
     }
@@ -507,6 +509,7 @@ impl History {
         }
         stamp.sign(ROLE_RELEASED, &content_digest(d), signer)?;
         d.meta.props.approved = stamp.who().to_string();
+        d.meta.props.approved_date = stamp_date(&d.meta.props, &stamp);
         mark_revision(d, num, &stamp, in_revisions);
         let i = self.push(d, num, newest_created(self), in_revisions);
         if let Some(v) = self.versions.get_mut(i) {
@@ -674,18 +677,23 @@ fn same_person(a: &Stamp, b: &Stamp, signer: Option<&Signer>) -> bool {
     if !a.login.is_empty() || !b.login.is_empty() { a.login.eq_ignore_ascii_case(&b.login) } else { a.name.trim() == b.name.trim() }
 }
 
+/// The day of a stamp in the drawing's date format.
+fn stamp_date(p: &crate::frames::DocProps, stamp: &Stamp) -> String {
+    let iso = stamp.at.split(' ').next().unwrap_or_default();
+    let mut it = iso.split('-').map(|x| x.parse::<i64>().ok());
+    match (it.next().flatten(), it.next().flatten(), it.next().flatten()) {
+        (Some(y), Some(m), Some(d)) => p.date_fmt.format((y, m.clamp(1, 12) as u32, d.clamp(1, 31) as u32)),
+        _ => iso.to_string(),
+    }
+}
+
 /// The revision field shows `num`; with `entry` the revision list gets a line for it.
 fn mark_revision(d: &mut Drawing, num: (u32, u32), stamp: &Stamp, entry: bool) {
     let p = &mut d.meta.props;
     let text = label(num.0, num.1, p.english);
     p.revision = text.clone();
     if entry && p.revisions.len() < 500 {
-        let iso = stamp.at.split(' ').next().unwrap_or_default();
-        let mut it = iso.split('-').map(|x| x.parse::<i64>().ok());
-        let date = match (it.next().flatten(), it.next().flatten(), it.next().flatten()) {
-            (Some(y), Some(m), Some(d)) => p.date_fmt.format((y, m.clamp(1, 12) as u32, d.clamp(1, 31) as u32)),
-            _ => iso.to_string(),
-        };
+        let date = stamp_date(p, stamp);
         p.revisions.push(Revision {
             version: text,
             description: stamp.comment.lines().next().unwrap_or_default().to_string(),
@@ -721,6 +729,9 @@ fn normal_text(d: &Drawing) -> String {
     p.author.clear();
     p.checker.clear();
     p.approved.clear();
+    p.author_date.clear();
+    p.checker_date.clear();
+    p.approved_date.clear();
     p.revision.clear();
     p.revisions.clear();
     p.oldest_top = false;
@@ -837,6 +848,7 @@ mod tests {
         assert_eq!(h.check(&mut d, &a, "t", "selbst", None), Ok(()));
         assert_eq!(h.versions[0].notes, vec![NOTE_CHECKED_BY_AUTHOR.to_string()]);
         assert_eq!(d.meta.props.checker, "anna Name");
+        assert!(!d.meta.props.checker_date.is_empty() && !d.meta.props.author_date.is_empty());
         assert_eq!(h.check(&mut d, &b, "t", "", None), Err(Refused::AlreadyChecked));
         // Filling in the checker is no change; moving a shape is.
         d.pages[0].shapes[0].pin.0 += 5.0;

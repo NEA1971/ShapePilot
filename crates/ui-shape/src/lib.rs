@@ -38,6 +38,7 @@ mod datax;
 mod textui;
 mod format;
 mod framedlg;
+mod headui;
 mod viewport;
 mod background;
 mod opengroup;
@@ -61,6 +62,7 @@ pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::emf;
 pub use cadcraft_shapes::formula;
 pub use cadcraft_shapes::frames;
+pub use cadcraft_shapes::head;
 pub use cadcraft_shapes::certs;
 pub use cadcraft_shapes::{cad, dim};
 pub use cadcraft_shapes::glue;
@@ -232,6 +234,8 @@ pub struct ShapeApp {
     /// Drawing properties (title block fields).
     doc: frames::DocProps,
     frame_mgr: Option<framedlg::FrameMgr>,
+    /// The title block field whose content is being chosen.
+    head_pick: Option<headui::HeadPick>,
     /// The views window (Ansicht › Ansichten…).
     views_win: Option<viewport::ViewsWin>,
     /// Bereich aufziehen: the next rectangle drawn on the canvas becomes a view.
@@ -449,6 +453,7 @@ impl ShapeApp {
             library: frames::FrameTemplate::presets(),
             doc: frames::DocProps { english: true, ..frames::DocProps::default() },
             frame_mgr: None,
+            head_pick: None,
             views_win: None,
             view_pick: false,
             formula_results: Default::default(),
@@ -824,6 +829,7 @@ impl ShapeApp {
         self.cad_frame(ui.ctx());
         self.system_frame(ui.ctx());
         self.frame_manager(ui.ctx());
+        self.head_window(ui.ctx());
         self.views_window(ui.ctx());
         self.array_window(ui.ctx());
         self.pagemove_frame(ui.ctx());

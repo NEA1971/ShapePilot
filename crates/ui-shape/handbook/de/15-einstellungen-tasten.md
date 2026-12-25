@@ -27,6 +27,7 @@ Diese Einstellungen gehören zur offenen Zeichnung. **Als Vorgabe speichern** ma
 - **Linienführung und Kreuzungen:** wie Verbinder geführt werden und an Kreuzungen springen (Kapitel 6).
 - **Zeichnungsschutz:** Formatvorlagen und Ebenen schützen (Kapitel 8); mit Kennwort zum Schützen braucht das Abschalten das Kennwort (Kapitel 18).
 - **Zeichnungssprache und Datum:** Sprache und Datumsformat für neue Zeichnungen; für die offene Zeichnung unter **Datei › Eigenschaften…** (Kapitel 10).
+- **Klassifizierung:** die Klassen, die in den Eigenschaften zur Wahl stehen, mit freier Anzahl, freiem Text und freier Reihenfolge.
 
 ## Rechtschreibung
 

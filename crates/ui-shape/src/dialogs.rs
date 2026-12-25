@@ -105,12 +105,50 @@ impl Tab {
         match self {
             Tab::General => &["ui", "mouse", "files", "updates", "sign"],
             Tab::Tools => &["turn", "sizepos", "snap", "glue", "ext"],
-            Tab::Drawing => &["page", "grid", "rulers", "guides", "clines", "routing", "protect", "lang"],
+            Tab::Drawing => &["page", "grid", "rulers", "guides", "clines", "routing", "protect", "lang", "classes"],
             Tab::Spelling => &["spell", "spell_lt", "spell_own"],
             Tab::Saving => &["save", "folders"],
             Tab::Keys => &["k_file", "k_edit", "k_tools", "k_shape", "k_text", "k_view", "k_other"],
         }
     }
+}
+
+/// The classes to choose from for the classification: as many and named as wanted.
+fn classes_ui(ui: &mut Ui, lang: Lang, classes: &mut Option<Vec<String>>) {
+    let shipped = crate::docfile::default_classes(lang);
+    let mut list = classes.clone().unwrap_or_else(|| shipped.clone());
+    ui.label(RichText::new(tr(lang, "class.hint")).small().weak());
+    let n = list.len();
+    let (mut gone, mut swap) = (None, None);
+    for (i, c) in list.iter_mut().enumerate() {
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(c).desired_width(220.0).char_limit(100));
+            if crate::widgets::icon_button(ui, "chevron-up", i > 0).on_hover_text(tr(lang, "class.up")).clicked() && i > 0 {
+                swap = Some((i - 1, i));
+            }
+            if crate::widgets::icon_button(ui, "chevron-down", i + 1 < n).on_hover_text(tr(lang, "class.down")).clicked() && i + 1 < n {
+                swap = Some((i, i + 1));
+            }
+            if crate::widgets::icon_button(ui, "x", true).on_hover_text(tr(lang, "class.remove")).clicked() {
+                gone = Some(i);
+            }
+        });
+    }
+    if let Some((a, b)) = swap {
+        list.swap(a, b);
+    }
+    if let Some(i) = gone {
+        list.remove(i);
+    }
+    ui.horizontal(|ui| {
+        if ui.button(tr(lang, "class.add")).clicked() && list.len() < 50 {
+            list.push(String::new());
+        }
+        if ui.add_enabled(classes.is_some(), egui::Button::new(tr(lang, "class.reset"))).clicked() {
+            list.clone_from(&shipped);
+        }
+    });
+    *classes = (list != shipped).then_some(list);
 }
 
 /// The title of a section.
@@ -132,6 +170,7 @@ fn section_title(lang: Lang, id: &str) -> String {
         "guides" => "dlg.guides",
         "clines" => "dlg.clines",
         "lang" => "set.sec_lang",
+        "classes" => "set.sec_classes",
         "routing" => "set.sec_routing",
         "protect" => "set.sec_protect",
         "spell" => "spell.sec_check",
@@ -859,6 +898,8 @@ impl ShapeApp {
                             });
                             ui.end_row();
                         });
+                        head(ui, "classes");
+                        classes_ui(ui, lang, &mut st.save.classes);
                     }
                     Tab::Keys => {
                         for g in Tab::Keys.sections() {

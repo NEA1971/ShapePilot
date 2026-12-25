@@ -85,5 +85,11 @@ and order; requirements per version live outside this repository.
   through trimming, extending and joining; Visio and draw.io get the outline). `Special::data1..3` exist only to read old files,
   `free_fields_to_data` turns them into shape data. `FrameTemplate::fresh` holds the values of new frames; `Default` stays what a
   missing value in an older file means.
+- Title blocks (1.22.11): `crates/shapes/src/head.rs` (`Shape::slot` marks a value that can be chosen and its caption, heads without marks
+  work by their fields; `Show` is what a line shows, `choose`/`choose_revision` change it; `title_block_a3` is the shipped flat head;
+  `fit_texts` shrinks texts, only for what is shown, printed or exported, never in the drawing) and `crates/ui-shape/src/headui.rs` (arrow,
+  window, picture for the manual, `{{head}}`). `DocProps::own` are the user's properties, `*_date` the three days (filled by versions, not
+  part of what is signed). The classes are `SaveOpts::classes`. Shipped stencils are files: after changing them in code run
+  `write_shipped_stencils` (a test compares).
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

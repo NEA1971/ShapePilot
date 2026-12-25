@@ -226,6 +226,7 @@ impl ShapeApp {
             if crate::frames::has_logo(sh) {
                 crate::frames::put_logo(sh, &self.doc.logo, self.doc.logo_px);
             }
+            crate::headui::fitted(p2.ctx(), &self.fonts, sh);
         }
         for sh in &shapes {
             let shown = match print {

@@ -451,6 +451,24 @@ pub struct DocProps {
     /// Words of the project that the spell check takes as right (1.20).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<String>,
+    /// When it was created, checked and approved (1.22.11).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub author_date: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub checker_date: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub approved_date: String,
+    /// Properties the user made.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub own: Vec<OwnProp>,
+}
+
+/// A property of the drawing the user made: name and value.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnProp {
+    pub name: String,
+    pub value: String,
 }
 
 /// One entry of the revision list.
@@ -478,7 +496,8 @@ impl Revision {
 
 /// The revision shown in row `row` (1 = top) of a revision table with `rows` rows: with more
 /// revisions than rows, the initial version and the newest ones; newest at the top unless
-/// `oldest_top`.
+/// `oldest_top`. With the newest at the top the table fills from the bottom: the first version is
+/// in the lowest row (1.22.11).
 pub fn revision_in_row(list: &[Revision], row: usize, rows: usize, oldest_top: bool) -> Option<&Revision> {
     let rows = rows.max(1);
     let mut shown: Vec<&Revision> = if list.len() <= rows {
@@ -488,10 +507,12 @@ pub fn revision_in_row(list: &[Revision], row: usize, rows: usize, oldest_top: b
     } else {
         list.first().into_iter().chain(list[list.len() - (rows - 1)..].iter()).collect()
     };
+    let mut row = row.checked_sub(1)?;
     if !oldest_top {
         shown.reverse();
+        row = row.checked_sub(rows.saturating_sub(shown.len()))?;
     }
-    shown.get(row.checked_sub(1)?).copied()
+    shown.get(row).copied()
 }
 
 /// The editable drawing properties: (field key, text id).
@@ -501,8 +522,11 @@ pub const PROP_FIELDS: &[(&str, &str)] = &[
     ("number", "prop.number"),
     ("project", "prop.project"),
     ("author", "prop.author"),
+    ("author_date", "prop.author_date"),
     ("checker", "prop.checker"),
+    ("checker_date", "prop.checker_date"),
     ("approved", "prop.approved"),
+    ("approved_date", "prop.approved_date"),
     ("organisation", "prop.organisation"),
     ("department", "prop.department"),
     ("techref", "prop.techref"),
@@ -525,6 +549,9 @@ impl DocProps {
             "author" => &mut self.author,
             "approved" => &mut self.approved,
             "checker" => &mut self.checker,
+            "author_date" => &mut self.author_date,
+            "checker_date" => &mut self.checker_date,
+            "approved_date" => &mut self.approved_date,
             "organisation" => &mut self.organisation,
             "department" => &mut self.department,
             "techref" => &mut self.techref,
@@ -548,6 +575,9 @@ impl DocProps {
             "author" => &self.author,
             "approved" => &self.approved,
             "checker" => &self.checker,
+            "author_date" => &self.author_date,
+            "checker_date" => &self.checker_date,
+            "approved_date" => &self.approved_date,
             "organisation" => &self.organisation,
             "department" => &self.department,
             "techref" => &self.techref,
@@ -558,7 +588,34 @@ impl DocProps {
             "language" => &self.language,
             "owner" => &self.owner,
             "classification" => &self.classification,
-            _ => "",
+            _ => self.own_value(key).unwrap_or(""),
+        }
+    }
+
+    /// The value of the property the user made under `name`.
+    pub fn own_value(&self, name: &str) -> Option<&str> {
+        let n = name.trim().to_lowercase();
+        self.own.iter().find(|p| p.name.trim().to_lowercase() == n).map(|p| p.value.as_str())
+    }
+
+    /// Own properties need a name of their own: without one they go, a name used already (also by
+    /// a property ShapePilot has) gets a number.
+    pub fn tidy_own(&mut self) {
+        self.own.retain(|p| !(p.name.trim().is_empty() && p.value.trim().is_empty()));
+        self.own.truncate(100);
+        let mut taken: Vec<String> = PROP_FIELDS.iter().map(|p| p.0.to_string()).chain(["filename", "file", "page", "sheet", "pageno", "pages", "today", "now", "scale", "format"].map(String::from)).collect();
+        for (i, p) in self.own.iter_mut().enumerate() {
+            let base: String = p.name.trim().chars().take(100).collect();
+            let base = if base.is_empty() { format!("Feld {}", i + 1) } else { base };
+            let mut name = base.clone();
+            let mut n = 2;
+            while taken.contains(&name.to_lowercase()) {
+                name = format!("{base} {n}");
+                n += 1;
+            }
+            taken.push(name.to_lowercase());
+            p.name = name;
+            p.value = p.value.chars().take(500).collect();
         }
     }
 }
@@ -841,7 +898,15 @@ const LABELS: &[(&str, &str, &str)] = &[
     ("prop.date", "Ausgabedatum", "Date of issue"),
     ("prop.language", "Sprache", "Language"),
     ("prop.owner", "Rechtlicher Eigentümer", "Legal owner"),
-    ("prop.classification", "Klassifikation", "Classification"),
+    ("prop.classification", "Klassifizierung", "Classification"),
+    ("prop.author_date", "Erstellt am", "Created on"),
+    ("prop.checker_date", "Geprüft am", "Checked on"),
+    ("prop.approved_date", "Genehmigt am", "Approved on"),
+    ("fld.pagename", "Seitenname", "Page name"),
+    ("fld.pageno", "Seitennummer", "Page number"),
+    ("fld.pages", "Seitenanzahl", "Number of pages"),
+    ("fld.format", "Blattformat", "Sheet size"),
+    ("fld.filename", "Dateiname", "File name"),
 ];
 
 fn label_text(id: &str, english: bool) -> String {
@@ -912,12 +977,14 @@ pub fn title_block(kind: TitleKind, english: bool) -> Option<crate::shapes::Shap
         let mut text = String::new();
         l.rich.insert_field(&mut text, 0, &label_text(c.label, english), field);
         l.text = text;
+        l.slot = crate::head::Slot::Label;
         members.push(l);
-        let mut v = cell_text((x0 + 1.0, y0 + 1.0), (x1 - 1.0, y0 + 1.0 + big * 1.3), big, false);
+        let mut v = cell_text((x0 + 1.0, y0 + 1.0), (x1 - 1.0, y1 - 1.0 - small * 1.3), big, false);
         let field = crate::rich::TextField { id: 1, formula: field_formula(c.key), format: String::new() };
         let mut text = String::new();
         v.rich.insert_field(&mut text, 0, " ", field);
         v.text = text;
+        v.slot = crate::head::Slot::Value;
         members.push(v);
     }
     let mut g = Shape::group(0, members);
@@ -927,7 +994,7 @@ pub fn title_block(kind: TitleKind, english: bool) -> Option<crate::shapes::Shap
 }
 
 /// Protect against moving, sizing and turning (frames and shipped title blocks).
-fn protect(s: &mut crate::shapes::Shape) {
+pub(crate) fn protect(s: &mut crate::shapes::Shape) {
     let l = &mut s.lock;
     (l.x, l.y, l.width, l.height, l.aspect, l.rotate) = (true, true, true, true, true, true);
 }
@@ -957,8 +1024,10 @@ pub const MASTER_FRAME_ISO: &str = "sp.frame.iso5457";
 pub const MASTER_FRAME_PRINT: &str = "sp.frame.print";
 pub const MASTER_TITLE_SIMPLE: &str = "sp.title.simple";
 pub const MASTER_TITLE_ISO: &str = "sp.title.iso7200";
+pub const MASTER_TITLE_A3: &str = "sp.title.a3";
 
-/// The shipped stencil "Rahmen und Zeichnungsköpfe": two frames, two title blocks; each master
+/// The shipped stencil "Rahmen und Zeichnungsköpfe": two frames, two title blocks (up to 1.22.10 also a simple one, still made for frames from before
+/// 1.10); each master
 /// with its pin at (0, 0).
 pub fn frame_stencil(english: bool) -> crate::stencil::Stencil {
     use crate::stencil::{Master, Stencil};
@@ -974,12 +1043,10 @@ pub fn frame_stencil(english: bool) -> crate::stencil::Stencil {
         mk(MASTER_FRAME_ISO, iso.name.clone(), frame_shape(iso, (420.0, 297.0))),
         mk(MASTER_FRAME_PRINT, print.name.clone(), frame_shape(print, (297.0, 210.0))),
     ];
-    if let Some(s) = title_block(TitleKind::Simple, english) {
-        masters.push(mk(MASTER_TITLE_SIMPLE, t("Zeichnungskopf einfach", "Title block simple"), s));
-    }
     if let Some(s) = title_block(TitleKind::Iso7200, english) {
         masters.push(mk(MASTER_TITLE_ISO, t("Zeichnungskopf ISO 7200", "Title block ISO 7200"), s));
     }
+    masters.push(mk(MASTER_TITLE_A3, t("Zeichnungskopf A3", "Title block A3"), crate::head::title_block_a3()));
     Stencil { name: t("Rahmen und Zeichnungsköpfe", "Frames and title blocks"), masters }
 }
 
@@ -991,6 +1058,7 @@ pub fn has_logo(s: &crate::shapes::Shape) -> bool {
 /// `s` as it is shown and printed: each logo placeholder in it showing picture `id` of `px`
 /// pixels (fitted into its box, centred, no fill, line or text), or nothing when `id` is empty.
 pub fn put_logo(s: &mut crate::shapes::Shape, id: &str, px: (u32, u32)) {
+    crate::head::logo_room(s);
     for c in &mut s.children {
         put_logo(c, id, px);
     }
@@ -1127,7 +1195,8 @@ mod tests {
         let rows = |n: usize, oldest: bool| (1..=n).map(|i| revision_in_row(&list, i, n, oldest).map(|x| x.version.clone()).unwrap_or_default()).collect::<Vec<_>>();
         assert_eq!(rows(3, false), ["5", "4", "1"]);
         assert_eq!(rows(3, true), ["1", "4", "5"]);
-        assert_eq!(rows(6, false), ["5", "4", "3", "2", "1", ""]);
+        assert_eq!(rows(6, false), ["", "5", "4", "3", "2", "1"], "from the bottom up");
+        assert_eq!(rows(6, true), ["1", "2", "3", "4", "5", ""]);
         assert_eq!(rows(1, false), ["5"]);
         assert!(revision_in_row(&list, 0, 3, false).is_none());
         assert_eq!(lang_formula("tb.sheet"), "LANG(\"Blatt\"; \"Sheet\")");

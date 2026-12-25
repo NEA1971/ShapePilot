@@ -282,10 +282,19 @@ impl Env for ShapeEnv<'_> {
             }
             // A field of the revision list: row (1 = top), field, rows of the table (default 3).
             "REVISION" => {
-                let row = args.first().map(|a| a.text(false)).and_then(|t| t.trim().parse::<f64>().ok()).filter(|x| x.is_finite() && *x >= 1.0)? as usize;
                 let key = args.get(1).map(|a| a.text(false)).unwrap_or_default().trim().to_ascii_lowercase();
-                let rows = args.get(2).map(|a| a.text(false)).and_then(|t| t.trim().parse::<f64>().ok()).filter(|x| x.is_finite() && *x >= 1.0).map_or(3, |x| x.min(500.0) as usize);
-                let r = crate::frames::revision_in_row(&self.props.revisions, row, rows, self.props.oldest_top);
+                let list = &self.props.revisions;
+                let num = |k: usize| args.get(k).map(|a| a.text(false)).and_then(|t| t.trim().parse::<f64>().ok()).filter(|x| x.is_finite() && *x >= 1.0).map(|x| x.min(500.0) as usize);
+                // A certain version by its number, given as text (1.22.11), else the row.
+                let named = match args.first() {
+                    Some(Value::Str(v)) => Some(list.iter().rev().find(|r| r.version.trim().eq_ignore_ascii_case(v.trim()))),
+                    _ => None,
+                };
+                let r = match named {
+                    Some(Some(r)) => Some(r),
+                    Some(None) if args.len() > 3 => None,
+                    _ => crate::frames::revision_in_row(list, num(0)?, num(2).unwrap_or(3), self.props.oldest_top),
+                };
                 Value::Str(r.and_then(|r| r.field(&key)).unwrap_or_default().to_string())
             }
             "SHAPE" => {
@@ -1569,27 +1578,11 @@ impl ShapeApp {
                 f("fld.format", "PAGEPROPERTY(\"format\")", ""),
             ]),
             2 => by_name(
-                [
-                    "title",
-                    "subtitle",
-                    "number",
-                    "project",
-                    "author",
-                    "checker",
-                    "approved",
-                    "organisation",
-                    "department",
-                    "techref",
-                    "doctype",
-                    "status",
-                    "revision",
-                    "date",
-                    "language",
-                    "owner",
-                    "classification",
-                ]
+                crate::frames::PROP_FIELDS
                 .iter()
+                .map(|p| p.0)
                 .map(|k| (t(&format!("prop.{k}")), format!("DOCPROPERTY(\"{k}\")"), String::new()))
+                .chain(self.doc.own.iter().map(|p| (p.name.clone(), format!("DOCPROPERTY(\"{}\")", q(&p.name)), String::new())))
                 .chain(std::iter::once(f("fld.filename", "DOCPROPERTY(\"filename\")", "")))
                 .chain(["version", "description", "date", "name"].iter().map(|k| (t("fld.revision").replace("{}", &t(&format!("rev.{k}"))), format!("REVISION(1; \"{k}\"; 3)"), String::new())))
                 .chain(std::iter::once(f("fld.lang", "LANG(\"Deutsch\"; \"English\")", "")))

@@ -254,11 +254,17 @@ impl ShapeApp {
         let mut close = false;
         let protected = self.protect;
         let mut upload = false;
+        let classes = self.files.opts.classes.clone().unwrap_or_else(|| crate::docfile::default_classes(lang));
+        // The fields scroll when the screen is too low for all of them.
+        let room = (ctx.content_rect().height() - 420.0).max(160.0);
         egui::Window::new(tr(lang, "file.properties").trim_end_matches('…')).id(egui::Id::new("sp_props")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             if protected {
                 ui.label(RichText::new(format!("🔒 {}", tr(lang, "set.protected_props"))).color(Color32::from_rgb(180, 60, 40)));
                 ui.separator();
             }
+            egui::ScrollArea::vertical().id_salt("sp_props_scroll").max_height(room).show(ui, |ui| {
+            ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
             egui::Grid::new("sp_props_grid").num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| {
                 ui.label(tr(lang, "prop.lang"));
                 ui.horizontal(|ui| {
@@ -274,12 +280,41 @@ impl ShapeApp {
                 });
                 ui.end_row();
                 for (key, label) in frames::PROP_FIELDS {
+                    // The days stand beside the names.
+                    if key.ends_with("_date") {
+                        continue;
+                    }
                     ui.label(tr(lang, label));
-                    if let Some(v) = p.field_mut(key) {
+                    let day = format!("{key}_date");
+                    if *key == "classification" {
+                        egui::ComboBox::from_id_salt("sp_props_class").width(260.0).selected_text(p.classification.as_str()).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut p.classification, String::new(), tr(lang, "class.none"));
+                            for c in classes.iter().filter(|c| !c.trim().is_empty()) {
+                                ui.selectable_value(&mut p.classification, c.clone(), c);
+                            }
+                        })
+                        .response
+                        .on_hover_text(tr(lang, "class.tip"));
+                    } else if matches!(*key, "author" | "checker" | "approved") {
+                        ui.horizontal(|ui| {
+                            if let Some(v) = p.field_mut(key) {
+                                ui.add(egui::TextEdit::singleline(v).desired_width(146.0));
+                            }
+                            ui.label(tr(lang, "prop.on"));
+                            if let Some(v) = p.field_mut(&day) {
+                                ui.add(egui::TextEdit::singleline(v).desired_width(82.0));
+                            }
+                        });
+                    } else if let Some(v) = p.field_mut(key) {
                         ui.add(egui::TextEdit::singleline(v).desired_width(260.0));
                     }
                     ui.end_row();
                 }
+            });
+            });
+            ui.separator();
+            ui.vertical(|ui| {
+            egui::Grid::new("sp_props_grid2").num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| {
                 ui.label(tr(lang, "prop.notice"));
                 ui.add(egui::TextEdit::multiline(&mut p.notice).desired_width(260.0).desired_rows(3));
                 ui.end_row();
@@ -309,6 +344,29 @@ impl ShapeApp {
                 });
                 ui.end_row();
             });
+            // Properties of one's own.
+            ui.separator();
+            ui.strong(tr(lang, "prop.own"));
+            let mut gone = None;
+            egui::Grid::new("sp_props_own").num_columns(3).spacing([6.0, 4.0]).show(ui, |ui| {
+                for (i, o) in p.own.iter_mut().enumerate() {
+                    ui.add_sized([130.0, 20.0], egui::TextEdit::singleline(&mut o.name).hint_text(tr(lang, "prop.own_name")));
+                    ui.add_sized([210.0, 20.0], egui::TextEdit::singleline(&mut o.value).hint_text(tr(lang, "prop.own_value")));
+                    if ui.small_button("×").on_hover_text(tr(lang, "prop.own_remove")).clicked() {
+                        gone = Some(i);
+                    }
+                    ui.end_row();
+                }
+            });
+            if let Some(i) = gone {
+                p.own.remove(i);
+            }
+            if ui.button(tr(lang, "prop.own_add")).on_hover_text(tr(lang, "prop.own_tip")).clicked() && p.own.len() < 100 {
+                p.own.push(frames::OwnProp::default());
+            }
+            });
+            });
+            });
             // The revision list (oldest first; the first is the initial version).
             ui.separator();
             ui.strong(tr(lang, "rev.title"));
@@ -320,10 +378,10 @@ impl ShapeApp {
                     }
                     ui.end_row();
                     for (i, r) in p.revisions.iter_mut().enumerate() {
-                        ui.add(egui::TextEdit::singleline(&mut r.version).desired_width(50.0));
-                        ui.add(egui::TextEdit::singleline(&mut r.description).desired_width(220.0));
-                        ui.add(egui::TextEdit::singleline(&mut r.date).desired_width(80.0));
-                        ui.add(egui::TextEdit::singleline(&mut r.name).desired_width(70.0));
+                        ui.add_sized([70.0, 20.0], egui::TextEdit::singleline(&mut r.version));
+                        ui.add_sized([300.0, 20.0], egui::TextEdit::singleline(&mut r.description));
+                        ui.add_sized([90.0, 20.0], egui::TextEdit::singleline(&mut r.date));
+                        ui.add_sized([120.0, 20.0], egui::TextEdit::singleline(&mut r.name));
                         if ui.small_button("×").on_hover_text(tr(lang, "rev.remove")).clicked() {
                             remove = Some(i);
                         }
@@ -364,14 +422,15 @@ impl ShapeApp {
         if apply {
             for (key, _) in frames::PROP_FIELDS {
                 if let Some(v) = p.field_mut(key) {
-                    v.truncate(200);
+                    *v = v.chars().take(200).collect();
                 }
             }
-            p.notice.truncate(2000);
+            p.notice = p.notice.chars().take(2000).collect();
+            p.tidy_own();
             p.revisions.truncate(500);
             for r in &mut p.revisions {
                 for v in [&mut r.version, &mut r.description, &mut r.date, &mut r.name] {
-                    v.truncate(200);
+                    *v = v.chars().take(200).collect();
                 }
             }
             self.doc = p.clone();

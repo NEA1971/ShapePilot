@@ -13,6 +13,7 @@ pub mod link;
 pub mod localtime;
 pub mod frames;
 pub mod glue;
+pub mod head;
 pub mod media;
 pub mod ops;
 pub mod page;
