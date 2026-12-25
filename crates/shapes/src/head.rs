@@ -409,6 +409,7 @@ fn text_shape(a: P, b: P, pt: f64, align: crate::style::HAlign, bold: bool) -> S
     s.style.fill = None;
     s.style.line = None;
     let t = &mut s.style.text;
+    t.font = "Arial".into();
     (t.size_pt, t.color, t.margin, t.wrap, t.halign, t.valign, t.bold) = (pt, [30, 30, 30], 0.0, false, align, crate::style::VAlign::Middle, bold);
     s
 }

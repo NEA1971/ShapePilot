@@ -216,7 +216,7 @@ impl ShapeApp {
         if props {
             self.props_dlg = Some(self.doc.clone());
         }
-        if open && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if open {
             self.head_pick = Some(pick);
         }
     }
@@ -330,6 +330,8 @@ pub(crate) fn head_picture(lang: Lang) -> Vec<(Shape, Vec<(crate::shapes::P, u32
             c.pin.0 += 0.2;
         }
     }
+    // The font of the manual.
+    h.children.iter_mut().for_each(|c| c.style.text.font.clear());
     head::fill_plain(&mut h, &props, &info);
     head::logo_room(&mut h);
     let members = h.members();

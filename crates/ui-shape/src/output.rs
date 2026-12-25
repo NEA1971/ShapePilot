@@ -619,6 +619,12 @@ fn mesh(s: &mut Surface<'_>, m: &egui::epaint::Mesh, mode: ColorMode) {
     s.draw_path(&path);
 }
 
+/// Whether `g` is a later letter of the ligature that ends at `end`. egui puts each letter on whole
+/// units, so it may be off by a little more than one.
+fn in_ligature(g: &egui::epaint::text::Glyph, end: f32) -> bool {
+    g.advance_width == 0.0 && (g.pos.x - end).abs() < 2.0 && !g.chr.is_whitespace()
+}
+
 /// Text: each row's glyphs at egui's positions, each part in its own format, in the font egui
 /// used (the first in the family that has the character).
 fn text(s: &mut Surface<'_>, t: &egui::epaint::TextShape, cache: &mut FontCache, mode: ColorMode) {
@@ -677,7 +683,7 @@ fn text(s: &mut Surface<'_>, t: &egui::epaint::TextShape, cache: &mut FontCache,
                 let start = glyphs[k].pos.x;
                 let mut e = k + 1;
                 let lig_end = start + glyphs[k].advance_width;
-                while e < j && glyphs[e].advance_width == 0.0 && (glyphs[e].pos.x - lig_end).abs() < 1.0 && !glyphs[e].chr.is_whitespace() {
+                while e < j && in_ligature(&glyphs[e], lig_end) {
                     e += 1;
                 }
                 let end = if e < j { glyphs[e].pos.x } else { lig_end };
@@ -1364,6 +1370,21 @@ fn preview_ui(ui: &mut Ui, lang: crate::Lang, sheet: (f32, f32), paper: (f32, f3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ligatures_are_known_at_every_size() {
+        egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+            for px in (20..400).map(|k| k as f32 * 0.31) {
+                let g = ui.painter().layout_no_wrap("Klassifizierung Definition".into(), egui::FontId::proportional(px), egui::Color32::BLACK);
+                let g = &g.rows[0].row.glyphs;
+                for k in 1..g.len() {
+                    if g[k].advance_width == 0.0 {
+                        assert!(super::in_ligature(&g[k], g[k - 1].pos.x + g[k - 1].advance_width), "{px}: {:?}", g[k]);
+                    }
+                }
+            }
+        }).textures_delta.clear();
+    }
 
     #[test]
     fn ppd_margins_are_read() {

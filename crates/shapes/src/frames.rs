@@ -934,6 +934,7 @@ fn cell_text(a: (f64, f64), b: (f64, f64), mm: f64, top: bool) -> crate::shapes:
     let mut s = Shape::from_drag(0, Kind::Text, a, b);
     s.style.fill = None;
     s.style.line = None;
+    s.style.text.font = "Arial".into();
     s.style.text.size_pt = mm / MM_PER_PT;
     s.style.text.color = [30, 30, 30];
     s.style.text.margin = 0.0;
