@@ -113,16 +113,27 @@ impl Tab {
     }
 }
 
+/// Width of a text in the list of classes.
+const CLASS_W: f32 = 170.0;
+
 /// The classes to choose from for the classification: as many and named as wanted.
-fn classes_ui(ui: &mut Ui, lang: Lang, classes: &mut Option<Vec<String>>) {
-    let shipped = crate::docfile::default_classes(lang);
+fn classes_ui(ui: &mut Ui, lang: Lang, classes: &mut Option<Vec<crate::docfile::Class>>) {
+    let shipped = crate::docfile::default_classes();
     let mut list = classes.clone().unwrap_or_else(|| shipped.clone());
     ui.label(RichText::new(tr(lang, "class.hint")).small().weak());
     let n = list.len();
     let (mut gone, mut swap) = (None, None);
+    // The captions stand over the two columns.
+    ui.horizontal(|ui| {
+        for t in ["lang.de", "lang.en"] {
+            ui.add_sized([CLASS_W, 16.0], egui::Label::new(RichText::new(tr(lang, t)).strong()).halign(egui::Align::Min));
+        }
+    });
     for (i, c) in list.iter_mut().enumerate() {
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(c).desired_width(220.0).char_limit(100));
+            let (de, en) = (c.de.clone(), c.en.clone());
+            ui.add_sized([CLASS_W, 20.0], egui::TextEdit::singleline(&mut c.de).hint_text(en).char_limit(100));
+            ui.add_sized([CLASS_W, 20.0], egui::TextEdit::singleline(&mut c.en).hint_text(de).char_limit(100));
             if crate::widgets::icon_button(ui, "chevron-up", i > 0).on_hover_text(tr(lang, "class.up")).clicked() && i > 0 {
                 swap = Some((i - 1, i));
             }
@@ -142,7 +153,7 @@ fn classes_ui(ui: &mut Ui, lang: Lang, classes: &mut Option<Vec<String>>) {
     }
     ui.horizontal(|ui| {
         if ui.button(tr(lang, "class.add")).clicked() && list.len() < 50 {
-            list.push(String::new());
+            list.push(crate::docfile::Class::default());
         }
         if ui.add_enabled(classes.is_some(), egui::Button::new(tr(lang, "class.reset"))).clicked() {
             list.clone_from(&shipped);
@@ -974,7 +985,13 @@ impl ShapeApp {
         }
         if self.doc.english != st.english || self.doc.date_fmt != st.date {
             self.doc.english = st.english;
-            self.doc.date_fmt = st.date;
+            if self.doc.date_fmt != st.date {
+                self.doc.date_fmt = st.date;
+                self.doc.tidy_dates();
+            }
+            if let Some(c) = crate::docfile::class_in(&st.save.all_classes(), &self.doc.classification, st.english) {
+                self.doc.classification = c;
+            }
             self.files.dirty = true;
         }
         self.files.opts = st.save.clone();

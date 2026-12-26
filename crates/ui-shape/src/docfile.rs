@@ -59,12 +59,69 @@ pub struct SaveOpts {
     /// Stencil folder; empty is Documents/ShapePilot/Schablonen.
     pub stencil_dir: String,
     /// The classes to choose from for the classification (1.22.11); `None`: [`default_classes`].
-    pub classes: Option<Vec<String>>,
+    pub classes: Option<Vec<Class>>,
+}
+
+/// A class with its text in both languages of a drawing (1.22.13).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "ClassIn")]
+pub struct Class {
+    pub de: String,
+    pub en: String,
+}
+
+/// A class as it may stand in the settings: until 1.22.12 it was one text.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ClassIn {
+    One(String),
+    Two {
+        #[serde(default)]
+        de: String,
+        #[serde(default)]
+        en: String,
+    },
+}
+
+impl From<ClassIn> for Class {
+    fn from(c: ClassIn) -> Class {
+        match c {
+            ClassIn::Two { de, en } => Class { de, en },
+            // One of ours gets both texts back.
+            ClassIn::One(t) => default_classes().into_iter().find(|c| c.de == t || c.en == t).unwrap_or(Class { de: t, en: String::new() }),
+        }
+    }
+}
+
+impl Class {
+    /// The text in the language of the drawing; a missing one is that of the other language.
+    pub fn text(&self, english: bool) -> &str {
+        let (a, b) = if english { (&self.en, &self.de) } else { (&self.de, &self.en) };
+        if a.trim().is_empty() { b.trim() } else { a.trim() }
+    }
+}
+
+/// Classification `now` in the language of the drawing, when it is one of `classes`.
+pub(crate) fn class_in(classes: &[Class], now: &str, english: bool) -> Option<String> {
+    if now.is_empty() || classes.iter().any(|c| c.text(english) == now) {
+        return None;
+    }
+    classes.iter().find(|c| c.text(!english) == now).map(|c| c.text(english).to_string())
 }
 
 /// The classes ShapePilot comes with.
-pub(crate) fn default_classes(lang: crate::Lang) -> Vec<String> {
-    ["class.public", "class.internal", "class.confidential", "class.secret"].iter().map(|k| crate::tr(lang, k).to_string()).collect()
+pub(crate) fn default_classes() -> Vec<Class> {
+    ["class.public", "class.internal", "class.confidential", "class.secret"]
+        .iter()
+        .map(|k| Class { de: crate::tr(crate::Lang::De, k).to_string(), en: crate::tr(crate::Lang::En, k).to_string() })
+        .collect()
+}
+
+impl SaveOpts {
+    /// The classes to choose from.
+    pub(crate) fn all_classes(&self) -> Vec<Class> {
+        self.classes.clone().unwrap_or_else(default_classes)
+    }
 }
 
 impl Default for SaveOpts {

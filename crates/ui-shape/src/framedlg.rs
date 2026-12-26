@@ -255,7 +255,9 @@ impl ShapeApp {
         let protected = self.protect;
         let mut upload = false;
         let mut versions = false;
-        let classes = self.files.opts.classes.clone().unwrap_or_else(|| crate::docfile::default_classes(lang));
+        let classes = self.files.opts.all_classes();
+        let mut edit_classes = false;
+        let fmt_was = p.date_fmt;
         // The fields scroll when the screen is too low for all of them.
         let room = (ctx.content_rect().height() - 300.0).max(160.0);
         egui::Window::new(tr(lang, "file.properties").trim_end_matches('…')).id(egui::Id::new("sp_props")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
@@ -280,6 +282,13 @@ impl ShapeApp {
                     }
                 });
                 ui.end_row();
+                // The dates and the class go with the format and the language of the drawing.
+                if p.date_fmt != fmt_was {
+                    p.tidy_dates();
+                }
+                if let Some(c) = crate::docfile::class_in(&classes, &p.classification, p.english) {
+                    p.classification = c;
+                }
                 for (key, label) in frames::PROP_FIELDS {
                     // The days stand beside the names.
                     if key.ends_with("_date") {
@@ -290,9 +299,11 @@ impl ShapeApp {
                     if *key == "classification" {
                         egui::ComboBox::from_id_salt("sp_props_class").width(260.0).selected_text(p.classification.as_str()).show_ui(ui, |ui| {
                             ui.selectable_value(&mut p.classification, String::new(), tr(lang, "class.none"));
-                            for c in classes.iter().filter(|c| !c.trim().is_empty()) {
-                                ui.selectable_value(&mut p.classification, c.clone(), c);
+                            for c in classes.iter().map(|c| c.text(p.english)).filter(|c| !c.is_empty()) {
+                                ui.selectable_value(&mut p.classification, c.to_string(), c);
                             }
+                            ui.separator();
+                            edit_classes = ui.selectable_label(false, tr(lang, "class.edit")).clicked();
                         })
                         .response
                         .on_hover_text(tr(lang, "class.tip"));
@@ -302,10 +313,10 @@ impl ShapeApp {
                                 ui.add(egui::TextEdit::singleline(v).desired_width(146.0));
                             }
                             ui.label(tr(lang, "prop.on"));
-                            if let Some(v) = p.field_mut(&day) {
-                                ui.add(egui::TextEdit::singleline(v).desired_width(82.0));
-                            }
+                            date_edit(ui, lang, &mut p, &day, 82.0);
                         });
+                    } else if *key == "date" {
+                        date_edit(ui, lang, &mut p, key, 260.0);
                     } else if let Some(v) = p.field_mut(key) {
                         ui.add(egui::TextEdit::singleline(v).desired_width(260.0));
                     }
@@ -395,10 +406,19 @@ impl ShapeApp {
         if versions {
             self.open_versions();
         }
+        if edit_classes {
+            self.open_settings(crate::dialogs::Tab::Drawing, Some("classes"));
+        }
         if apply {
             for (key, _) in frames::PROP_FIELDS {
                 if let Some(v) = p.field_mut(key) {
                     *v = v.chars().take(200).collect();
+                }
+            }
+            // A date just typed, when OK is clicked right away; one not touched stays as it is.
+            for key in frames::DATE_FIELDS {
+                if p.field(key) != self.doc.field(key) {
+                    p.tidy_date(key);
                 }
             }
             p.notice = p.notice.chars().take(2000).collect();
@@ -407,11 +427,25 @@ impl ShapeApp {
             p.revisions.clone_from(&self.doc.revisions);
             p.earlier.clone_from(&self.doc.earlier);
             p.oldest_top = self.doc.oldest_top;
+            if p.date_fmt != self.doc.date_fmt {
+                p.tidy_dates();
+            }
             self.doc = p.clone();
         }
         if open && !close {
             self.props_dlg = Some(p);
         }
+    }
+}
+
+/// The input for date `key`: the format in grey while it is empty; a date typed in the other format
+/// is turned round when the input is left.
+fn date_edit(ui: &mut egui::Ui, lang: crate::Lang, p: &mut frames::DocProps, key: &str, width: f32) {
+    let hint = tr(lang, p.date_fmt.text_id());
+    let Some(v) = p.field_mut(key) else { return };
+    let r = ui.add(egui::TextEdit::singleline(v).desired_width(width).hint_text(hint)).on_hover_text(tr(lang, "date.tip"));
+    if r.lost_focus() {
+        p.tidy_date(key);
     }
 }
 
@@ -444,5 +478,22 @@ mod tests {
         assert_eq!(b.library, a.library);
         b.apply_library("kaputt");
         assert_eq!(b.library, a.library);
+    }
+
+    #[test]
+    fn classes_in_the_language_of_the_drawing() {
+        use crate::docfile::{Class, SaveOpts, class_in};
+        // Lists of 1.22.11 and 1.22.12 had one text for each class.
+        let o: SaveOpts = serde_json::from_str(r#"{"classes":["Intern","Nur Projekt"]}"#).unwrap();
+        let c = o.all_classes();
+        assert_eq!(c, vec![Class { de: "Intern".into(), en: "Internal".into() }, Class { de: "Nur Projekt".into(), en: String::new() }]);
+        let back: SaveOpts = serde_json::from_str(&serde_json::to_string(&o).unwrap()).unwrap();
+        assert_eq!(back.all_classes(), c);
+        assert_eq!(class_in(&c, "Intern", true).as_deref(), Some("Internal"));
+        assert_eq!(class_in(&c, "Internal", false).as_deref(), Some("Intern"));
+        assert_eq!(class_in(&c, "Internal", true), None);
+        assert_eq!(class_in(&c, "Nur Projekt", true), None);
+        assert_eq!(class_in(&c, "Eigene", true), None);
+        assert_eq!(c[1].text(true), "Nur Projekt");
     }
 }

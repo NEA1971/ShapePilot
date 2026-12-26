@@ -27,6 +27,8 @@ Technische Zeichnungen brauchen einen Rahmen, ein Schriftfeld mit Titel, Nummer 
 
 Dazu kommen die **Zeichnungssprache** – in ihr erscheinen Beschriftungen von Schriftfeld und Feldern, unabhängig von der Sprache der Oberfläche – und das **Datumsformat**. Maßstab, Blatt und Format kommen nicht aus den Eigenschaften, sondern von der jeweiligen Seite.
 
+Die Datumsfelder zeigen das Format grau, solange sie leer sind. Du darfst ein Datum in beiden Schreibweisen eingeben, auch kurz wie „3.2.26“: Verlässt du das Feld, stellt ShapePilot es auf das Datumsformat der Zeichnung um. Schaltest du das Format um, folgen alle Daten der Eigenschaften und der Revisionstabelle. Text, der kein Datum ist, bleibt stehen.
+
 Die Eigenschaften dürfen mehr enthalten, als der Zeichnungskopf zeigt. Welche davon er zeigt, wählst du im Zeichnungskopf selbst (siehe unten).
 
 ### Eigene Felder
@@ -35,7 +37,9 @@ Mit **Feld hinzufügen** legst du unter **Eigene Felder** ein Feld mit eigenem N
 
 ### Die Klassen der Klassifizierung
 
-Welche Klassen zur Wahl stehen, legst du unter **Extras › Einstellungen… › Zeichnung › Klassifizierung** fest. Anzahl, Text und Reihenfolge sind frei. Vorgegeben sind Öffentlich, Intern, Vertraulich und Streng vertraulich. Die Liste gehört zum Programm, die gewählte Klasse zur Zeichnung: Eine Klasse, die in deiner Liste fehlt, bleibt in der Zeichnung stehen.
+Welche Klassen zur Wahl stehen, legst du mit **Klassen bearbeiten…** am Ende der Auswahlliste fest; das öffnet **Extras › Einstellungen… › Zeichnung › Klassifizierung**. Dort kannst du Klassen umbenennen, hinzufügen, entfernen und verschieben. Die Änderungen gelten mit **OK** oder **Übernehmen**. Vorgegeben sind Öffentlich, Intern, Vertraulich und Streng vertraulich.
+
+Jede Klasse hat einen deutschen und einen englischen Text. In der Auswahl und im Zeichnungskopf steht der Text der **Zeichnungssprache**; stellst du sie um, wechselt die gewählte Klasse mit. Lässt du einen der beiden Texte leer, gilt der andere für beide Sprachen. Die Liste gehört zum Programm, die gewählte Klasse zur Zeichnung: Eine Klasse, die in deiner Liste fehlt, bleibt in der Zeichnung stehen.
 
 ### Die Revisionen
 
@@ -122,7 +126,7 @@ Brauchst du nur eine Kopf- und eine Fußzeile, nimm statt eines Zeichnungskopfs 
 
 Die Auswahl gilt für denselben Zeichnungskopf auf allen Seiten. Soll sie nur für die aktuelle Seite gelten, hakst du vorher **Nur auf dieser Seite** an. Der Pfeil erscheint nur auf dem Bildschirm und nicht in geschützten Zeichnungen oder in alten Versionen.
 
-In der Revisionstabelle öffnet der Pfeil das Fenster **Versionen**. Dort wählst du mit Haken, welche Versionen die Tabelle zeigt.
+In der Revisionstabelle öffnet der Pfeil das Fenster **Versionen**. Dort wählst du mit Haken, welche Versionen die Tabelle zeigt. Eine Zeile gehört immer ganz zu einer Version: Nummer, Revisionstext, Datum und Name füllen sich gemeinsam und lassen sich im Kopf nicht einzeln ändern.
 
 ### Texte passen sich ein
 

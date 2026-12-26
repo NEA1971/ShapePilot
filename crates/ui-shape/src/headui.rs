@@ -103,6 +103,15 @@ impl ShapeApp {
         }
     }
 
+    /// Whether shape `id` is a cell of the revision table in an opened title block: a line of it is
+    /// one version, so its cells are not edited one by one (1.22.13).
+    pub(crate) fn revision_cell(&self, id: u64) -> bool {
+        !self.editing_master()
+            && self.open_groups.iter().any(|g| g.group.dock.is_some())
+            && self.open_groups.iter().any(|g| g.members.contains(&id))
+            && self.shapes.iter().any(|s| s.id == id && s.rich.has_fields() && head::revision_of(s).is_some())
+    }
+
     /// Open the choice for the text at `path` of head `id`.
     pub(crate) fn pick_head_field(&mut self, id: u64, path: Vec<usize>, at: Pos2) {
         let Some(s) = self.shapes.iter().find(|s| s.id == id).and_then(|h| head::at(h, &path)) else { return };
@@ -333,6 +342,22 @@ pub(crate) fn head_picture(lang: Lang) -> Vec<(Shape, Vec<(crate::shapes::P, u32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn revision_cells_are_not_edited_one_by_one() {
+        let mut a = ShapeApp::new("x", Lang::De);
+        let mut h = head::title_block_a3();
+        h.id = a.new_id();
+        let id = h.id;
+        a.shapes.push(h);
+        assert!(a.open_group(id, true));
+        let cell = a.shapes.iter().find(|s| s.rich.has_fields() && head::revision_of(s).is_some()).map(|s| s.id).expect("cell");
+        a.start_text_edit(cell);
+        assert!(a.text_edit.is_none() && a.versions_win.is_some());
+        let other = a.shapes.iter().find(|s| s.slot == head::Slot::Value && head::revision_of(s).is_none()).map(|s| s.id).expect("field");
+        a.start_text_edit(other);
+        assert!(a.text_edit.is_some());
+    }
 
     #[test]
     fn a_choice_goes_to_all_pages_or_only_this() {

@@ -1228,6 +1228,11 @@ impl ShapeApp {
             self.set_status(self.t("lock.no_text"));
             return;
         }
+        if self.revision_cell(id) {
+            self.open_versions();
+            self.set_status(self.t("head.from_versions"));
+            return;
+        }
         if let Some(s) = self.shapes.iter().find(|s| s.id == id).cloned() {
             self.text_edit = Some((id, s.text.clone(), true));
             self.sel = vec![id];

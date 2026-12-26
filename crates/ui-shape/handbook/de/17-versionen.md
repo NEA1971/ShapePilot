@@ -153,7 +153,8 @@ Die Versionsangaben kommen über die **Eigenschaften der Zeichnung** (Kapitel 10
 | Wann | Eigenschaft | Was eingetragen wird |
 |---|---|---|
 | Version anlegen | Änderung | die neue Nummer, z. B. „0.2 Entwurf“ |
-| Version anlegen | Erstellt durch | dein Name – nur wenn das Feld noch leer ist |
+| Version anlegen | Erstellt durch | dein Name – wenn das Feld noch leer ist oder jemand anderes die Version davor angelegt hat |
+| Version anlegen | Geprüft von, Genehmigt von | werden mit ihrem Datum geleert |
 | Prüfen | Geprüft von | der Name des Prüfers |
 | Freigeben | Änderung | die Nummer der Freigabe, z. B. „1.0“ |
 | Freigeben | Genehmigt von | der Name des Freigebers |
@@ -173,9 +174,9 @@ Ein Beispiel mit einem Kopf, der Änderung, Erstellt durch, Geprüft von, Genehm
 | Version anlegen (Anna) | 0.1 Entwurf | Anna | – | – | 0.1 |
 | Prüfen (Bert) | 0.1 Entwurf | Anna | Bert | – | 0.1 |
 | Freigeben (Carl) | 1.0 | Anna | Bert | Carl | 0.1 und 1.0 |
-| Version anlegen (Anna) | 1.1 | Anna | Bert | Carl | 0.1, 1.0 und 1.1 |
+| Version anlegen (Anna) | 1.1 | Anna | – | – | 0.1, 1.0 und 1.1 |
 
-Nach der Freigabe stehen bei Geprüft von und Genehmigt von noch die Namen der letzten Prüfung und Freigabe, bis die nächste Version geprüft und freigegeben ist. Die Felder kannst du in **Datei › Eigenschaften…** jederzeit auch von Hand ändern; die Versionen selbst und ihre Unterschriften bleiben davon unberührt.
+Erstellt durch, Geprüft von und Genehmigt von gehören immer zur neuesten Version. Eine neue Version ist noch nicht geprüft und freigegeben, deshalb sind die beiden Felder danach leer. Löschst du sie wieder, kommen die Angaben der Version davor zurück. Die Felder kannst du in **Datei › Eigenschaften…** jederzeit auch von Hand ändern; die Versionen selbst und ihre Unterschriften bleiben davon unberührt.
 
 > **Tipp:** Die Werte im Zeichnungskopf zählen nicht als Änderung der Zeichnung. Dass sich beim Prüfen das Feld Geprüft von füllt, verhindert die Freigabe also nicht.
 

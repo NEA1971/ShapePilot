@@ -464,7 +464,9 @@ pub fn title_block_a3() -> Shape {
             let y = 15.0 - 4.0 * f64::from(row);
             cell(&mut m, x0, y, x1, y + 4.0);
             let r = RevField { row: usize::from(row), rows: 3, key: key.into(), version: None };
-            m.push(field(text_shape((x0, y), (x1, y + 4.0), 8.0, Center, false), r.formula(), Slot::Value));
+            // The text of the revision starts on the left, a little off the line.
+            let (from, align) = if key == "description" { (x0 + 1.0, Left) } else { (x0, Center) };
+            m.push(field(text_shape((from, y), (x1, y + 4.0), 8.0, align, false), r.formula(), Slot::Value));
         }
     }
     // The logo in the whole field, on request a text below it.
@@ -493,7 +495,7 @@ pub fn title_block_a3() -> Shape {
     // The title in three lines.
     cell(&mut m, -124.0, 0.0, -66.0, 15.0);
     m.push(field(text_shape((-123.0, 11.8), (-113.0, 14.5), 6.0, Left, false), lang("Titel:", "Title:"), Slot::None));
-    m.push(shows(text_shape((-123.0, 0.7), (-67.0, 12.0), 9.0, Center, false), &[prop("project"), prop("title"), Show::Page("pagename".into())]));
+    m.push(shows(text_shape((-123.0, 0.7), (-67.0, 12.0), 9.0, Left, false), &[prop("project"), prop("title"), Show::Page("pagename".into())]));
     // Numbers: the captions and the values each in one line.
     for (y, x1, de, en, what) in [
         (10.0, -13.0, "Dok.-Nr.:", "Doc-No.:", prop("number")),

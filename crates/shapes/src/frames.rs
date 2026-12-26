@@ -157,6 +157,41 @@ impl DateFmt {
     }
 }
 
+/// The date `text` stands for, written in one of the two formats (1.22.13): 2026-11-28 or
+/// 28.11.2026, also 28.11.26 and without leading zeros. `None` when it is anything else.
+pub fn read_date(text: &str) -> Option<(i64, u32, u32)> {
+    let t = text.trim();
+    let part = |sep: char| {
+        let v: Vec<&str> = t.split(sep).map(str::trim).collect();
+        let [a, b, c] = v.as_slice() else { return None };
+        [a, b, c].iter().all(|x| !x.is_empty() && x.len() <= 4 && x.bytes().all(|b| b.is_ascii_digit())).then(|| [a.to_string(), b.to_string(), c.to_string()])
+    };
+    let (y, m, d) = if let Some([y, m, d]) = part('-') {
+        if y.len() != 4 {
+            return None;
+        }
+        (y.parse::<i64>().ok()?, m, d)
+    } else {
+        let [d, m, y] = part('.')?;
+        let n = y.parse::<i64>().ok()?;
+        match y.len() {
+            4 => (n, m, d),
+            2 => (2000 + n, m, d),
+            _ => return None,
+        }
+    };
+    let (m, d) = (m.parse::<u32>().ok()?, d.parse::<u32>().ok()?);
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let days = match m {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    (1..=days).contains(&d).then_some((y, m, d))
+}
+
 /// Year, month, day of a day count since 1970-01-01 (proleptic Gregorian).
 pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
@@ -551,7 +586,32 @@ pub const PROP_FIELDS: &[(&str, &str)] = &[
     ("classification", "prop.classification"),
 ];
 
+/// The properties that hold a date.
+pub const DATE_FIELDS: [&str; 4] = ["author_date", "checker_date", "approved_date", "date"];
+
 impl DocProps {
+    /// Date `key` in the format of the drawing; what is no date stays.
+    pub fn tidy_date(&mut self, key: &str) {
+        let f = self.date_fmt;
+        if let Some(v) = self.field_mut(key)
+            && let Some(d) = read_date(v)
+        {
+            *v = f.format(d);
+        }
+    }
+
+    /// All dates in the format of the drawing, also those of revisions written by hand.
+    pub fn tidy_dates(&mut self) {
+        for key in DATE_FIELDS {
+            self.tidy_date(key);
+        }
+        for e in &mut self.earlier {
+            if let Some(d) = read_date(&e.revision.date) {
+                e.revision.date = self.date_fmt.format(d);
+            }
+        }
+    }
+
     pub fn field_mut(&mut self, key: &str) -> Option<&mut String> {
         Some(match key {
             "title" => &mut self.title,
@@ -1162,6 +1222,31 @@ pub fn migrate(t: &FrameTemplate, size: (f32, f32), english: bool) -> Vec<crate:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dates_are_read_in_both_formats() {
+        for (t, d) in [
+            ("2026-12-13", Some((2026, 12, 13))),
+            (" 13.12.2026 ", Some((2026, 12, 13))),
+            ("3.2.26", Some((2026, 2, 3))),
+            ("2026-2-3", Some((2026, 2, 3))),
+            ("29.02.2028", Some((2028, 2, 29))),
+            ("29.02.2026", None),
+            ("13.13.2026", None),
+            ("26-12-13", None),
+            ("1.2.026", None),
+            ("KW 50", None),
+            ("", None),
+        ] {
+            assert_eq!(read_date(t), d, "{t}");
+        }
+        let mut p = DocProps { author_date: "13.12.2026".into(), date: "Ausgabedatum".into(), ..DocProps::default() };
+        p.tidy_dates();
+        assert_eq!((p.author_date.as_str(), p.date.as_str()), ("2026-12-13", "Ausgabedatum"));
+        p.date_fmt = DateFmt::De;
+        p.tidy_dates();
+        assert_eq!(p.author_date, "13.12.2026");
+    }
 
     #[test]
     fn new_frames_are_plain_and_old_ones_stay() {

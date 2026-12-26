@@ -1735,6 +1735,10 @@ impl ShapeApp {
     /// Put the field of window `d` into the edited text at the caret, or at the end of the shape's
     /// text.
     fn put_field(&mut self, d: &FieldDlg, value: &str) {
+        if self.revision_cell(d.id) {
+            self.set_status(self.t("head.from_versions"));
+            return;
+        }
         let field =
             |r: &crate::rich::Rich| TextField { id: r.next_field_id(), formula: d.formula.trim().to_string(), format: d.format.trim().to_string() };
         if let Some((id, text, first)) = self.text_edit.clone()

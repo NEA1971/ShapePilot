@@ -439,7 +439,8 @@ impl History {
         self.versions.len() - 1
     }
 
-    /// Version anlegen: a new draft of `d`. The drawing's author is filled in when empty, its
+    /// Version anlegen: a new draft of `d`. The drawing's author is filled in when empty
+    /// or when somebody else made the version before, checker and releaser are emptied, its
     /// revision field shows the new number and, with `in_revisions`, the revision list gets an
     /// entry. Returns the index of the new version.
     pub fn create(
@@ -457,8 +458,15 @@ impl History {
         let num = self.next_draft();
         let mut stamp = Stamp::new(user, at, comment, signer);
         stamp.sign(ROLE_CREATED, &content_digest(d), signer)?;
-        if d.meta.props.author.trim().is_empty() {
-            d.meta.props.author = stamp.who().to_string();
+        // The title block tells who made this version: the name typed in stays while it is the
+        // same person. Nobody has checked or approved it yet (1.22.13).
+        let other = self.newest().is_some_and(|v| !same_person(&stamp, &v.created, signer));
+        let p = &mut d.meta.props;
+        if p.author.trim().is_empty() || (other && !stamp.who().trim().is_empty()) {
+            p.author = stamp.who().to_string();
+        }
+        for v in [&mut p.checker, &mut p.checker_date, &mut p.approved, &mut p.approved_date] {
+            v.clear();
         }
         d.meta.props.author_date = stamp_date(&d.meta.props, &stamp);
         mark_revision(d, num);
@@ -647,6 +655,14 @@ impl History {
             Some(v) => {
                 p.revision = label(v.major, v.minor, p.english);
                 p.author_date = stamp_date(p, &v.created);
+                if !same_person(&gone.created, &v.created, None) {
+                    p.author = v.created.who().to_string();
+                }
+                // Who checked and approved the version that is the newest again.
+                let of = |s: &Option<Stamp>| s.as_ref().map(|s| (s.who().to_string(), stamp_date(p, s))).unwrap_or_default();
+                let (checked, released) = (of(&v.checked), of(&v.released));
+                (p.checker, p.checker_date) = checked;
+                (p.approved, p.approved_date) = released;
             }
             None => {
                 p.revision.clear();
@@ -1275,5 +1291,29 @@ mod tests {
         assert_eq!(h.versions[3].created.comment, "zurück");
         assert!(h.unchanged(&back));
         assert_eq!(h.versions[3].label(false), "0.4 Entwurf");
+    }
+
+    #[test]
+    fn who_belongs_to_the_newest_version() {
+        let mut h = History::default();
+        let mut d = drawing();
+        let (a, b, c) = (user("anna"), user("bert"), user("carl"));
+        d.meta.props.author = "AN".into();
+        d.meta.props.checker = "geplant".into();
+        h.create(&mut d, &a, "2026-12-20 09:00", "", true, None).ok();
+        assert_eq!((d.meta.props.author.as_str(), d.meta.props.checker.as_str()), ("AN", ""), "the name typed in stays");
+        h.check(&mut d, &b, "2026-12-21 09:00", "", None).ok();
+        h.release(&mut d, &c, "2026-12-22 09:00", "", true, None).ok();
+        assert_eq!((d.meta.props.checker_date.as_str(), d.meta.props.approved.as_str()), ("2026-12-21", "carl Name"));
+        // Somebody else goes on: nobody has checked or approved that yet.
+        h.create(&mut d, &b, "2026-12-23 09:00", "", true, None).ok();
+        let p = &d.meta.props;
+        assert_eq!((p.author.as_str(), p.author_date.as_str()), ("bert Name", "2026-12-23"));
+        assert!(p.checker.is_empty() && p.checker_date.is_empty() && p.approved.is_empty() && p.approved_date.is_empty());
+        // Deleted again, the release is the newest and its names are back.
+        assert_eq!(h.delete(2, &mut d.meta.props), Ok(()));
+        let p = &d.meta.props;
+        assert_eq!((p.author.as_str(), p.checker.as_str(), p.approved.as_str()), ("anna Name", "bert Name", "carl Name"));
+        assert_eq!((p.checker_date.as_str(), p.approved_date.as_str()), ("2026-12-21", "2026-12-22"));
     }
 }
