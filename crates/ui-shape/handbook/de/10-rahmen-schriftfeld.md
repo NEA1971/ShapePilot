@@ -106,8 +106,8 @@ Brauchst du nur eine Kopf- und eine Fußzeile, nimm statt eines Zeichnungskopfs 
 | Nr. | Feld | Kommt aus |
 |---|---|---|
 | 1 | Revisionstabelle | die Versionen mit Haken im Fenster **Versionen**, von unten nach oben gefüllt |
-| 2 | Logo | Eigenschaften › Logo, mittig im ganzen freien Feld |
-| 3 | Text unter dem Logo | leer, bis du etwas wählst; im Bild die Organisation |
+| 2 | Logo | Eigenschaften › Logo, mittig über der Organisation; ohne Organisation im ganzen Feld |
+| 3 | Text unter dem Logo | Organisation |
 | 4 | Erstellt | Erstellt durch, mit eigenem Datum |
 | 5 | Geprüft | Geprüft von, mit eigenem Datum |
 | 6 | Freigabe | Genehmigt von, mit eigenem Datum |

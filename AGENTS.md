@@ -99,5 +99,6 @@ and order; requirements per version live outside this repository.
 - Remarks on the title block (1.22.13): who created, checked and approved belongs to the newest version (`History::create` empties
   checker and releaser, `delete` brings them back). Dates: `frames::read_date`, `DocProps::tidy_dates`. A class has two texts
   (`docfile::Class`), `class_in` gives the one of the drawing's language. Cells of the revision table are not edited (`revision_cell`).
+  Below the logo the shipped A3 head shows the organisation (1.22.14); empty, `logo_room` gives the logo the whole field.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

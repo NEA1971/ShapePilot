@@ -469,14 +469,14 @@ pub fn title_block_a3() -> Shape {
             m.push(field(text_shape((from, y), (x1, y + 4.0), 8.0, align, false), r.formula(), Slot::Value));
         }
     }
-    // The logo in the whole field, on request a text below it.
+    // The logo with the organisation below it; without one the logo has the whole field.
     cell(&mut m, -208.0, 0.0, -171.0, 15.0);
     let mut logo = Shape::from_drag(0, Kind::Rect, (-207.0, 1.0), (-172.0, 14.0));
     logo.logo = true;
     logo.style.fill = None;
     logo.style.line = None;
     m.push(logo);
-    m.push(shows(text_shape((-207.0, 0.5), (-172.0, 4.5), 8.0, Center, true), &[Show::Text(String::new())]));
+    m.push(shows(text_shape((-207.0, 0.5), (-172.0, 4.5), 8.0, Center, true), &[Show::Prop("organisation".into())]));
     // Who and when.
     cell(&mut m, -171.0, 0.0, -156.0, 3.0);
     for (de, en, x0, x1) in [("Datum", "Date", -156.0, -141.0), ("Name", "Name", -141.0, -124.0)] {
@@ -653,12 +653,18 @@ mod tests {
     fn the_logo_makes_room_for_a_text_below() {
         let mut h = title_block_a3();
         let size = |h: &Shape| h.children.iter().find(|c| c.logo).map(|c| (c.w, c.h)).unwrap();
-        logo_room(&mut h);
-        assert_eq!(size(&h), (35.0, 13.0));
-        let p = find(&h, &|s| lines_of(s) == [Show::Text(String::new())]);
-        assert!(choose(&mut h, &p, &[Show::Text("Leittechnik".into())]));
-        logo_room(&mut h);
-        assert!((size(&h).1 - 9.5).abs() < 1e-9, "{:?}", size(&h));
+        // The organisation of the drawing stands there; none, and the logo has the whole field.
+        let filled = |h: &Shape, name: &str| {
+            let mut h = h.clone();
+            fill_plain(&mut h, &DocProps { organisation: name.into(), ..DocProps::default() }, &crate::frames::PageInfo::default());
+            logo_room(&mut h);
+            size(&h)
+        };
+        assert_eq!(filled(&h, ""), (35.0, 13.0));
+        assert!((filled(&h, "Musterfirma").1 - 9.5).abs() < 1e-9);
+        let p = find(&h, &|s| lines_of(s) == [Show::Prop("organisation".into())]);
+        assert!(choose(&mut h, &p, &[Show::Text(String::new())]));
+        assert_eq!(filled(&h, "Musterfirma"), (35.0, 13.0), "left empty on purpose");
     }
 
     #[test]

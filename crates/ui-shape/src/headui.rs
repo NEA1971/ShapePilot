@@ -280,10 +280,6 @@ pub(crate) fn head_picture(lang: Lang) -> Vec<(Shape, Vec<(crate::shapes::P, u32
     };
     let info = frames::PageInfo { page: t("Erdgeschoss", "Ground floor"), pageno: "2".into(), pages: "5".into(), file: "Plan-001.spdx".into(), ..Default::default() };
     let mut h = head::title_block_a3();
-    // The text below the logo, so that it is seen where it goes.
-    if let Some((path, _)) = head::slots(&h).into_iter().find(|(_, s)| head::lines_of(s) == [Show::Text(String::new())]) {
-        head::choose(&mut h, &path, &[Show::Prop("organisation".into())]);
-    }
     let number = |s: &Shape| -> Option<u32> {
         if let Some(r) = head::revision_of(s) {
             return (r.key == "description" && r.row == 1).then_some(1);
