@@ -319,16 +319,23 @@ pub fn free_pair(shapes: &[Shape], a: &Shape, b: &Shape, me: u64) -> Option<[(us
     // Not in line with the end of another interface: the two would run on top of each other.
     let there: Vec<(P, P)> = shapes.iter().filter(|s| s.id != me && s.iface == Some(Iface::Line)).flat_map(|s| s.path().windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()).collect();
     let (ra, rb) = (a.bounds(), b.bounds());
+    let upright = |r: &crate::route::R, p: P| (p.1 - r.1).abs() < 0.01 || (p.1 - r.3).abs() < 0.01;
+    // Nor over a corner another shape stands in: the line would squeeze past it.
+    let boxes = crate::route::obstacles(shapes);
+    let blocked = |p: P, q: P| {
+        let u = upright(&ra, p);
+        let corner = if u { (p.0, q.1) } else { (q.0, p.1) };
+        u != upright(&rb, q) && boxes.iter().any(|(_, r)| crate::route::cuts(r, p, corner) || crate::route::cuts(r, corner, q))
+    };
     let covered = |r: &crate::route::R, p: P, q: P| {
-        let upright = (p.1 - r.1).abs() < 0.01 || (p.1 - r.3).abs() < 0.01;
-        let end = if upright { (p.0, q.1) } else { (q.0, p.1) };
+        let end = if upright(r, p) { (p.0, q.1) } else { (q.0, p.1) };
         there.iter().any(|t| together((p, end), *t) > 0.1)
     };
     let mut best: Option<(f64, [(usize, P); 2])> = None;
     for p in free(shapes, a, me) {
         for q in &ends {
             let bend = (p.1.0 - q.1.0).abs().min((p.1.1 - q.1.1).abs());
-            let cost = dist(p.1, q.1) + 2.0 * (away(a, p.1, q.1) + away(b, q.1, p.1)) + 2.0 * bend + 0.1 * (dist(p.1, a.pin) + dist(q.1, b.pin)) + if covered(&ra, p.1, q.1) || covered(&rb, q.1, p.1) { 60.0 } else { 0.0 };
+            let cost = dist(p.1, q.1) + 2.0 * (away(a, p.1, q.1) + away(b, q.1, p.1)) + 2.0 * bend + 0.1 * (dist(p.1, a.pin) + dist(q.1, b.pin)) + if covered(&ra, p.1, q.1) || covered(&rb, q.1, p.1) || blocked(p.1, q.1) { 60.0 } else { 0.0 };
             if best.as_ref().is_none_or(|x| cost < x.0 - 1e-9) {
                 best = Some((cost, [p, *q]));
             }
