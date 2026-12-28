@@ -1098,6 +1098,7 @@ pub const MASTER_FRAME_PRINT: &str = "sp.frame.print";
 pub const MASTER_TITLE_SIMPLE: &str = "sp.title.simple";
 pub const MASTER_TITLE_ISO: &str = "sp.title.iso7200";
 pub const MASTER_TITLE_A3: &str = "sp.title.a3";
+pub const MASTER_TITLE_LARGE: &str = "sp.title.a2";
 
 /// The shipped stencil "Rahmen und Zeichnungsköpfe": two frames, two title blocks (up to 1.22.10 also a simple one, still made for frames from before
 /// 1.10); each master
@@ -1120,6 +1121,7 @@ pub fn frame_stencil(english: bool) -> crate::stencil::Stencil {
         masters.push(mk(MASTER_TITLE_ISO, t("Zeichnungskopf ISO 7200", "Title block ISO 7200"), s));
     }
     masters.push(mk(MASTER_TITLE_A3, t("Zeichnungskopf A3", "Title block A3"), crate::head::title_block_a3()));
+    masters.push(mk(MASTER_TITLE_LARGE, t("Zeichnungskopf A2–A0", "Title block A2–A0"), crate::head::title_block_large()));
     Stencil { name: t("Rahmen und Zeichnungsköpfe", "Frames and title blocks"), masters }
 }
 
@@ -1322,10 +1324,11 @@ mod tests {
     fn the_frame_stencil_has_frames_and_heads() {
         for english in [false, true] {
             let st = frame_stencil(english);
-            assert_eq!(st.masters.len(), 4);
+            assert_eq!(st.masters.len(), 5);
             assert!(st.masters[0].shape.frame.is_some() && st.masters[1].shape.frame.is_some());
             assert!(st.masters[2].shape.dock.is_some() && st.masters[3].shape.lock.x);
             assert!(st.masters[3].shape.leaves().iter().any(|m| m.rich.has_fields()));
+            assert!(st.masters[4].shape.dock.is_some() && st.masters[4].shape.lock.x);
         }
     }
 

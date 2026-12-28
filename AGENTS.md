@@ -100,5 +100,8 @@ and order; requirements per version live outside this repository.
   checker and releaser, `delete` brings them back). Dates: `frames::read_date`, `DocProps::tidy_dates`. A class has two texts
   (`docfile::Class`), `class_in` gives the one of the drawing's language. Cells of the revision table are not edited (`revision_cell`).
   Below the logo the shipped A3 head shows the organisation (1.22.14); empty, `logo_room` gives the logo the whole field.
+- Name and large head (1.22.15): `SaveOpts::my_name`, `ShapeApp::me` and `version_user` give the name for unsigned stamps, the login
+  always stays in `Stamp::login`; `History::set_name` changes it while the version can still be deleted. `head::title_block_large` is the
+  shipped head for A2 to A0, with the fields of the A3 head (a test compares them).
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

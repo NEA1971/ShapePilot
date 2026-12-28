@@ -21,6 +21,8 @@ pub(crate) struct VersionsWin {
     /// The selected version (index into the list).
     pub sel: Option<usize>,
     pub comment: String,
+    /// The name for the next version, when it is changed for this once.
+    pub name: Option<String>,
     pub confirm: Option<Confirm>,
     /// Whether the drawing still is the newest version, and when that was last worked out.
     pub(crate) unchanged: bool,
@@ -54,6 +56,8 @@ pub(crate) enum Act {
     Show(Row, bool),
     /// The text of a line in the revision table.
     Text(Row, String),
+    /// The name of who created a version.
+    Name(usize, String),
     /// Revision tables show the oldest at the top.
     OldestTop(bool),
 }
@@ -87,8 +91,30 @@ pub(crate) fn now() -> String {
     crate::frames::today_now(crate::frames::DateFmt::Iso).1
 }
 
+/// Name and time; without a signature the login stands beside another name.
 fn stamp_text(s: &versions::Stamp) -> String {
-    format!("{}\n{}", s.who(), s.at)
+    let who = s.who();
+    if s.sig.is_empty() && !s.login.is_empty() && !who.eq_ignore_ascii_case(&s.login) {
+        return format!("{who} ({})\n{}", s.login, s.at);
+    }
+    format!("{who}\n{}", s.at)
+}
+
+/// Who created a version: a name that can still be changed, or as text.
+fn created_ui(ui: &mut egui::Ui, lang: Lang, i: usize, s: &versions::Stamp, open: bool, act: &mut Option<Act>) {
+    if !open {
+        ui.label(RichText::new(stamp_text(s)).small());
+        return;
+    }
+    ui.vertical(|ui| {
+        let mut t = s.name.clone();
+        let r = ui.add(egui::TextEdit::singleline(&mut t).desired_width(120.0).hint_text(&s.login).char_limit(versions::MAX_NAME));
+        if r.on_hover_text(tr(lang, "ver.name_tip")).changed() {
+            *act = Some(Act::Name(i, t));
+        }
+        let login = if s.login.is_empty() { String::new() } else { format!("({}) ", s.login) };
+        ui.label(RichText::new(format!("{login}{}", s.at)).small());
+    });
 }
 
 fn note_text(lang: Lang, n: &str) -> String {
@@ -130,6 +156,25 @@ fn text_ui(ui: &mut egui::Ui, lang: Lang, x: &versions::RowInfo, limited: bool, 
 }
 
 impl ShapeApp {
+    /// The user with the name from the settings.
+    pub(crate) fn me(&self) -> User {
+        let mut u = os_user();
+        let name = self.files.opts.my_name.trim();
+        if !name.is_empty() {
+            u.name = name.to_string();
+        }
+        u
+    }
+
+    /// The user with the name in the window for the next version.
+    pub(crate) fn version_user(&self, w: &VersionsWin) -> User {
+        let mut u = self.me();
+        if let Some(n) = w.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+            u.name = n.to_string();
+        }
+        u
+    }
+
     /// How many rows the revision tables of the drawing's title blocks have (the longest; 0: none).
     pub(crate) fn revision_places(&self) -> usize {
         let others = self.pages.iter().enumerate().filter(|(i, _)| *i != self.current).flat_map(|(_, p)| p.shapes.iter());
@@ -205,7 +250,7 @@ impl ShapeApp {
 
     /// After the window or panel: the details, and what was clicked.
     fn versions_finish(&mut self, ctx: &egui::Context, mut w: VersionsWin, act: Option<Act>, open: bool) {
-        let user = os_user();
+        let user = self.version_user(&w);
         self.sig_details_window(ctx, &mut w);
         if let Some(a) = act {
             match a {
@@ -220,6 +265,11 @@ impl ShapeApp {
                 Act::Show(row, on) => self.versions.show_row(&mut self.doc, row, on),
                 Act::Text(row, t) => {
                     self.versions.set_row_text(&mut self.doc, row, &t);
+                }
+                Act::Name(i, t) => {
+                    if self.versions.set_name(i, &mut self.doc, &t).is_ok() {
+                        self.files.dirty = true;
+                    }
                 }
                 Act::OldestTop(on) => self.doc.oldest_top = on,
                 other => {
@@ -238,7 +288,7 @@ impl ShapeApp {
     fn versions_body(&self, ui: &mut egui::Ui, w: &mut VersionsWin, act: &mut Option<Act>, limited: bool, grid_h: f32) {
         let lang = self.lang;
         let english = self.doc.english;
-        let user = os_user();
+        let user = self.version_user(w);
         let unchanged = w.unchanged;
         let h = &self.versions;
         let sigs = &w.sigs;
@@ -301,7 +351,7 @@ impl ShapeApp {
                     } else {
                         ui.label("");
                     }
-                    ui.label(RichText::new(stamp_text(&v.created)).small());
+                    created_ui(ui, lang, i, &v.created, !limited && h.deletable(i).is_ok(), act);
                     let comment = [Some(&v.created), v.checked.as_ref(), v.released.as_ref(), v.rejected.as_ref()]
                         .into_iter()
                         .flatten()
@@ -381,6 +431,16 @@ impl ShapeApp {
         ui.separator();
         ui.label(tr(lang, "ver.comment"));
         ui.add(egui::TextEdit::multiline(&mut w.comment).desired_rows(2).desired_width(f32::INFINITY));
+        if !limited {
+            ui.horizontal(|ui| {
+                let l = ui.label(tr(lang, "ver.name"));
+                let mut t = w.name.clone().unwrap_or_else(|| self.me().name);
+                let r = ui.add(egui::TextEdit::singleline(&mut t).desired_width(240.0).hint_text(&user.login).char_limit(versions::MAX_NAME)).labelled_by(l.id);
+                if r.on_hover_text(tr(lang, "ver.name_new_tip")).changed() {
+                    w.name = Some(t);
+                }
+            });
+        }
         let newest = h.newest();
         // In the viewer only what is shown can be signed: the drawing must be the newest version.
         let seen = !limited || unchanged;
@@ -626,6 +686,10 @@ impl ShapeApp {
                 }
                 self.sync_page();
                 let mut d = self.drawing();
+                // A name the user has chosen goes into the title block, too.
+                if matches!(act, Act::Create) && signer.is_none() && !user.name.eq_ignore_ascii_case(&user.login) {
+                    d.meta.props.author.clear();
+                }
                 let result = match act {
                     Act::Create => self.versions.create(&mut d, user, &at, &comment, true, signer).map(Some),
                     Act::Check if signer.is_none() => Err(Refused::NeedsKey),
@@ -650,6 +714,12 @@ impl ShapeApp {
                             w.sel = Some(i);
                         }
                         w.comment.clear();
+                        // The first name typed here is the one from now on; later it is for once.
+                        if let Some(n) = w.name.take().filter(|n| matches!(act, Act::Create) && signer.is_none() && !n.trim().is_empty())
+                            && self.files.opts.my_name.trim().is_empty()
+                        {
+                            self.files.opts.my_name = n.trim().to_string();
+                        }
                         let label = self.versions.newest().map(|v| v.label(self.doc.english)).unwrap_or_default();
                         let id = match act {
                             Act::Create => "ver.created",
@@ -726,7 +796,7 @@ impl ShapeApp {
                 Err(r) => refused(self, r),
             },
             // Done where the window ends.
-            Act::Show(..) | Act::Text(..) | Act::OldestTop(_) => {}
+            Act::Show(..) | Act::Text(..) | Act::Name(..) | Act::OldestTop(_) => {}
         }
     }
 
@@ -757,6 +827,30 @@ mod tests {
 
     fn user(l: &str) -> User {
         User { login: l.into(), name: l.to_uppercase() }
+    }
+
+    #[test]
+    fn the_name_for_versions_without_a_signature() {
+        let dir = std::env::temp_dir().join(format!("sp-vername-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let mut a = ShapeApp::new("t", Lang::De);
+        a.files.path = Some(dir.join("plan.spdx"));
+        a.doc.author = "alt".into();
+        let mut w = VersionsWin::new();
+        // The first name typed in the window is kept in the settings.
+        w.name = Some("D. Muster".into());
+        let u = a.version_user(&w);
+        a.version_act(Act::Create, &mut w, &u, None);
+        assert_eq!((a.doc.author.as_str(), a.files.opts.my_name.as_str()), ("D. Muster", "D. Muster"));
+        assert!(w.name.is_none());
+        // Another one is for once.
+        w.name = Some("Vertretung".into());
+        let u = a.version_user(&w);
+        a.version_act(Act::Create, &mut w, &u, None);
+        assert_eq!((a.doc.author.as_str(), a.files.opts.my_name.as_str()), ("Vertretung", "D. Muster"));
+        assert_eq!(a.version_user(&w).name, "D. Muster");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

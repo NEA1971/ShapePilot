@@ -292,7 +292,7 @@ impl ShapeApp {
             }
             self.saw(&d.source, &i.key, &i.field, Cell { table: i.now.clone(), sent: None });
         }
-        let u = crate::versions_ui::os_user();
+        let u = self.me();
         let who = if u.login.is_empty() {
             self.t("ver.no_user")
         } else if u.name == u.login || u.name.is_empty() {

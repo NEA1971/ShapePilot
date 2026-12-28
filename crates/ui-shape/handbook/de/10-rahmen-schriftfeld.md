@@ -92,10 +92,11 @@ In Kopf- und Fußzeile setzt du Felder in geschweiften Klammern ein: {title}, {s
 
 ## Zeichnungsköpfe
 
-Ein Zeichnungskopf ist ein Shape mit Feldern, die sich aus den Eigenschaften der Zeichnung und der Seite füllen. Die Schablone **Rahmen und Zeichnungsköpfe** enthält zwei:
+Ein Zeichnungskopf ist ein Shape mit Feldern, die sich aus den Eigenschaften der Zeichnung und der Seite füllen. Die Schablone **Rahmen und Zeichnungsköpfe** enthält drei:
 
 - **Zeichnungskopf ISO 7200** – das Schriftfeld nach DIN EN ISO 7200, 180 mm breit, mit Abteilung, Technischer Referenz, Dokumentenart und -status, Erstellt durch, Genehmigt von, Titel, Untertitel, Eigentümer, Zeichnungsnummer, Änderung, Ausgabedatum, Sprache, Klassifizierung, Maßstab und Blatt,
-- **Zeichnungskopf A3** – ein flacher Kopf für A3 quer, 295 × 15 mm, mit Revisionstabelle, Logo, Erstellt, Geprüft und Freigabe mit Datum, dreizeiligem Titel, Nummer, Datei, Klassifizierung und Blatt.
+- **Zeichnungskopf A3** – ein flacher Kopf für A3 quer, 295 × 15 mm, mit Revisionstabelle, Logo, Erstellt, Geprüft und Freigabe mit Datum, dreizeiligem Titel, Nummer, Datei, Klassifizierung und Blatt,
+- **Zeichnungskopf A2–A0** – für die großen Formate, 295 × 45 mm, mit denselben Feldern wie der Kopf für A3, aber größerer Schrift und acht statt drei Revisionszeilen.
 
 Brauchst du nur eine Kopf- und eine Fußzeile, nimm statt eines Zeichnungskopfs den Rahmen **Druckrand**.
 
@@ -117,6 +118,8 @@ Brauchst du nur eine Kopf- und eine Fußzeile, nimm statt eines Zeichnungskopfs 
 | 10 | Klassifizierung | Klassifizierung |
 | 11 | Blatt | Seitennummer der Seite |
 | 12 | von | Seitenanzahl der Zeichnung |
+
+Im **Zeichnungskopf A2–A0** steht dasselbe; Logo und Organisation sitzen dort über Erstellt, Geprüft und Freigabe.
 
 ### So geht's: Auswählen, was ein Feld zeigt
 

@@ -1,5 +1,5 @@
 //! Title blocks: which of their texts can be chosen in the drawing, what they show, the revision
-//! rows, fitting texts into their cells, and the shipped head for A3 sheets.
+//! rows, fitting texts into their cells, and the shipped heads for A3 and for A2 to A0.
 //!
 //! A text that can be chosen is marked with [`Slot::Value`], its caption with [`Slot::Label`] right
 //! before it. Heads from before 1.22.11 and own ones have no marks: there every text that holds a
@@ -405,7 +405,7 @@ pub fn fit_texts(s: &mut Shape, measure: &dyn Fn(&Shape) -> (f64, f64)) {
     }
 }
 
-// ---- The shipped head for A3 sheets ----
+// ---- The shipped heads for A3 and for A2 to A0 ----
 
 /// Width and height of the A3 head, mm.
 pub const A3_SIZE: (f64, f64) = (295.0, 15.0);
@@ -420,6 +420,41 @@ fn text_shape(a: P, b: P, pt: f64, align: crate::style::HAlign, bold: bool) -> S
     s
 }
 
+/// A cell of a shipped head: only its lines.
+fn cell(m: &mut Vec<Shape>, x0: f64, y0: f64, x1: f64, y1: f64) {
+    let mut r = Shape::from_drag(0, Kind::Rect, (x0, y0), (x1, y1));
+    r.style.fill = None;
+    r.style.line = Some([30, 30, 30]);
+    r.style.line_w = 0.25;
+    m.push(r);
+}
+
+/// `s` showing one field.
+fn field(mut s: Shape, formula: String, slot: Slot) -> Shape {
+    set_lines(&mut s, &[Show::Mixed(" ".into(), vec![(0, 1, TextField { id: 1, formula, format: String::new() })])]);
+    s.slot = slot;
+    s
+}
+
+/// The formula of a caption in the language of the drawing.
+fn lang(de: &str, en: &str) -> String {
+    format!("LANG(\"{de}\"; \"{en}\")")
+}
+
+/// `s` as a value that can be chosen.
+fn shows(mut s: Shape, lines: &[Show]) -> Shape {
+    set_lines(&mut s, lines);
+    s.slot = Slot::Value;
+    s
+}
+
+/// "Blatt 2" and "von 5": a word and a value of the page.
+fn page_of(de: &str, en: &str, key: &str) -> Show {
+    let word = TextField { id: 2, formula: lang(de, en), format: String::new() };
+    let page = TextField { id: 1, formula: format!("PAGEPROPERTY(\"{key}\")"), format: String::new() };
+    Show::Mixed("   ".into(), vec![(0, 1, word), (2, 3, page)])
+}
+
 /// The flat head for A3 landscape: revision table on the left, logo, who created, checked and
 /// released with their dates, title in three lines, numbers and classification. Its bottom right
 /// corner is at (0, 0).
@@ -432,24 +467,6 @@ pub fn title_block_a3() -> Shape {
     back.style.line = Some(ink);
     back.style.line_w = 0.7;
     m.push(back);
-    let cell = |m: &mut Vec<Shape>, x0: f64, y0: f64, x1: f64, y1: f64| {
-        let mut r = Shape::from_drag(0, Kind::Rect, (x0, y0), (x1, y1));
-        r.style.fill = None;
-        r.style.line = Some(ink);
-        r.style.line_w = 0.25;
-        m.push(r);
-    };
-    let field = |mut s: Shape, formula: String, slot: Slot| {
-        set_lines(&mut s, &[Show::Mixed(" ".into(), vec![(0, 1, TextField { id: 1, formula, format: String::new() })])]);
-        s.slot = slot;
-        s
-    };
-    let lang = |de: &str, en: &str| format!("LANG(\"{de}\"; \"{en}\")");
-    let shows = |mut s: Shape, lines: &[Show]| {
-        set_lines(&mut s, lines);
-        s.slot = Slot::Value;
-        s
-    };
     let prop = |k: &str| Show::Prop(k.into());
     // Revision table: captions below, rows filled from the bottom.
     for (key, de, en, x0, x1) in [
@@ -507,14 +524,94 @@ pub fn title_block_a3() -> Shape {
         m.push(shows(text_shape((-49.5, y), (x1 - 0.5, y + 5.0), 8.0, Left, false), &[what]));
     }
     // Sheet and number of sheets.
-    let page = |k: &str| TextField { id: 1, formula: format!("PAGEPROPERTY(\"{k}\")"), format: String::new() };
-    let word = |de: &str, en: &str| TextField { id: 2, formula: lang(de, en), format: String::new() };
     for (y, show) in [
-        (10.0, Show::Mixed("   ".into(), vec![(0, 1, word("Blatt", "Page")), (2, 3, page("pageno"))])),
-        (5.0, Show::Mixed("   ".into(), vec![(0, 1, word("von", "of")), (2, 3, page("pages"))])),
+        (10.0, page_of("Blatt", "Page", "pageno")),
+        (5.0, page_of("von", "of", "pages")),
     ] {
         cell(&mut m, -13.0, y, 0.0, y + 5.0);
         m.push(shows(text_shape((-13.0, y), (0.0, y + 5.0), 8.0, Center, false), &[show]));
+    }
+    let mut g = Shape::group(0, m);
+    g.dock = Some(crate::frames::Dock::BottomRight);
+    crate::frames::protect(&mut g);
+    g
+}
+
+/// Width and height of the head for A2 to A0, mm.
+pub const LARGE_SIZE: (f64, f64) = (295.0, 45.0);
+
+/// Lines of its revision table.
+const LARGE_ROWS: u8 = 8;
+
+/// The head for A2 to A0 (1.22.15): the fields of [`title_block_a3`] with more revisions, larger
+/// letters, and the logo above who created, checked and released. Its bottom right corner is at
+/// (0, 0).
+pub fn title_block_large() -> Shape {
+    use crate::style::HAlign::{Center, Left};
+    let mut m: Vec<Shape> = Vec::new();
+    let mut back = Shape::from_drag(0, Kind::Rect, (-LARGE_SIZE.0, 0.0), (0.0, LARGE_SIZE.1));
+    back.style.fill = Some([255, 255, 255]);
+    back.style.line = Some([30, 30, 30]);
+    back.style.line_w = 0.7;
+    m.push(back);
+    let prop = |k: &str| Show::Prop(k.into());
+    // Revision table: captions below, rows filled from the bottom.
+    for (key, de, en, x0, x1) in [
+        ("version", "Vers.", "Vers.", -295.0, -272.0),
+        ("description", "Revision", "Revision", -272.0, -210.0),
+        ("date", "Datum", "Date", -210.0, -188.0),
+        ("name", "Name", "Name", -188.0, -160.0),
+    ] {
+        cell(&mut m, x0, 0.0, x1, 5.0);
+        m.push(field(text_shape((x0, 0.0), (x1, 5.0), 10.0, Center, true), lang(de, en), Slot::None));
+        for row in 1..=LARGE_ROWS {
+            let y = LARGE_SIZE.1 - 5.0 * f64::from(row);
+            cell(&mut m, x0, y, x1, y + 5.0);
+            let r = RevField { row: usize::from(row), rows: usize::from(LARGE_ROWS), key: key.into(), version: None };
+            let (from, align) = if key == "description" { (x0 + 1.0, Left) } else { (x0, Center) };
+            m.push(field(text_shape((from, y), (x1, y + 5.0), 10.0, align, false), r.formula(), Slot::Value));
+        }
+    }
+    // The logo with the organisation below it; without one the logo has the whole field.
+    cell(&mut m, -160.0, 20.0, -90.0, 45.0);
+    let mut logo = Shape::from_drag(0, Kind::Rect, (-158.0, 21.0), (-92.0, 44.0));
+    logo.logo = true;
+    logo.style.fill = None;
+    logo.style.line = None;
+    m.push(logo);
+    m.push(shows(text_shape((-158.0, 20.5), (-92.0, 26.0), 10.0, Center, true), &[prop("organisation")]));
+    // Who and when.
+    cell(&mut m, -160.0, 0.0, -140.0, 5.0);
+    for (de, en, x0, x1) in [("Datum", "Date", -140.0, -118.0), ("Name", "Name", -118.0, -90.0)] {
+        cell(&mut m, x0, 0.0, x1, 5.0);
+        m.push(field(text_shape((x0, 0.0), (x1, 5.0), 10.0, Center, true), lang(de, en), Slot::None));
+    }
+    for (k, (key, de, en)) in [("author", "Erstellt", "Design"), ("checker", "Geprüft", "Chckd."), ("approved", "Freigabe", "Appr.")].into_iter().enumerate() {
+        let y = 5.0 + 5.0 * k as f64;
+        cell(&mut m, -160.0, y, -140.0, y + 5.0);
+        m.push(field(text_shape((-160.0, y), (-140.0, y + 5.0), 10.0, Center, true), lang(de, en), Slot::None));
+        for (x0, x1, key) in [(-140.0, -118.0, format!("{key}_date")), (-118.0, -90.0, key.to_string())] {
+            cell(&mut m, x0, y, x1, y + 5.0);
+            m.push(shows(text_shape((x0, y), (x1, y + 5.0), 10.0, Center, false), &[prop(&key)]));
+        }
+    }
+    // The title in three lines.
+    cell(&mut m, -90.0, 15.0, 0.0, 45.0);
+    m.push(field(text_shape((-89.0, 40.5), (-70.0, 44.0), 8.0, Left, false), lang("Titel:", "Title:"), Slot::None));
+    m.push(shows(text_shape((-89.0, 16.5), (-1.0, 40.0), 14.0, Left, false), &[prop("project"), prop("title"), Show::Page("pagename".into())]));
+    // Numbers: the captions and the values each in one line.
+    for (y, x1, de, en, what) in [
+        (10.0, -20.0, "Dok.-Nr.:", "Doc-No.:", prop("number")),
+        (5.0, -20.0, "Datei:", "File:", Show::File),
+        (0.0, 0.0, "Klassifizierung:", "Classification:", prop("classification")),
+    ] {
+        cell(&mut m, -90.0, y, x1, y + 5.0);
+        m.push(field(text_shape((-89.0, y), (-69.0, y + 5.0), 8.0, Left, false), lang(de, en), Slot::Label));
+        m.push(shows(text_shape((-68.5, y), (x1 - 0.5, y + 5.0), 10.0, Left, false), &[what]));
+    }
+    for (y, show) in [(10.0, page_of("Blatt", "Page", "pageno")), (5.0, page_of("von", "of", "pages"))] {
+        cell(&mut m, -20.0, y, 0.0, y + 5.0);
+        m.push(shows(text_shape((-20.0, y), (0.0, y + 5.0), 10.0, Center, false), &[show]));
     }
     let mut g = Shape::group(0, m);
     g.dock = Some(crate::frames::Dock::BottomRight);
@@ -682,5 +779,18 @@ mod tests {
         // The first version in the lowest row.
         let y = |v: &str| h.children.iter().find(|c| c.text == v).map(|c| c.pin.1).unwrap();
         assert!(y("0.1") < y("1.0"));
+    }
+
+    #[test]
+    fn the_large_head_has_the_fields_of_the_a3_head() {
+        let (a, b) = (title_block_a3(), title_block_large());
+        assert_eq!((revision_places(&a), revision_places(&b)), (3, 8));
+        assert!((b.w - LARGE_SIZE.0).abs() < 1e-6 && (b.h - LARGE_SIZE.1).abs() < 1e-6, "{} {}", b.w, b.h);
+        let lines = |h: &Shape| -> Vec<Vec<Show>> { slots(h).into_iter().filter(|(_, s)| revision_of(s).is_none()).map(|(_, s)| lines_of(&s)).collect() };
+        assert_eq!(lines(&a), lines(&b));
+        // No cell stands over another.
+        let cells: Vec<Shape> = b.members().into_iter().skip(1).filter(|c| c.kind == Kind::Rect && !c.logo).collect();
+        let area: f64 = cells.iter().map(|c| c.w * c.h).sum();
+        assert!((area - LARGE_SIZE.0 * LARGE_SIZE.1).abs() < 1e-6, "{area}");
     }
 }

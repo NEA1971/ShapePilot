@@ -291,9 +291,10 @@ impl ShapeApp {
                 if !skip {
                     self.remember_choice(&with);
                 }
-                let user = crate::versions_ui::os_user();
+                let user = self.version_user(&w);
                 self.version_act(act, &mut w, &user, signer.as_ref());
                 if let Some(win) = &mut self.versions_win {
+                    win.name = w.name;
                     win.comment = w.comment;
                     win.sel = w.sel;
                 }
@@ -408,7 +409,7 @@ impl ShapeApp {
             if !roles_on && !self.guard_ok(&w.guard_now) {
                 fail(&mut w, "prot.roles_pw");
             } else {
-                let user = crate::versions_ui::os_user();
+                let user = self.me();
                 self.versions.set_roles_free(!roles_on, &user, &crate::frames::today_now(crate::frames::DateFmt::Iso).1, None);
                 w.msg = Some((true, tr(lang, if roles_on { "prot.roles_on" } else { "prot.roles_off" }).to_string()));
                 w.guard_now.clear();
@@ -577,7 +578,7 @@ impl ShapeApp {
 
     pub(crate) fn open_key_window(&mut self) {
         if self.key_win.is_none() {
-            self.key_win = Some(KeyWin { name: crate::versions_ui::os_user().name, ..KeyWin::default() });
+            self.key_win = Some(KeyWin { name: self.me().name, ..KeyWin::default() });
         }
     }
 
@@ -599,10 +600,11 @@ impl ShapeApp {
             let pick = choices.iter().position(|(c, _)| c.id() == last).unwrap_or(0);
             self.pw_ask = Some(PwAsk { choices, pick, ..PwAsk::new(PwFor::Sign(act, w.clone())) });
         } else if matches!(act, Act::Create) {
-            let user = crate::versions_ui::os_user();
+            let user = self.version_user(w);
             let mut w2 = w.clone();
             self.version_act(act, &mut w2, &user, None);
             if let Some(win) = &mut self.versions_win {
+                win.name = w2.name;
                 win.comment = w2.comment;
                 win.sel = w2.sel;
             }

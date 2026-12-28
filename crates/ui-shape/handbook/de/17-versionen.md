@@ -54,6 +54,15 @@ Das Feld **Änderung** der Zeichnungseigenschaften (die Revision) zeigt immer di
 
 ShapePilot speichert die Zeichnung und hält den Stand als neue Version fest. Hast du einen persönlichen Schlüssel oder steckt unter Windows ein Firmenausweis, fragt ShapePilot, womit du unterschreibst (Kapitel 18), und unterschreibt die Version; mit **Ohne Unterschrift** entsteht sie unsigniert. Eine Zeichnung ohne Dateinamen wird vorher unter einem Namen gespeichert. Ist das Feld **Autor** der Zeichnung leer, trägt ShapePilot deinen Namen ein.
 
+### Dein Name ohne Unterschrift
+
+Bei einer Version ohne Unterschrift steht der Name, den du unter dem Kommentar bei **Name für die neue Version** siehst. Er kommt aus **Extras › Einstellungen… › Allgemein › Name und Unterschrift › Mein Name**; ist dort nichts eingetragen, nimmt ShapePilot den Namen aus dem Betriebssystem. Der erste Name, den du im Fenster eintippst, wird dein fester Name; danach gilt eine Änderung dort nur für die nächste Version.
+
+- In den Zeichnungskopf kommt derselbe Name, bei **Erstellt** und in der Revisionstabelle.
+- Solange die Version die neueste ist und nicht unterschrieben, geprüft oder freigegeben wurde, änderst du den Namen in der Spalte **Angelegt** direkt in der Liste.
+- Der Anmeldename des Rechners bleibt in Klammern stehen und lässt sich nicht ändern. So ist nachvollziehbar, wer die Version angelegt hat.
+- Mit Unterschrift gilt immer der Name aus dem Schlüssel oder dem Firmenausweis.
+
 > **Tipp:** Unveränderte Seiten und Bilder liegen nur einmal in der Datei, auch wenn viele Versionen sie enthalten. Die Datei wächst also vor allem um das, was sich geändert hat.
 
 ## Prüfen
@@ -153,7 +162,7 @@ Die Versionsangaben kommen über die **Eigenschaften der Zeichnung** (Kapitel 10
 | Wann | Eigenschaft | Was eingetragen wird |
 |---|---|---|
 | Version anlegen | Änderung | die neue Nummer, z. B. „0.2 Entwurf“ |
-| Version anlegen | Erstellt durch | dein Name – wenn das Feld noch leer ist oder jemand anderes die Version davor angelegt hat |
+| Version anlegen | Erstellt durch | dein Name – der Name für die neue Version; bei einer unterschriebenen Version bleibt ein selbst eingetragener Name stehen, solange dieselbe Person weiterarbeitet |
 | Version anlegen | Geprüft von, Genehmigt von | werden mit ihrem Datum geleert |
 | Prüfen | Geprüft von | der Name des Prüfers |
 | Freigeben | Änderung | die Nummer der Freigabe, z. B. „1.0“ |

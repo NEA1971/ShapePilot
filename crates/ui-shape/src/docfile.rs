@@ -60,6 +60,9 @@ pub struct SaveOpts {
     pub stencil_dir: String,
     /// The classes to choose from for the classification (1.22.11); `None`: [`default_classes`].
     pub classes: Option<Vec<Class>>,
+    /// The user's name as versions without a signature show it (1.22.15); empty: as the system
+    /// knows it.
+    pub my_name: String,
 }
 
 /// A class with its text in both languages of a drawing (1.22.13).
@@ -126,7 +129,7 @@ impl SaveOpts {
 
 impl Default for SaveOpts {
     fn default() -> Self {
-        SaveOpts { backup: true, beside: true, auto: true, minutes: 5, template_dir: String::new(), stencil_dir: String::new(), classes: None }
+        SaveOpts { backup: true, beside: true, auto: true, minutes: 5, template_dir: String::new(), stencil_dir: String::new(), classes: None, my_name: String::new() }
     }
 }
 

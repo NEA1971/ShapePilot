@@ -10,7 +10,7 @@ Die Einstellungen gelten für ShapePilot als Ganzes und bleiben über Neustarts 
 - **Maus und Werkzeuge:** **Zeichenwerkzeug nach dem Zeichnen aktiv lassen (wie CAD)** und das Verhalten des **Mausrads** – wie CAD (Rad zoomt) oder wie Visio (Rad blättert, [Strg]+Rad zoomt).
 - **Dateitypen:** ordnet .spdx, .sptx und .spss ShapePilot zu, sodass sie per Doppelklick öffnen, und nimmt die Zuordnung wieder heraus. Auf Wunsch erscheinen auch Visio-Dateien (.vsdx, .vssx) unter „Öffnen mit“. Hat das Windows-Setup die Dateitypen zugeordnet, nimmt die Deinstallation sie wieder heraus.
 - **Updates:** **Nach Updates suchen** nie von selbst, einmal am Tag beim Start oder bei jedem Start, und was mit der alten AppImage-Datei nach einem Update geschieht. Gefragt wird nur GitHub nach der neuesten ShapePilot-Version; dabei werden keine Daten über dich oder deine Zeichnungen gesendet.
-- **Unterschrift:** zeigt den persönlichen Schlüssel; **Schlüssel verwalten…** legt ihn an, ändert sein Kennwort, exportiert und importiert ihn (Kapitel 18).
+- **Name und Unterschrift:** **Mein Name** steht bei Versionen ohne Unterschrift in der Versionsliste und im Zeichnungskopf (Kapitel 17); leer gilt der Name aus dem Betriebssystem. Darunter zeigt ShapePilot den persönlichen Schlüssel; **Schlüssel verwalten…** legt ihn an, ändert sein Kennwort, exportiert und importiert ihn (Kapitel 18).
 
 ## Zeichnen
 

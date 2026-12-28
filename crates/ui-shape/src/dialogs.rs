@@ -828,6 +828,13 @@ impl ShapeApp {
                         }
                         ui.label(RichText::new(tr(lang, "upd.privacy")).weak().small());
                         head(ui, "sign");
+                        ui.horizontal(|ui| {
+                            let l = ui.label(tr(lang, "set.my_name"));
+                            let hint = crate::versions_ui::os_user().name;
+                            ui.add(egui::TextEdit::singleline(&mut st.save.my_name).desired_width(240.0).hint_text(hint).char_limit(crate::versions::MAX_NAME)).labelled_by(l.id);
+                        });
+                        ui.label(RichText::new(tr(lang, "set.my_name_hint")).weak().small());
+                        ui.add_space(6.0);
                         match self.key_file() {
                             Some(k) => ui.label(tr(lang, "key.have").replace("{}", &format!("{} ({})", k.name, crate::secure::fingerprint(&k.public)))),
                             None => ui.label(tr(lang, "key.none")),

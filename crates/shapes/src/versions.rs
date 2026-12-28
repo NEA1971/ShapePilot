@@ -62,6 +62,8 @@ pub struct Event {
 pub const MAX_VERSIONS: usize = 2000;
 /// Longest comment kept.
 pub const MAX_COMMENT: usize = 2000;
+/// Longest name of a user.
+pub const MAX_NAME: usize = 100;
 
 /// Who works on the drawing: the login of the operating system and the name to show.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -655,7 +657,7 @@ impl History {
             Some(v) => {
                 p.revision = label(v.major, v.minor, p.english);
                 p.author_date = stamp_date(p, &v.created);
-                if !same_person(&gone.created, &v.created, None) {
+                if !same_person(&gone.created, &v.created, None) || p.author == gone.created.who() {
                     p.author = v.created.who().to_string();
                 }
                 // Who checked and approved the version that is the newest again.
@@ -670,6 +672,36 @@ impl History {
             }
         }
         self.fill_revisions(p);
+        Ok(())
+    }
+
+    /// The name of who created version `i`, as long as nobody signed, checked or released it and it
+    /// is the newest ([`Self::deletable`], 1.22.15). The login stays. The drawing's author in `p`
+    /// goes along when it is the name so far.
+    pub fn set_name(&mut self, i: usize, p: &mut DocProps, name: &str) -> Result<(), Refused> {
+        self.deletable(i)?;
+        let name: String = name.replace(['\n', '\r'], " ").chars().take(MAX_NAME).collect();
+        let v = self.versions.get_mut(i).ok_or(Refused::Missing)?;
+        let old = v.created.who().to_string();
+        v.created.name = name;
+        let new = v.created.who().to_string();
+        if p.author == old {
+            p.author = new.clone();
+        }
+        self.fill_revisions(p);
+        // The state kept with the version names the same person.
+        let kept = self.versions.get(i).and_then(|v| self.blobs.get(&v.parts.meta)).and_then(|t| serde_json::from_str::<Meta>(t).ok());
+        if let Some(mut meta) = kept {
+            if meta.props.author == old {
+                meta.props.author = new;
+            }
+            self.fill_revisions(&mut meta.props);
+            let key = self.put(&meta);
+            if let Some(v) = self.versions.get_mut(i) {
+                v.parts.meta = key;
+            }
+            self.prune();
+        }
         Ok(())
     }
 
@@ -1315,5 +1347,27 @@ mod tests {
         let p = &d.meta.props;
         assert_eq!((p.author.as_str(), p.checker.as_str(), p.approved.as_str()), ("anna Name", "bert Name", "carl Name"));
         assert_eq!((p.checker_date.as_str(), p.approved_date.as_str()), ("2026-12-21", "2026-12-22"));
+    }
+
+    #[test]
+    fn the_name_of_an_open_version_can_be_changed() {
+        let mut h = History::default();
+        let mut d = drawing();
+        h.create(&mut d, &user("anna"), "2026-12-20 09:00", "", true, None).ok();
+        assert_eq!(h.set_name(0, &mut d.meta.props, "A. Muster"), Ok(()));
+        assert_eq!((h.versions[0].created.who(), h.versions[0].created.login.as_str()), ("A. Muster", "anna"));
+        assert_eq!((d.meta.props.author.as_str(), d.meta.props.revisions[0].name.as_str()), ("A. Muster", "A. Muster"));
+        let kept = h.drawing(0).expect("kept");
+        assert_eq!((kept.meta.props.author.as_str(), kept.meta.props.revisions[0].name.as_str()), ("A. Muster", "A. Muster"));
+        assert!(h.unchanged(&d));
+        // Without a name the login is shown.
+        assert_eq!(h.set_name(0, &mut d.meta.props, ""), Ok(()));
+        assert_eq!(d.meta.props.author, "anna");
+        // An author typed in by hand stays; an older version is fixed.
+        d.meta.props.author = "AM".into();
+        assert_eq!(h.set_name(0, &mut d.meta.props, "Anna"), Ok(()));
+        assert_eq!(d.meta.props.author, "AM");
+        h.create(&mut d, &user("anna"), "2026-12-21 09:00", "", true, None).ok();
+        assert_eq!(h.set_name(0, &mut d.meta.props, "X"), Err(Refused::NotNewest));
     }
 }
