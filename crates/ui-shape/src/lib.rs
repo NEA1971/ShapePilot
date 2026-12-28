@@ -60,7 +60,7 @@ mod dbwrite;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::emf;
-pub use cadcraft_shapes::{card, form, formula, label, plan, rack, solid};
+pub use cadcraft_shapes::{card, form, formula, iface, label, plan, rack, solid};
 mod cardui;
 pub use cadcraft_shapes::frames;
 pub use cadcraft_shapes::head;
@@ -376,6 +376,8 @@ pub struct ShapeApp {
     link_tool: bool,
     /// The connector tool draws Sprungverbinder.
     link_hop: bool,
+    /// The connector tool draws interfaces with a number (1.22.20).
+    link_iface: bool,
     /// Cropping a picture: its id and how it was before (Esc puts it back).
     crop: Option<(u64, shapes::Shape)>,
     /// Where the shapes and the page's lines were after the last frame (to see what moved, for
@@ -542,6 +544,7 @@ impl ShapeApp {
             master_ask: None,
             link_tool: false,
             link_hop: false,
+            link_iface: false,
             crop: None,
             glue_seen: glue::Seen::new(),
             lines_seen: glue::Lines::new(),
@@ -1189,6 +1192,10 @@ impl ShapeApp {
             "tool.pointer" => self.set_draw_tool(None),
             "tool.connection_point" => self.set_conn_tool(true),
             "tool.connector" => self.set_link_tool(true),
+            "tool.interface" => {
+                self.set_link_tool(true);
+                self.link_iface = true;
+            }
             "tool.jump_connector" => {
                 self.set_link_tool(true);
                 self.link_hop = true;
@@ -1359,7 +1366,8 @@ impl ShapeApp {
             "draw.pencil" => self.opsui.tool == Some(shapeops::OpTool::Pencil),
             "tool.stamp" => self.opsui.tool == Some(shapeops::OpTool::Stamp),
             "tool.connection_point" => self.conn_tool,
-            "tool.connector" => self.link_tool && !self.link_hop,
+            "tool.connector" => self.link_tool && !self.link_hop && !self.link_iface,
+            "tool.interface" => self.link_tool && self.link_iface,
             "tool.jump_connector" => self.link_tool && self.link_hop,
             "tool.text_block" => self.tb_tool,
             "tool.edit_points" => self.pts_tool,

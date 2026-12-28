@@ -43,6 +43,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("edit.paste_here", "Fügt die Zwischenablage an der Stelle ein, an der das Kontextmenü geöffnet wurde.", "Pastes the clipboard where the context menu was opened."),
     // Werkzeuge
     ("tool.pointer", "Zeigertool: Shapes markieren, verschieben, in der Größe ändern und drehen.", "Pointer tool: select, move, resize and rotate shapes."),
+    ("tool.interface", "Zeichnet Schnittstellen: Verbinder, die an beiden Enden ihre Nummer in einer Box tragen und die verbundenen Systeme kennen.", "Draws interfaces: connectors with their number in a box at both ends that know the systems they join."),
     ("tool.jump_connector", "Zeichnet Sprungverbinder: Sie verbinden wie ein Verbinder, gezeichnet wird aber nur ein kurzes Stück an jedem Ende, jedes mit eigenen Linienenden und eigenem Text.", "Draws jump connectors: they connect like a connector, but only a short piece at each end is drawn, each with its own line ends and text."),
     ("tool.connector", "Zeichnet Verbinder, die an Shapes kleben und beim Verschieben mitgehen.", "Draws connectors that glue to shapes and follow them when they move."),
     ("tool.text", "Setzt ein Textfeld per Klick oder Aufziehen auf die Seite.", "Places a text box on the page by clicking or dragging."),
@@ -315,6 +316,11 @@ pub const LONG: &[(&str, &str, &str)] = &[
         "view.cmdline",
         "Tippe den Namen eines Befehls oder seine Kurzform, deutsch oder englisch: LINIE, L oder LINE. Beim Tippen erscheinen Vorschläge. Die Zeile fragt dann Schritt für Schritt; jeden Punkt kannst du klicken oder eintippen: 100;50 ist ein fester Punkt, @10;0 liegt 10 rechts vom vorigen, @50<45 ist 50 lang in Richtung 45°. Eine Zahl allein ist die Länge in Richtung der Maus. Enter bestätigt, Esc bricht ab, Enter in der leeren Zeile wiederholt den letzten Befehl.",
         "Type the name of a command or its short form, German or English: LINE, L or LINIE. Suggestions appear while you type. The line then asks step by step; each point can be clicked or typed: 100;50 is a fixed point, @10;0 lies 10 to the right of the last one, @50<45 is 50 long in direction 45°. A number alone is the length towards the pointer. Enter confirms, Esc cancels, Enter in the empty line repeats the last command.",
+    ),
+    (
+        "tool.interface",
+        "Ziehe von System zu System. Die Schnittstelle dockt am nächsten freien Verbindungspunkt an, mehrere zwischen denselben Systemen liegen nebeneinander. Ein Doppelklick auf die Linie trägt die Nummer ein; sie erscheint an beiden Enden und steht im Datenfeld Schnittstelle. Die Felder System A und System B füllt ShapePilot aus dem Feld System der verbundenen Shapes. Wird eine Nummer auch zwischen anderen Systemen verwendet, sind ihre Boxen auf dem Bildschirm rot umrandet. Sonst verhält sich die Schnittstelle wie jeder Verbinder.",
+        "Drag from system to system. The interface docks at the next free connection point, several between the same systems lie side by side. A double-click on the line enters the number; it appears at both ends and is in the data field Interface. ShapePilot fills the fields System A and System B from the field System of the shapes joined. If a number is also used between other systems, its boxes are framed in red on the screen. Otherwise the interface behaves like any connector.",
     ),
     (
         "shape.card",

@@ -358,6 +358,10 @@ pub fn builtin(english: bool) -> Vec<Stencil> {
         name: t("3D-Blöcke", "3D blocks").into(),
         masters: crate::solid::stencil(english).into_iter().map(|(id, name, s)| master(&format!("sp.solid.{id}"), name, s)).collect(),
     };
-    vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english), org, rack, solid]
+    let iface = Stencil {
+        name: t("Schnittstellen-Management", "Interface management").into(),
+        masters: vec![master("sp.iface.system", "System", crate::iface::system()), master("sp.iface.line", t("Schnittstelle", "Interface"), crate::iface::line(english))],
+    };
+    vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english), org, rack, solid, iface]
 }
 

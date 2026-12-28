@@ -120,5 +120,8 @@ and order; requirements per version live outside this repository.
   scale when placed; the box of an opening is the opening in the wall, leaves reach out of it; `follow` puts openings into walls, cuts the
   walls and closes corners) and `solid.rs` (`Shape::solid`, faces from the size, a depth and one fill colour). The look of both is that of
   the first member. A stencil no longer shipped goes into `shipped::RETIRED`.
+- Interface overviews (1.22.20): `crates/shapes/src/iface.rs` (`Shape::iface`). A line is a connector whose text is its number (`text_field`);
+  `tags` are the boxes at its ends, drawn by `paint_shape_jumping`, never stored; `flat` makes them shapes for other programs. `follow` keeps
+  the points of a system every 5 mm and fills System_A/System_B; `doubles` finds numbers of different systems, `CardUi::is_double` marks them.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

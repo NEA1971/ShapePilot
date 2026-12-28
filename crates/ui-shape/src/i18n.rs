@@ -944,6 +944,8 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("edit.layers", "Ebenen…", "Layers…"),
     ("tool.pointer", "Zeigertool", "Pointer Tool"),
     ("tool.connector", "Verbinder", "Connector"),
+    ("tool.interface", "Schnittstelle", "Interface"),
+    ("iface.double", "Die Schnittstellennummer {n} wird für verschiedene Systeme verwendet: {p}.", "Interface number {n} is used for different systems: {p}."),
     ("tool.jump_connector", "Sprungverbinder", "Jump Connector"),
     ("hop.section", "Sprungverbinder", "Jump connector"),
     ("hop.make", "Als Sprungverbinder", "As jump connector"),

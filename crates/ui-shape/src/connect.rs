@@ -47,6 +47,7 @@ impl ShapeApp {
         self.set_draw_tool(None);
         self.link_tool = on;
         self.link_hop = false;
+        self.link_iface = false;
         if on {
             self.set_status(self.t("link.hint"));
         }
@@ -151,6 +152,32 @@ impl ShapeApp {
         }
         if which != Some(0) {
             (gb, b2) = self.end_glue(b, a2, &[id], dynamic);
+        }
+        // An interface put onto a system as a whole takes the next free point, so that several
+        // between the same systems lie side by side.
+        if s.iface == Some(crate::iface::Iface::Line) {
+            let system = |g: &Option<Glue>| {
+                let g = g.as_ref().filter(|g| g.dynamic)?;
+                self.shapes.iter().find(|t| t.id == g.shape && t.iface == Some(crate::iface::Iface::System))
+            };
+            match (system(&ga), system(&gb)) {
+                (Some(x), Some(y)) if x.id != y.id => {
+                    if let Some([p, q]) = crate::iface::free_pair(&self.shapes, x, y, id) {
+                        (ga, a2, gb, b2) = (Some(Glue::point(x.id, p.0)), p.1, Some(Glue::point(y.id, q.0)), q.1);
+                    }
+                }
+                (Some(x), _) => {
+                    if let Some(p) = crate::iface::free_point(&self.shapes, x, b2, id) {
+                        (ga, a2) = (Some(Glue::point(x.id, p.0)), p.1);
+                    }
+                }
+                (None, Some(y)) => {
+                    if let Some(p) = crate::iface::free_point(&self.shapes, y, a2, id) {
+                        (gb, b2) = (Some(Glue::point(y.id, p.0)), p.1);
+                    }
+                }
+                (None, None) => {}
+            }
         }
         let [da, db] = self.glue_dirs(ga.as_ref(), gb.as_ref());
         if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
@@ -260,6 +287,9 @@ impl ShapeApp {
             && let Some(l) = s.link.as_mut()
         {
             l.hop = Some(glue::Hop::default());
+        }
+        if self.link_tool && self.link_iface {
+            crate::iface::make_line(&mut s, self.lang == crate::Lang::En);
         }
         self.shapes.push(s);
         id

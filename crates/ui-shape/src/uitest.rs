@@ -1480,3 +1480,79 @@ fn a_floor_plan_is_drawn_in_scale_and_doors_go_into_walls() {
     h.app.place_master(&m("table"), (60.0, 40.0));
     assert!((h.app.shapes[2].w - 16.0).abs() < 1e-6);
 }
+
+#[test]
+fn interfaces_between_two_systems_lie_side_by_side_and_carry_their_number() {
+    let mut h = H::new();
+    h.app.toggles.remove("snap.enabled");
+    let m = crate::stencil::builtin(false)[10].masters.clone();
+    for (x, n) in [(50.0, "SCADA"), (180.0, "PIDS")] {
+        h.app.place_master(&m[0], (x, 100.0));
+        h.frame(vec![]);
+        if let Some(s) = h.app.shapes.last_mut() {
+            s.text = n.into();
+        }
+        h.frame(vec![]);
+    }
+    assert_eq!(h.app.shapes[1].data[0].value, "PIDS", "the text is the field");
+    for _ in 0..2 {
+        h.app.sel.clear();
+        h.app.run("tool.interface");
+        drag_mm(&mut h, (52.0, 103.0), (178.0, 103.0));
+    }
+    h.app.run("tool.pointer");
+    let get = |h: &H, i: usize, f: &str| h.app.shapes[i].data.iter().find(|d| d.name == f).map(|d| d.value.clone()).unwrap_or_default();
+    assert_eq!(h.app.shapes.len(), 4);
+    let ends: Vec<_> = (2..4).map(|i| crate::glue::link_ends(&h.app.shapes[i]).unwrap_or_default()).collect();
+    for (i, (a, b)) in ends.iter().enumerate() {
+        assert_eq!((get(&h, i + 2, "System_A"), get(&h, i + 2, "System_B")), ("SCADA".into(), "PIDS".into()));
+        assert!((a.0 - 75.0).abs() < 1e-6 && (b.0 - 155.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6, "{a:?} {b:?}");
+    }
+    assert!((ends[0].0.1 - ends[1].0.1).abs() > 4.9, "not on top of each other");
+    // The number is typed on the line.
+    h.double_click(h.at((115.0, ends[0].0.1)));
+    assert!(h.app.text_edit.is_some());
+    h.frame(vec![Event::Text("801".into())]);
+    h.app.finish_text_edit();
+    h.frame(vec![]);
+    assert_eq!(get(&h, 2, "Schnittstelle"), "801");
+    // The same number between the same systems is fine, between others it is marked.
+    h.app.shapes[3].text = "801".into();
+    h.frame(vec![]);
+    assert!(!h.app.cards.is_double(&h.app.shapes[3]));
+    h.app.place_master(&m[0], (115.0, 30.0));
+    h.app.run("tool.interface");
+    drag_mm(&mut h, (52.0, 80.0), (113.0, 32.0));
+    if let Some(s) = h.app.shapes.last_mut() {
+        s.text = "801".into();
+    }
+    h.frame(vec![]);
+    h.frame(vec![]);
+    assert!(h.app.cards.is_double(&h.app.shapes[3]), "{:?}", h.app.shapes.last().map(|s| s.data.clone()));
+    // A system moved takes its interfaces along.
+    h.app.shapes[1].shift((20.0, 0.0));
+    h.frame(vec![]);
+    let b = crate::glue::link_ends(&h.app.shapes[2]).unwrap_or_default().1;
+    assert!((b.0 - 175.0).abs() < 1e-6);
+}
+
+/// Numbers of interfaces arrive in Visio and draw.io files.
+#[test]
+fn interface_numbers_are_exported_as_boxes() {
+    let mut a = ShapeApp::new("x", crate::Lang::De);
+    let mut l = crate::iface::line(false);
+    l.text = "801".into();
+    l.shift((100.0, 100.0));
+    a.shapes.push(Shape { id: 1, ..l });
+    for ext in ["vsdx", "drawio"] {
+        let f = std::env::temp_dir().join(format!("sp_iface_{}.{ext}", std::process::id()));
+        let to = f.clone();
+        a.file_dialog = Some(Box::new(move |_| Some(to.clone())));
+        a.run(if ext == "vsdx" { "file.export_visio" } else { "file.export_drawio" });
+        let mut b = ShapeApp::new("x", crate::Lang::De);
+        b.open_file(&f);
+        let _ = std::fs::remove_file(&f);
+        assert_eq!(b.shapes.iter().filter(|s| s.text.trim() == "801").count(), 2, "{ext}");
+        assert_eq!(b.shapes.len(), 3, "{ext}");
+    }
+}

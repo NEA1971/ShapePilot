@@ -55,6 +55,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("tool.pointer", "mouse-pointer-2"),
     c("tool.connector", "sp-connector"),
     c("tool.jump_connector", "sp-jump-connector"),
+    c("tool.interface", "sp-interface"),
     c("tool.text", "type"),
     c("tool.connection_point", "crosshair"),
     c("tool.text_block", "text-cursor"),
@@ -438,6 +439,7 @@ pub fn is_active(id: &str) -> bool {
                 | "tool.connection_point"
                 | "tool.connector"
                 | "tool.jump_connector"
+                | "tool.interface"
                 | "shape.connect"
                 | "tool.text_block"
                 | "font.bold"
@@ -630,7 +632,7 @@ pub const TABS: &[Tab] = &[
                 items: &[
                     Large("tool.pointer"),
                     Large("tool.connector"),
-                    IconRows(&[&["tool.jump_connector", "tool.text", "tool.text_block"], &["tool.connection_point", "tool.stamp"]]),
+                    IconRows(&[&["tool.jump_connector", "tool.text", "tool.text_block"], &["tool.interface", "tool.connection_point", "tool.stamp"]]),
                 ],
             },
             Group {
@@ -942,7 +944,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             S,
             Sub(
                 "grp.tools",
-                &[M("tool.pointer"), M("tool.text"), M("tool.text_block"), M("tool.connector"), M("tool.jump_connector"), M("tool.connection_point"), M("tool.stamp"), M("tool.rotate")],
+                &[M("tool.pointer"), M("tool.text"), M("tool.text_block"), M("tool.connector"), M("tool.jump_connector"), M("tool.interface"), M("tool.connection_point"), M("tool.stamp"), M("tool.rotate")],
             ),
             Sub(
                 "grp.draw",

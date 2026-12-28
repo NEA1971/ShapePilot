@@ -629,6 +629,20 @@ pub(crate) fn paint_shape_jumping(painter: &egui::Painter, s: &Shape, to: &impl 
     if s.hidden {
         return;
     }
+    // An interface: the line, over it the boxes with its number.
+    let boxes = crate::iface::tags(s);
+    if !boxes.is_empty() {
+        let mut line = crate::iface::bare(s);
+        if editing {
+            // Its place for the editor, without the text.
+            line.text = s.text.clone();
+        }
+        paint_shape_jumping(painter, &line, to, zoom, fonts, editing, exact, jumps);
+        for b in &boxes {
+            paint_shape_jumping(painter, b, to, zoom, fonts, false, exact, None);
+        }
+        return;
+    }
     // A frame outside a page (stencil picture, preview): its two frame lines.
     if let Some(t) = &s.frame {
         let o = (s.pin.0 - s.w / 2.0, s.pin.1 - s.h / 2.0);
@@ -1840,6 +1854,9 @@ impl ShapeApp {
         }
         if s.card.is_some() {
             return self.t("card.window");
+        }
+        if s.iface == Some(crate::iface::Iface::Line) {
+            return self.t("tool.interface");
         }
         self.t(match s.kind {
             Kind::Rect => "kind.rect",

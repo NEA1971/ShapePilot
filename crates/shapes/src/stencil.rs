@@ -292,12 +292,12 @@ mod tests {
     fn builtin_stencils_are_sound() {
         for english in [false, true] {
             let b = builtin(english);
-            assert_eq!(b.len(), 10);
+            assert_eq!(b.len(), 11);
             let mut ids = Vec::new();
             for st in &b {
                 for m in &st.masters {
                     assert!(m.shape.pin.0.abs() < 1e-9 && m.shape.pin.1.abs() < 1e-9, "{}", m.id);
-                    assert!(m.shape.w > 0.0 && m.shape.h > 0.0, "{}", m.id);
+                    assert!(m.shape.w > 0.0 && (m.shape.h > 0.0 || m.shape.link.is_some()), "{}", m.id);
                     ids.push(m.id.clone());
                 }
             }

@@ -202,6 +202,7 @@ impl ShapeApp {
         self.draw_tool = kind;
         self.link_tool = false;
         self.link_hop = false;
+        self.link_iface = false;
         self.conn_tool = false;
         self.tb_tool = false;
         self.pts_tool = false;
@@ -1407,6 +1408,13 @@ impl ShapeApp {
             let coloured = self.layer_colored(s);
             let shown = coloured.as_ref().unwrap_or(s);
             crate::format::paint_shape_jumping(painter, shown, &to, zoom, &self.fonts, editing, false, j);
+            // A number that is also used between other systems: framed in red, on the screen only.
+            if self.cards.is_double(s) {
+                for b in crate::iface::tags(s) {
+                    let (x0, y0, x1, y1) = b.bounds();
+                    painter.rect_stroke(Rect::from_two_pos(to((x0, y0)), to((x1, y1))).expand(2.0), 1.0, Stroke::new(2.0, Color32::from_rgb(215, 40, 40)), StrokeKind::Outside);
+                }
+            }
             // An EMF/WMF picture with parts that could not be shown: a note on the screen only.
             if shown.foreign.is_some() && crate::emfview::metafile(shown).is_some_and(|m| m.partial) {
                 let (x0, y0, _, _) = shown.bounds();

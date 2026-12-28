@@ -7,7 +7,7 @@ use egui::{RichText, Ui, vec2};
 use crate::card::{TAG_CHARS, Values};
 use crate::shapes::Shape;
 use crate::style::{self, Rgb};
-use crate::{ShapeApp, card, label, plan, rack, solid, tr};
+use crate::{ShapeApp, card, iface, label, plan, rack, solid, tr};
 
 /// The window "Org-Box": the boxes it is for, their values at first and as changed.
 #[derive(Clone)]
@@ -26,6 +26,15 @@ pub(crate) struct CardUi {
     racks: rack::Seen,
     labels: label::Seen,
     plans: plan::Seen,
+    /// Interface numbers used between different systems.
+    doubles: std::collections::BTreeSet<String>,
+}
+
+impl CardUi {
+    /// Whether interface `s` has a number that is also used between other systems.
+    pub fn is_double(&self, s: &Shape) -> bool {
+        !self.doubles.is_empty() && s.iface == Some(iface::Iface::Line) && self.doubles.contains(s.text.trim())
+    }
 }
 
 /// What differs between `was` and `now` goes into `to`.
@@ -174,6 +183,21 @@ impl ShapeApp {
         if r > 0.0 { 1.0 / r } else { 1.0 }
     }
 
+    /// One interface number for different systems: marked, and said once when it comes up.
+    fn check_numbers(&mut self) {
+        let current = self.current;
+        let other = self.pages.iter().enumerate().filter(|(i, _)| *i != current).flat_map(|(_, p)| &p.shapes);
+        let found = iface::doubles(self.shapes.iter().chain(other));
+        let new = found.iter().find(|(n, _)| !self.cards.doubles.contains(*n)).map(|(n, pairs)| {
+            let list: Vec<String> = pairs.iter().map(|(a, b)| format!("{a} – {b}")).collect();
+            self.t("iface.double").replace("{n}", n).replace("{p}", &list.join(", "))
+        });
+        self.cards.doubles = found.into_keys().collect();
+        if let Some(t) = new {
+            self.set_status(t);
+        }
+    }
+
     /// After each frame, before gluing: texts and their fields, boxes, devices in cabinets.
     pub(crate) fn drawn_frame(&mut self) {
         let here = (self.current, self.editing_master());
@@ -191,15 +215,18 @@ impl ShapeApp {
         rack::follow(&mut self.shapes, &mut self.cards.racks);
         let scale = self.page_scale();
         plan::follow(&mut self.shapes, &mut self.cards.plans, scale);
+        iface::follow(&mut self.shapes);
         // Values from a table or a report change on other pages too.
         let current = self.current;
         for (i, p) in self.pages.iter_mut().enumerate() {
-            let drawn = |s: &Shape| s.text_field.is_some() || s.card.is_some();
+            let drawn = |s: &Shape| s.text_field.is_some() || s.card.is_some() || s.iface.is_some();
             if i != current && p.shapes.iter().any(drawn) {
                 label::follow(&mut p.shapes, &mut label::Seen::new(), None);
                 card::tidy(&mut p.shapes);
+                iface::follow(&mut p.shapes);
             }
         }
+        self.check_numbers();
     }
 }
 

@@ -172,6 +172,9 @@ pub struct Shape {
     /// A block that looks solid (1.22.19).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub solid: Option<crate::solid::Solid>,
+    /// A system or an interface of an interface overview (1.22.20).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iface: Option<crate::iface::Iface>,
 }
 
 /// How a control handle may be dragged.
@@ -575,6 +578,7 @@ impl Shape {
                 text_field: None,
                 plan: None,
                 solid: None,
+                iface: None,
             },
         }
     }
@@ -631,6 +635,7 @@ impl Shape {
                 text_field: None,
                 plan: None,
                 solid: None,
+                iface: None,
         }
     }
 
@@ -1264,6 +1269,7 @@ impl Shape {
         if self.reaches_out() {
             o.extend(self.members().iter().flat_map(Shape::outline));
         }
+        o.extend(crate::iface::tags(self).iter().flat_map(Shape::outline));
         o.iter().fold((f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)))
     }
 
@@ -1282,6 +1288,10 @@ impl Shape {
             let Some(inner) = t.frame_rect(size) else { return false };
             let outer = t.outer_rect(size).unwrap_or(inner);
             return inside(outer, tol) && !inside(inner, -tol);
+        }
+        // The number at the ends of an interface.
+        if crate::iface::tags(self).iter().any(|b| b.hit(p, tol)) {
+            return true;
         }
         // A Sprungverbinder is hit only where it is drawn.
         if let Some(pieces) = crate::glue::hop_pieces(self) {

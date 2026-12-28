@@ -1807,7 +1807,8 @@ impl ShapeApp {
             .map(|mut v| {
                 // The names as shown in ShapePilot go to Visio too.
                 self.name_all(&mut v);
-                v
+                // The numbers of interfaces as boxes of their own.
+                crate::iface::flat(v)
             })
             .collect()
     }

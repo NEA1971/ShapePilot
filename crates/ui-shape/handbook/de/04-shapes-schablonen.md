@@ -17,6 +17,7 @@ ShapePilot bringt diese Schablonen mit:
 | 3D-Blöcke | Würfel, Platte, Zylinder, Rohr, Kegel, Pyramide, Prisma, Kugel |
 | Org-Charts | vier Org-Boxen mit Titel, Name, Abteilung und Tags |
 | 19-Zoll-Shapes | Schränke mit 21 und 42 HE, Switches, Patchpanels, Server, Blind-Panel, KVM-Konsole |
+| Schnittstellen-Management | Systembox und Schnittstelle mit Nummer für Schnittstellenübersichten |
 | Rahmen und Zeichnungsköpfe | Rahmen nach ISO 5457, Druckrand, Zeichnungskopf einfach und nach ISO 7200 (Kapitel 10) |
 
 Ist die Oberfläche auf Englisch eingestellt, erscheinen die englischen Fassungen dieser Schablonen.
@@ -187,3 +188,35 @@ Die **Treppe** bekommt beim Verlängern von selbst mehr Stufen von etwa 27 cm. I
 ## 3D-Blöcke
 
 Die Shapes der Schablone **3D-Blöcke** haben eine einzige Füllfarbe; helle und dunkle Seiten berechnet ShapePilot daraus. Mit den gelben Griffen änderst du die Tiefe, beim Zylinder, Kegel und Rohr die Neigung der runden Fläche, beim Rohr auch die Wandstärke. Größe, Linie und Text änderst du wie bei jedem Shape.
+
+## Schnittstellenübersichten zeichnen
+
+Die Schablone **Schnittstellen-Management** besteht aus zwei Shapes: der Box **System** und der **Schnittstelle**, einem Verbinder, der an beiden Enden statt eines Pfeils eine Box mit seiner Nummer trägt.
+
+### So geht's: zwei Systeme verbinden
+
+1. Ziehe zwei Systemboxen auf die Seite, doppelklicke sie und gib ihnen Namen, etwa SCADA und PIDS.
+2. Wähle **Start › Werkzeuge › Schnittstelle** und ziehe vom einen System zum anderen. Die Linie dockt an freien Verbindungspunkten an; mehrere Schnittstellen zwischen denselben Systemen liegen nebeneinander.
+3. Doppelklicke die Linie und tippe die Nummer. Sie erscheint an beiden Enden. Bei langen Nummern wird die Box breiter.
+
+Rund um eine Systembox liegt alle 5 mm ein Verbindungspunkt. Machst du die Box größer, kommen Punkte dazu. Willst du eine Linie an einer bestimmten Stelle haben, ziehst du ihr Ende auf den Punkt.
+
+### Was die Schnittstelle weiß
+
+| Datenfeld | Inhalt |
+|---|---|
+| Schnittstelle | die Nummer; sie ist zugleich der Text der Linie |
+| System A | das System am Anfang der Linie |
+| System B | das System am Ende der Linie |
+
+System A und System B füllt ShapePilot aus dem Feld **System** der verbundenen Shapes. Benennst du ein System um, folgen sie; an einem losen Ende bleibt das Feld leer. Von Hand eingetragene Werte werden überschrieben. Der Name eines Systems und sein Text sind dasselbe: Änderst du das eine, ändert sich das andere.
+
+Verwendest du eine Nummer auch zwischen anderen Systemen, meldet das die Statuszeile, und die Boxen dieser Nummer sind auf dem Bildschirm rot umrandet, auf allen Seiten der Zeichnung. Gesperrt wird nichts.
+
+Sonst verhält sich eine Schnittstelle wie jeder Verbinder (Kapitel 6): Sie läuft um Shapes herum und springt über kreuzende Linien.
+
+### So geht's: eine Schnittstellenliste ausgeben
+
+Wähle **Daten › Auswertung › Bericht…** (Kapitel 12) und nimm die Felder Schnittstelle, System A und System B als Spalten.
+
+> **Hinweis:** In Visio, draw.io und DXF werden die Nummern zu eigenen kleinen Boxen neben dem Verbinder. Sie sind dort nicht mehr mit ihm verbunden.
