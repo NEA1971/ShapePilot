@@ -5,8 +5,11 @@
 use crate::shapes::{Kind, P, Shape};
 use crate::stencil::{Master, Stencil};
 
+/// A polygon; its points go to 0.0001 mm, since sine and cosine differ in the last digit from
+/// one processor to the other and the shipped files are compared with what is made here.
 fn poly(points: &[P]) -> Shape {
-    Shape::poly(0, points, true)
+    let points: Vec<P> = points.iter().map(|p| crate::form::even(*p)).collect();
+    Shape::poly(0, &points, true)
 }
 
 /// A regular polygon with `n` corners, radius `r`, one corner on top.

@@ -178,6 +178,12 @@ fn made(a: &Arrow, form: Form) -> Shape {
     s
 }
 
+/// A point to 0.0001 mm: the same on every processor.
+pub(crate) fn even(p: P) -> P {
+    let f = |v: f64| (v * 1e4).round() / 1e4;
+    (f(p.0), f(p.1))
+}
+
 /// Half the width of the opening of a pipe `w` × `h` (an ellipse seen from the side).
 fn opening(w: f64, h: f64) -> f64 {
     (h * 0.22).min(w / 4.0)
@@ -213,6 +219,7 @@ fn pipe_members(w: f64, h: f64, right: bool, look: &Style) -> Vec<Shape> {
     let mut body = half(w / 2.0 - r, -90.0);
     body.extend(half(-w / 2.0 + r, 90.0));
     for p in &mut body {
+        *p = even(*p);
         p.0 *= d;
     }
     let mut body = Shape::poly(0, &body, true);

@@ -117,7 +117,7 @@ fn arc(c: P, rx: f64, ry: f64, a0: f64, a1: f64) -> Vec<P> {
     (0..=n)
         .map(|i| {
             let t = (a0 + (a1 - a0) * f64::from(i) / f64::from(n)).to_radians();
-            (c.0 + rx * t.cos(), c.1 + ry * t.sin())
+            crate::form::even((c.0 + rx * t.cos(), c.1 + ry * t.sin()))
         })
         .collect()
 }
