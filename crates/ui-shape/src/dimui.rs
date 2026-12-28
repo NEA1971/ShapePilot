@@ -754,16 +754,4 @@ mod tests {
         assert!(a.shapes.iter().all(|s| s.dim.is_none() && s.kind != Kind::Group));
         assert!(a.shapes.iter().any(|s| s.text == "40"));
     }
-
-    #[test]
-    fn the_cad_tab_is_off_at_first() {
-        let mut a = ShapeApp::new("x", Lang::De);
-        let shown = |a: &ShapeApp| crate::commands::TABS.iter().filter(|t| a.tab_shown(t)).count();
-        let n = shown(&a);
-        a.run("view.cad_tab");
-        assert_eq!(shown(&a), n + 1);
-        assert_eq!(crate::commands::TABS[a.tab].title, "tab.cad", "it opens");
-        a.run("view.cad_tab");
-        assert_eq!((shown(&a), a.tab), (n, 0));
-    }
 }

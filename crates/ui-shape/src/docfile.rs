@@ -187,6 +187,8 @@ pub struct Files {
     pub recovery: Vec<Recovery>,
     /// The window may close now.
     pub allow_close: bool,
+    /// Quitting to start the CAD interface (1.22.16).
+    pub then_cad: bool,
     title: String,
     pub page: FilePage,
     /// Classic menu: the New / Recent window.
@@ -692,6 +694,12 @@ impl ShapeApp {
 
     /// Do `after`, asking first about unsaved changes (New and Open go to another window, so only
     /// Close and Quit ask).
+    /// The program to start on closing did not start: the window stays, and closing asks again.
+    pub fn stay_open(&mut self, message: String) {
+        self.files.allow_close = false;
+        self.set_status(message);
+    }
+
     pub(crate) fn guard(&mut self, after: After) {
         if self.files.dirty && matches!(after, After::Close | After::Quit) {
             self.files.ask = Some(after);
@@ -732,6 +740,7 @@ impl ShapeApp {
                 self.release_lock();
                 self.files.allow_close = true;
                 self.requests.launch = self.sys.launch.take();
+                self.requests.open_cad = std::mem::take(&mut self.files.then_cad);
                 self.requests.quit = true;
             }
         }
@@ -1242,6 +1251,7 @@ impl ShapeApp {
             if (self.files.dirty || self.stencils_dirty()) && !self.files.allow_close {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 if self.files.ask.is_none() {
+                    self.files.then_cad = false;
                     self.files.ask = Some(After::Quit);
                 }
             } else {
@@ -1580,6 +1590,24 @@ mod tests {
         assert!(!a.files.dirty);
         a.guard(After::Quit);
         assert!(a.requests.quit && a.files.allow_close);
+    }
+
+    #[test]
+    fn the_cad_interface_waits_for_unsaved_changes() {
+        let mut a = app_with_drawing();
+        a.check_dirty(10.0);
+        a.run("tools.open_cad");
+        assert_eq!(a.files.ask, Some(After::Quit));
+        assert!(!a.requests.open_cad && !a.requests.quit, "asked first");
+        // Cancelled, a later Exit does not start it.
+        a.files.ask = None;
+        a.run("file.exit");
+        a.perform(After::Quit);
+        assert!(a.requests.quit && !a.requests.open_cad);
+        a.requests = Default::default();
+        a.run("tools.open_cad");
+        a.perform(After::Quit);
+        assert!(a.requests.quit && a.requests.open_cad);
     }
 
     #[test]

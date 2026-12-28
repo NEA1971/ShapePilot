@@ -155,7 +155,6 @@ pub const COMMANDS: &[Cmd] = &[
     c("ops.subtract", "squares-subtract"),
     c("ops.join", "merge"),
     c("ops.trim", "scissors"),
-    c("ops.offset", "sp-offset"),
     c("shape.connect", "route"),
     // Insert
     c("insert.page", "copy-plus"),
@@ -202,7 +201,6 @@ pub const COMMANDS: &[Cmd] = &[
     c("view.guides", "separator-vertical"),
     c("view.clines", "sp-clines"),
     c("view.connection_points", "crosshair"),
-    c("view.cad_tab", "drafting-compass"),
     c("view.cmdline", "square-terminal"),
     c("cmdline.focus", "text-cursor-input"),
     c("view.data_links", "link-2"),
@@ -285,7 +283,7 @@ pub const COMMANDS: &[Cmd] = &[
 
 /// Switches that are kept as on/off state (Snap & Glue, grid, ortho, polar, stencil window).
 pub fn is_toggle(id: &str) -> bool {
-    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "view.rulers" | "view.guides" | "view.clines" | "view.connection_points" | "view.data_links" | "view.cad_tab" | "view.cmdline" | "draw.ortho" | "draw.polar")
+    id.starts_with("snap.") || id.starts_with("glue.") || id.starts_with("ext.") || matches!(id, "view.grid" | "view.rulers" | "view.guides" | "view.clines" | "view.connection_points" | "view.data_links" | "view.cmdline" | "draw.ortho" | "draw.polar")
 }
 
 /// The commands that work in this version; the others are shown greyed out.
@@ -370,7 +368,6 @@ pub fn is_active(id: &str) -> bool {
                 | "ops.subtract"
                 | "ops.join"
                 | "ops.trim"
-                | "ops.offset"
                 | "shape.rotate_angle"
                 | "tool.rotate"
                 | "tool.stamp"
@@ -582,8 +579,6 @@ pub enum Item {
     IconRows(&'static [&'static [&'static str]]),
     /// A drop-down field with a label id and a shown value, and its width.
     Combo(&'static str, &'static str, f32),
-    /// The language choice (a large button with a menu).
-    Language,
     /// Rows of items (Schriftart: name, size, larger/smaller over the formatting buttons).
     Stack(&'static [&'static [Item]]),
 }
@@ -600,7 +595,6 @@ impl Item {
                     out.push(id);
                 }
             }
-            Item::Language => out.push("tools.language"),
             Item::Stack(rows) => rows.iter().flat_map(|r| r.iter()).for_each(|i| i.ids(combos, out)),
         }
     }
@@ -620,7 +614,7 @@ pub struct Tab {
     pub groups: &'static [Group],
 }
 
-use Item::{Combo, IconRows, Icons, Language, Large, Small, Stack};
+use Item::{Combo, IconRows, Icons, Large, Small, Stack};
 
 /// The ribbon tabs after Datei (File), which opens its own page. Format, Shape and Extras follow
 /// the menus of Visio 2000; Start collects the most used commands.
@@ -704,9 +698,9 @@ pub const TABS: &[Tab] = &[
             Group {
                 title: "grp.operations",
                 items: &[Large("tool.edit_points"), IconRows(&[
-                    &["ops.union", "ops.combine", "ops.fragment"],
-                    &["ops.intersect", "ops.subtract", "ops.join"],
-                    &["ops.trim", "ops.offset", "shape.close"],
+                    &["ops.union", "ops.combine", "ops.fragment", "ops.intersect", "ops.subtract"],
+                    &["ops.trim", "cad.trim", "cad.extend", "ops.join", "shape.close"],
+                    &["cad.parallel", "cad.round", "cad.bevel"],
                 ])],
             },
             Group { title: "grp.connect", items: &[Large("shape.connect")] },
@@ -746,28 +740,12 @@ pub const TABS: &[Tab] = &[
             Group { title: "grp.dock", items: &[IconRows(&[&["dock.left", "dock.right"], &["dock.top", "dock.bottom"]])] },
             Group {
                 title: "grp.display",
-                items: &[Small(&["view.ribbon_full", "view.ribbon_simple", "view.classic_menu"]), Large("view.cad_tab"), Small(&["view.cmdline"])],
+                items: &[Small(&["view.ribbon_full", "view.ribbon_simple", "view.classic_menu"])],
             },
         ],
     },
     Tab {
         title: "tab.tools",
-        groups: &[
-            Group {
-                title: "grp.snap",
-                items: &[
-                    Large("tools.snap"),
-                    IconRows(&[&["snap.enabled", "glue.enabled", "snap.to_grid", "snap.to_intersections"], &["snap.to_extensions", "draw.ortho", "draw.polar"]]),
-                ],
-            },
-            Group { title: "grp.settings", items: &[Small(&["tools.ruler_grid", "tools.options"])] },
-            Group { title: "grp.language", items: &[Language] },
-            Group { title: "grp.interface", items: &[Large("tools.open_cad")] },
-        ],
-    },
-    // Only shown when switched on (view.cad_tab); last, so the others keep their places.
-    Tab {
-        title: "tab.cad",
         groups: &[
             Group {
                 title: "grp.dims",
@@ -778,17 +756,7 @@ pub const TABS: &[Tab] = &[
                     Large("dim.settings"),
                 ],
             },
-            Group {
-                title: "grp.clines",
-                items: &[IconRows(&[&["cline.two_points", "cline.angle", "cline.horizontal"], &["cline.vertical", "cline.parallel", "cline.bisector"]])],
-            },
-            Group { title: "grp.cad_edit", items: &[Large("cad.trim"), Small(&["cad.extend", "cad.parallel"]), Small(&["cad.round", "cad.bevel"]), Small(&["ops.offset", "ops.trim", "ops.join"])] },
-            Group {
-                title: "grp.snap",
-                items: &[IconRows(&[&["snap.enabled", "snap.to_vertices", "snap.to_geometry", "snap.to_intersections"], &["snap.to_grid", "snap.to_extensions", "draw.ortho", "draw.polar"]])],
-            },
-            Group { title: "grp.cmdline", items: &[Small(&["view.cmdline", "cmdline.focus"])] },
-            Group { title: "grp.cad_files", items: &[Small(&["insert.cad", "file.export_cad"])] },
+            Group { title: "grp.cad", items: &[Small(&["view.cmdline", "cmdline.focus"]), Small(&["insert.cad", "file.export_cad", "tools.open_cad"])] },
         ],
     },
 ];
@@ -826,8 +794,6 @@ pub const BACKSTAGE: &[Option<&str>] = &[
 pub enum MenuEntry {
     Cmd(&'static str),
     Separator,
-    /// The language submenu.
-    Language,
     /// A submenu with a title id.
     Sub(&'static str, &'static [MenuEntry]),
 }
@@ -856,6 +822,8 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("file.properties"),
             M("file.versions"),
             M("file.protect"),
+            S,
+            M("tools.options"),
             S,
             M("file.exit"),
         ],
@@ -892,9 +860,6 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("view.guides"),
             M("view.clines"),
             M("view.connection_points"),
-            M("view.cad_tab"),
-            M("view.cmdline"),
-            M("cmdline.focus"),
             M("view.data_links"),
             S,
             M("view.views"),
@@ -985,27 +950,11 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
                 "grp.clines",
                 &[M("cline.two_points"), M("cline.angle"), M("cline.horizontal"), M("cline.vertical"), M("cline.parallel"), M("cline.bisector")],
             ),
-            Sub("grp.cad_edit", &[M("cad.parallel"), M("cad.trim"), M("cad.extend"), M("cad.round"), M("cad.bevel")]),
             Sub(
                 "grp.dims",
                 &[M("dim.linear"), M("dim.aligned"), M("dim.angle"), M("dim.radius"), M("dim.diameter"), M("dim.chain"), M("dim.baseline"), S, M("dim.settings")],
             ),
-            S,
-            M("tools.snap"),
-            M("snap.enabled"),
-            M("glue.enabled"),
-            M("snap.to_grid"),
-            M("snap.to_intersections"),
-            M("snap.to_extensions"),
-            M("draw.ortho"),
-            M("draw.polar"),
-            S,
-            M("tools.ruler_grid"),
-            S,
-            MenuEntry::Language,
-            M("tools.open_cad"),
-            S,
-            M("tools.options"),
+            Sub("grp.cad", &[M("view.cmdline"), M("cmdline.focus"), S, M("insert.cad"), M("file.export_cad"), S, M("tools.open_cad")]),
         ],
     ),
     (
@@ -1047,7 +996,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             S,
             Sub(
                 "grp.operations",
-                &[M("ops.union"), M("ops.combine"), M("ops.fragment"), M("ops.intersect"), M("ops.subtract"), S, M("ops.join"), M("ops.trim"), M("ops.offset"), S, M("shape.close"), M("tool.edit_points")],
+                &[M("ops.union"), M("ops.combine"), M("ops.fragment"), M("ops.intersect"), M("ops.subtract"), S, M("ops.trim"), M("cad.trim"), M("cad.extend"), M("cad.parallel"), M("cad.round"), M("cad.bevel"), S, M("ops.join"), M("shape.close"), M("tool.edit_points")],
             ),
         ],
     ),
@@ -1100,7 +1049,7 @@ pub fn menu_ids(entries: &[MenuEntry], out: &mut Vec<&'static str>) {
         match e {
             MenuEntry::Cmd(id) => out.push(*id),
             MenuEntry::Sub(_, sub) => menu_ids(sub, out),
-            MenuEntry::Separator | MenuEntry::Language => {}
+            MenuEntry::Separator => {}
         }
     }
 }
@@ -1227,10 +1176,13 @@ mod tests {
         elsewhere.extend_from_slice(&["page.prev", "page.next"]);
         // The frame: double-click on its band, Object Properties › Frame and the classic menu.
         elsewhere.push("page.frame");
-        // Reached through the status bar switches' menus.
+        // Reached through the status bar: its switches, their menus and the cog wheel.
+        elsewhere.extend_from_slice(STATUS_TOGGLES);
         for t in STATUS_TOGGLES {
             elsewhere.extend_from_slice(toggle_options(t));
         }
+        // Parts of the settings, found by the command search.
+        elsewhere.extend_from_slice(&["tools.snap", "tools.ruler_grid", "tools.language"]);
         for c in COMMANDS {
             assert!(ribbon.contains(&c.id) || elsewhere.contains(&c.id), "{} has no place in the ribbon", c.id);
         }
@@ -1249,7 +1201,8 @@ mod menu_tests {
         }
         // Reached through the status bar switches' menus and the Datei page in the classic menu too.
         // "Ausrichten" and "Verteilen" are submenus there.
-        let mut elsewhere: Vec<&str> = vec!["tools.language", "view.ribbon_collapse", "edit.paste_here", "shape.align", "shape.distribute", "edit.select", "format.fill_color", "format.line_color"];
+        let mut elsewhere: Vec<&str> = vec!["tools.language", "tools.snap", "tools.ruler_grid", "view.ribbon_collapse", "edit.paste_here", "shape.align", "shape.distribute", "edit.select", "format.fill_color", "format.line_color"];
+        elsewhere.extend_from_slice(STATUS_TOGGLES);
         for t in STATUS_TOGGLES {
             elsewhere.extend_from_slice(toggle_options(t));
         }

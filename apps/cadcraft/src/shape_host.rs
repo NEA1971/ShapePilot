@@ -80,16 +80,14 @@ impl eframe::App for ShapeHost {
                 }
             }
         }
-        if requests.open_cad {
-            match open_cad() {
-                Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
-                Err(e) => {
-                    log::warn!("could not start the CAD interface: {e}");
-                    self.app.set_status(format!("CAD: {e}"));
-                }
-            }
-        }
         if requests.quit {
+            if requests.open_cad
+                && let Err(e) = open_cad()
+            {
+                log::warn!("could not start the CAD interface: {e}");
+                self.app.stay_open(format!("CAD: {e}"));
+                return;
+            }
             // An update: the new AppImage or the setup starts as this window closes.
             if let Some(program) = &requests.launch
                 && let Err(e) = launch(program)

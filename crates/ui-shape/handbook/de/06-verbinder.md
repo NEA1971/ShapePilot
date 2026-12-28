@@ -15,7 +15,7 @@ Es gibt drei Arten zu kleben:
 
 - **An einem Verbindungspunkt:** Das Ende sitzt fest auf diesem Punkt.
 - **Am ganzen Shape:** Lässt du das Ende irgendwo auf dem Shape statt auf einem Punkt los, klebt es am Shape als Ganzes. Der Verbinder wählt dann bei jeder Verschiebung selbst die günstigste Seite.
-- **An einer Stelle des Umrisses:** Mit **Kleben an Shape-Geometrie**, **Shape-Griffe** oder **Eckpunkte** (**Extras › Ausrichten und Kleben…**, nach der Installation aus) klebt das Ende genau dort, wo du es an einer Kante, einem Griff oder einer Ecke loslässt. Es geht beim Verschieben, Drehen, Spiegeln und bei Größenänderung mit. Liegt ein Verbindungspunkt in Reichweite, geht er vor.
+- **An einer Stelle des Umrisses:** Mit **Kleben an Shape-Geometrie**, **Shape-Griffe** oder **Eckpunkte** (**Datei › Einstellungen… › Zeichnen › Fangen**, nach der Installation aus) klebt das Ende genau dort, wo du es an einer Kante, einem Griff oder einer Ecke loslässt. Es geht beim Verschieben, Drehen, Spiegeln und bei Größenänderung mit. Liegt ein Verbindungspunkt in Reichweite, geht er vor.
 
 ### Shapes verbinden auf einmal
 
@@ -45,7 +45,7 @@ Ein markierter Verbinder zeigt Griffe:
 
 ## Kreuzungen
 
-Wo sich Verbinder kreuzen, kann einer über den anderen springen – mit einem kleinen **Bogen** oder **unterbrochen**. Die Grundeinstellung gilt für die ganze Seite und steht unter **Extras › Einstellungen… › Zeichnung › Linienführung und Kreuzungen**:
+Wo sich Verbinder kreuzen, kann einer über den anderen springen – mit einem kleinen **Bogen** oder **unterbrochen**. Die Grundeinstellung gilt für die ganze Seite und steht unter **Datei › Einstellungen… › Zeichnung › Linienführung und Kreuzungen**:
 
 - **Rechtwinklige Verbinder um Shapes führen** und **Abstand zu Shapes**,
 - **Kreuzungen:** keine, Bogen oder unterbrochen,

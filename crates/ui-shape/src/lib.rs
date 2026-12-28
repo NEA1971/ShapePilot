@@ -129,7 +129,7 @@ pub const STYLE_KEY: &str = "shapepilot.style";
 pub struct Requests {
     /// Close the window (Exit).
     pub quit: bool,
-    /// Start the CAD interface and close this window (Open CAD Interface).
+    /// With `quit`: start the CAD interface as the window closes (Open CAD Interface).
     pub open_cad: bool,
     /// Open new ShapePilot windows: with a drawing or template, or blank (`None`).
     pub spawn: Vec<Option<std::path::PathBuf>>,
@@ -1041,15 +1041,6 @@ impl ShapeApp {
             if id == "view.cmdline" {
                 self.cmd.focus = self.toggles.contains(id);
             }
-            if id == "view.cad_tab" {
-                // Switched on it opens, switched off the first tab does.
-                let cad = commands::TABS.iter().position(|t| t.title == "tab.cad").unwrap_or(0);
-                if self.toggles.contains(id) {
-                    self.tab = cad;
-                } else if self.tab == cad {
-                    self.tab = 0;
-                }
-            }
             return;
         }
         if let Some(step) = id.strip_prefix("polar.").and_then(|v| v.parse::<u16>().ok()) {
@@ -1087,7 +1078,10 @@ impl ShapeApp {
             return;
         }
         match id {
-            "file.exit" => self.guard(docfile::After::Quit),
+            "file.exit" => {
+                self.files.then_cad = false;
+                self.guard(docfile::After::Quit);
+            }
             "file.new" => {
                 if self.backstage {
                     self.files.page = docfile::FilePage::New;
@@ -1161,7 +1155,11 @@ impl ShapeApp {
                 self.backstage = false;
                 self.sys.upd_request = true;
             }
-            "tools.open_cad" => self.requests.open_cad = true,
+            "tools.open_cad" => {
+                // Unsaved changes first: the CAD interface starts when this window really closes.
+                self.files.then_cad = true;
+                self.guard(docfile::After::Quit);
+            }
             "view.ribbon_full" => self.mode = Mode::RibbonFull,
             "view.ribbon_simple" => self.mode = Mode::RibbonSimple,
             "view.classic_menu" => self.mode = Mode::ClassicMenu,
@@ -1324,8 +1322,7 @@ impl ShapeApp {
             "page.orientation" => self.page.landscape = !self.page.landscape,
             "file.page_setup" | "page.size" | "page.scale" | "page.units" => self.open_dialog("file.page_setup"),
             "tools.ruler_grid" | "tools.options" => self.open_dialog(id),
-            // The language is chosen in its menu; the command itself only opens it.
-            "tools.language" => {}
+            "tools.language" => self.open_settings(dialogs::Tab::General, Some("ui")),
             other if self.run_text(other) => {}
             other if self.run_sheet(other) => {}
             other if self.run_data(other) => {}
@@ -1488,9 +1485,6 @@ impl ShapeApp {
                         }
                     }
                     for (i, tab) in commands::TABS.iter().enumerate() {
-                        if !self.tab_shown(tab) {
-                            continue;
-                        }
                         let selected = i == self.tab && !self.backstage && !self.collapsed;
                         let r = ui.selectable_label(selected, self.t(tab.title));
                         if r.double_clicked() {
@@ -1562,11 +1556,6 @@ impl ShapeApp {
             *clicked = Some(id);
             self.search.clear();
         }
-    }
-
-    /// The CAD tab is only there when it is switched on (Ansicht › CAD-Bereich).
-    pub(crate) fn tab_shown(&self, tab: &commands::Tab) -> bool {
-        tab.title != "tab.cad" || self.toggles.contains("view.cad_tab")
     }
 
     fn ribbon(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
@@ -1649,10 +1638,6 @@ impl ShapeApp {
                 });
             }
             Item::Combo(id, value, width) => self.combo(ui, id, value, *width),
-            Item::Language => {
-                let r = self.button(ui, "tools.language", Look::Large, clicked);
-                self.language_menu(&r);
-            }
             Item::Stack(rows) => {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
@@ -1695,10 +1680,6 @@ impl ShapeApp {
                 }
             }
             Item::Combo(id, value, width) => self.combo(ui, id, value, width * 0.8),
-            Item::Language => {
-                let r = self.button(ui, "tools.language", Look::Small, clicked);
-                self.language_menu(&r);
-            }
             Item::Stack(rows) => {
                 for it in rows.iter().flat_map(|r| r.iter()) {
                     self.item_simple(ui, it, clicked);
@@ -1755,18 +1736,6 @@ impl ShapeApp {
     }
 
     /// The language menu under the language button.
-    fn language_menu(&mut self, button: &egui::Response) {
-        let (de, en) = (self.t("lang.de"), self.t("lang.en"));
-        egui::Popup::menu(button).show(|ui| {
-            if ui.radio_value(&mut self.lang, Lang::De, de).clicked() {
-                ui.close();
-            }
-            if ui.radio_value(&mut self.lang, Lang::En, en).clicked() {
-                ui.close();
-            }
-        });
-    }
-
     fn classic_menu(&mut self, ui: &mut egui::Ui, clicked: &mut Option<String>) {
         egui::Panel::top("sp_menubar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
@@ -1792,17 +1761,6 @@ impl ShapeApp {
                 }
                 MenuEntry::Sub(title, sub) => {
                     ui.menu_button(self.t(title), |ui| self.menu_entries(ui, sub, clicked));
-                }
-                MenuEntry::Language => {
-                    ui.menu_button(self.t("tools.language"), |ui| {
-                        let (de, en) = (self.t("lang.de"), self.t("lang.en"));
-                        if ui.radio_value(&mut self.lang, Lang::De, de).clicked() {
-                            ui.close();
-                        }
-                        if ui.radio_value(&mut self.lang, Lang::En, en).clicked() {
-                            ui.close();
-                        }
-                    });
                 }
             }
         }

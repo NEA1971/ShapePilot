@@ -51,8 +51,7 @@ and order; requirements per version live outside this repository.
   Tests against servers need `SHAPEPILOT_TEST_PG` / `SHAPEPILOT_TEST_MY` (CI starts both).
 - Dimensions (1.22): `crates/shapes/src/dim.rs` (a group with `Shape::dim`; its members are drawn from it and never edited
   by hand; `follow` runs after each frame, `renumber_all`/`rehang` keep it on the right shapes when ids change) and
-  `crates/ui-shape/src/dimui.rs` (tools, input bar, window, signs). The CAD tab is the last one and shown only with
-  `view.cad_tab`.
+  `crates/ui-shape/src/dimui.rs` (tools, input bar, window, signs). They are in the ribbon under Extras.
 - CAD editing (1.22.1): `crates/shapes/src/cad.rs` (parallel, trim, extend, corners, joining two lines; gives new shapes
   back, errors are text ids) and `crates/ui-shape/src/cadui.rs` (tools; `cad_plan` works out what a click does, for the
   preview and the click alike). A corner rounded or cut off is `Shape::corners`, not extra points; `Shape::outline` draws it.
@@ -103,5 +102,9 @@ and order; requirements per version live outside this repository.
 - Name and large head (1.22.15): `SaveOpts::my_name`, `ShapeApp::me` and `version_user` give the name for unsigned stamps, the login
   always stays in `Stamp::login`; `History::set_name` changes it while the version can still be deleted. `head::title_block_large` is the
   shipped head for A2 to A0, with the fields of the A3 head (a test compares them).
+- Tools tab (1.22.16): there is no CAD tab; Extras holds dimensions and the group CAD, the tools of `cadui.rs` are in Shape › Operations.
+  Settings are only under File, snapping only in the status bar and the settings; do not double commands in the ribbon. The CAD interface
+  (CADCraft) counts as a program of its own: ShapePilot starts it and closes, there is no way back from it. "Offset" is gone
+  (`cad.parallel` does it), `ops.trim` is called Zerschneiden / Split.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

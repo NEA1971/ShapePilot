@@ -712,6 +712,14 @@ pub fn places(lang: Lang, id: &str) -> Vec<String> {
     if v.is_empty() && commands::STATUS_TOGGLES.iter().any(|s| *s == id || commands::toggle_options(s).contains(&id)) {
         v.push(tr(lang, "cmdref.status").to_string());
     }
+    // Parts of the settings window.
+    let tab = match id {
+        "tools.snap" => "set.tab_tools",
+        "tools.ruler_grid" => "set.tab_drawing",
+        "tools.language" => "set.tab_general",
+        _ => return v,
+    };
+    v.push(format!("{} › {} › {}", tr(lang, "tab.file"), tr(lang, "tools.options"), tr(lang, tab)));
     v
 }
 

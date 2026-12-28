@@ -115,7 +115,7 @@ impl ShapeApp {
             }
         });
         ui.menu_button(tr(lang, "grp.operations"), |ui| {
-            for id in ["ops.union", "ops.combine", "ops.fragment", "ops.intersect", "ops.subtract", "ops.join", "ops.trim", "ops.offset"] {
+            for id in ["ops.union", "ops.combine", "ops.fragment", "ops.intersect", "ops.subtract", "ops.trim", "cad.trim", "cad.extend", "cad.parallel", "cad.round", "cad.bevel", "ops.join"] {
                 self.menu_cmd(ui, id, &mut chosen);
             }
         });

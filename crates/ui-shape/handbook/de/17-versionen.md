@@ -56,7 +56,7 @@ ShapePilot speichert die Zeichnung und hält den Stand als neue Version fest. Ha
 
 ### Dein Name ohne Unterschrift
 
-Bei einer Version ohne Unterschrift steht der Name, den du unter dem Kommentar bei **Name für die neue Version** siehst. Er kommt aus **Extras › Einstellungen… › Allgemein › Name und Unterschrift › Mein Name**; ist dort nichts eingetragen, nimmt ShapePilot den Namen aus dem Betriebssystem. Der erste Name, den du im Fenster eintippst, wird dein fester Name; danach gilt eine Änderung dort nur für die nächste Version.
+Bei einer Version ohne Unterschrift steht der Name, den du unter dem Kommentar bei **Name für die neue Version** siehst. Er kommt aus **Datei › Einstellungen… › Allgemein › Name und Unterschrift › Mein Name**; ist dort nichts eingetragen, nimmt ShapePilot den Namen aus dem Betriebssystem. Der erste Name, den du im Fenster eintippst, wird dein fester Name; danach gilt eine Änderung dort nur für die nächste Version.
 
 - In den Zeichnungskopf kommt derselbe Name, bei **Erstellt** und in der Revisionstabelle.
 - Solange die Version die neueste ist und nicht unterschrieben, geprüft oder freigegeben wurde, änderst du den Namen in der Spalte **Angelegt** direkt in der Liste.

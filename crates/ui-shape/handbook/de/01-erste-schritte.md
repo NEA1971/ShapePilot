@@ -10,7 +10,7 @@ ShapePilot gibt es für Linux und Windows. Jede Version steht als Release auf Gi
 
 Daneben liegt der **ShapePilot Viewer** in denselben drei Formen, für alle, die Zeichnungen nur ansehen, prüfen oder freigeben (Kapitel 19).
 
-Beim ersten Start fragt ShapePilot, ob Zeichnungen (.spdx), Vorlagen (.sptx) und Schablonen (.spss) künftig per Doppelklick mit ShapePilot geöffnet werden sollen. Die Antwort lässt sich jederzeit unter **Extras › Einstellungen… › Allgemein › Dateitypen** ändern.
+Beim ersten Start fragt ShapePilot, ob Zeichnungen (.spdx), Vorlagen (.sptx) und Schablonen (.spss) künftig per Doppelklick mit ShapePilot geöffnet werden sollen. Die Antwort lässt sich jederzeit unter **Datei › Einstellungen… › Allgemein › Dateitypen** ändern.
 
 **Hilfe › Nach Updates suchen…** fragt bei GitHub, ob es eine neuere Version gibt, und lädt sie auf Wunsch herunter: unter Linux wird die neue AppImage-Datei neben die laufende gelegt, unter Windows landet das Setup im Ordner „Downloads“.
 
@@ -61,7 +61,7 @@ Ist eine Datei bereits in einem anderen ShapePilot-Fenster offen, meldet ShapePi
 - **Speichern unter…** ([Strg]+[Umschalt]+[S]) speichert unter neuem Namen oder in einem anderen Ordner.
 - **Als Vorlage speichern…** legt die Zeichnung als Vorlage (.sptx) in den Vorlagenordner. Sie erscheint dann unter **Datei › Neu**.
 
-ShapePilot legt beim Speichern auf Wunsch eine Sicherungskopie der vorherigen Fassung an (Name.spdx.bak) und sichert offene Zeichnungen automatisch in einstellbaren Abständen. Stürzt das Programm ab oder fällt der Strom aus, bietet ShapePilot beim nächsten Start an, die automatisch gesicherte Fassung wiederherzustellen. Beides stellst du unter **Extras › Einstellungen… › Speichern und Ordner** ein.
+ShapePilot legt beim Speichern auf Wunsch eine Sicherungskopie der vorherigen Fassung an (Name.spdx.bak) und sichert offene Zeichnungen automatisch in einstellbaren Abständen. Stürzt das Programm ab oder fällt der Strom aus, bietet ShapePilot beim nächsten Start an, die automatisch gesicherte Fassung wiederherzustellen. Beides stellst du unter **Datei › Einstellungen… › Speichern und Ordner** ein.
 
 > **Für Visio-Umsteiger:** Eine Visio-Zeichnung lässt sich direkt öffnen. Gespeichert wird sie danach als ShapePilot-Zeichnung (.spdx); eine .vsdx-Datei entsteht über **Datei › Als Visio-Zeichnung exportieren…** (Kapitel 14).
 
@@ -79,6 +79,6 @@ Drei Begriffe tauchen im ganzen Handbuch auf:
 
 ## Die CAD-Oberfläche
 
-ShapePilot entstand aus dem CAD-Programm CADCraft und enthält dessen Oberfläche weiterhin. **Extras › Oberfläche › CAD-Oberfläche öffnen** öffnet sie in einem eigenen Fenster. Sie ist für reine CAD-Arbeit gedacht und wird in diesem Handbuch nicht beschrieben; alles Folgende bezieht sich auf die ShapePilot-Oberfläche.
+ShapePilot baut auf dem CAD-Programm CADCraft auf und bringt es mit. **Extras › CAD › CAD-Oberfläche öffnen** startet es als eigenes Programm. ShapePilot fragt vorher nach ungespeicherten Änderungen und wird dann beendet. Einen Weg zurück gibt es in der CAD-Oberfläche nicht: Beende sie und starte ShapePilot neu. Die CAD-Oberfläche ist für reine CAD-Arbeit gedacht und wird in diesem Handbuch nicht beschrieben; alles Folgende bezieht sich auf die ShapePilot-Oberfläche.
 
 Für die CAD-Oberfläche gibt es eine ausführliche Anleitung des CADCraft-Projekts im Internet: **cadcraft.org/tutorials** (auf Englisch). Sie erklärt Schritt für Schritt Befehlszeile, Koordinateneingabe, Zeichnen, Fangen, Bearbeiten (etwa Versetzen, Stutzen, Abrunden), Layer, Bemaßung, Schraffuren, Blöcke, Layouts und den Austausch von DXF- und DWG-Dateien.

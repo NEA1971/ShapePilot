@@ -52,7 +52,7 @@ Weit herausgezoomt, wenn die Linien auf dem Bildschirm ineinanderlaufen würden,
 - **Rund** – die Größe ist der Radius.
 - **Fase** – die Ecke wird gerade abgeschnitten; die Größe ist die Länge, die an beiden Seiten der Ecke wegfällt. An einem rechten Winkel ergibt das 45°.
 
-Bei 0 mm bleiben die Ecken spitz. Die Angabe gilt für alle Ecken von Rechtecken, Linienzügen und Vielecken; an kurzen Seiten wird sie kleiner, höchstens bis zur halben Seite. Einzelne Ecken bearbeitest du mit **Abrunden** und **Fasen** im Register **CAD**.
+Bei 0 mm bleiben die Ecken spitz. Die Angabe gilt für alle Ecken von Rechtecken, Linienzügen und Vielecken; an kurzen Seiten wird sie kleiner, höchstens bis zur halben Seite. Einzelne Ecken bearbeitest du mit **Abrunden** und **Fasen** unter **Shape › Operationen**.
 
 ### Farben wählen
 
@@ -124,7 +124,7 @@ Markiere die Shapes und wähle **Shape › Ebenen › Ebene zuweisen…**. Im Fe
 
 ## Zeichnungsschutz
 
-Unter **Extras › Einstellungen… › Zeichnung › Zeichnungsschutz** (auch über **Seite einrichten…**) schützt **Formatvorlagen und Ebenen schützen** die ganze Zeichnung: Vorlagen und Ebenen lassen sich dann nicht ändern, bis der Schutz wieder aufgehoben wird. Das ist nützlich für Vorlagen, die viele Leute benutzen. Der Schutz einzelner Shapes in **Objekteigenschaften › Schutz** gilt unabhängig davon immer.
+Unter **Datei › Einstellungen… › Zeichnung › Zeichnungsschutz** (auch über **Seite einrichten…**) schützt **Formatvorlagen und Ebenen schützen** die ganze Zeichnung: Vorlagen und Ebenen lassen sich dann nicht ändern, bis der Schutz wieder aufgehoben wird. Das ist nützlich für Vorlagen, die viele Leute benutzen. Der Schutz einzelner Shapes in **Objekteigenschaften › Schutz** gilt unabhängig davon immer.
 
 Ist unter **Datei › Schützen…** ein **Kennwort zum Schützen** gesetzt, braucht das Abschalten des Zeichnungsschutzes dieses Kennwort (Kapitel 18).
 

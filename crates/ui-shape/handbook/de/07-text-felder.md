@@ -23,7 +23,7 @@ Die Knöpfe unter **Start › Schriftart** und **Start › Absatz** wirken auf d
 - **Schriftfarbe**.
 - **Zeichenabstand** im Format-Fenster: zusätzlicher Abstand zwischen den Zeichen in Prozent der Schriftgröße; negative Werte rücken enger.
 
-> **Für Visio-Umsteiger:** In Visio sind Fett, Kursiv und Unterstrichen [Strg]+[B], [Strg]+[I] und [Strg]+[U]. In ShapePilot kommt [Umschalt] dazu, weil [Strg]+[U] eine Gruppierung aufhebt. Du kannst die Tasten unter **Extras › Einstellungen… › Tastenkombinationen** umbelegen.
+> **Für Visio-Umsteiger:** In Visio sind Fett, Kursiv und Unterstrichen [Strg]+[B], [Strg]+[I] und [Strg]+[U]. In ShapePilot kommt [Umschalt] dazu, weil [Strg]+[U] eine Gruppierung aufhebt. Du kannst die Tasten unter **Datei › Einstellungen… › Tastenkombinationen** umbelegen.
 
 ### Absatz
 
@@ -139,20 +139,20 @@ Im Deutschen gelten zusammengesetzte Wörter als richtig, wenn ihre Teile im Wö
 
 ### Sprache
 
-Geprüft wird in der Sprache der Zeichnung (**Datei › Eigenschaften…**): Deutsch oder Englisch. Ob britisches oder amerikanisches Englisch gilt, steht in **Extras › Einstellungen… › Rechtschreibung**.
+Geprüft wird in der Sprache der Zeichnung (**Datei › Eigenschaften…**): Deutsch oder Englisch. Ob britisches oder amerikanisches Englisch gilt, steht in **Datei › Einstellungen… › Rechtschreibung**.
 
 Für einzelne Shapes wählst du die Sprache im Kontextmenü unter **Objekteigenschaften › Rechtschreibung**: **Wie die Zeichnung**, **Deutsch**, **Englisch (britisch)**, **Englisch (amerikanisch)** oder **Nicht prüfen**. Bei einer Gruppe gilt die Wahl für alle Mitglieder.
 
 ### Eigene Wörter
 
-Die Listen stehen in **Extras › Einstellungen… › Rechtschreibung › Eigene Wörter**:
+Die Listen stehen in **Datei › Einstellungen… › Rechtschreibung › Eigene Wörter**:
 
 - **Mein Wörterbuch** gilt für alle Zeichnungen auf diesem Rechner. **Wörterbuch exportieren…** schreibt es in eine Textdatei mit einem Wort je Zeile, **Wörterbuch importieren…** übernimmt die Wörter einer solchen Datei zu den eigenen dazu – so geht es an Kollegen.
 - **Wörter dieser Zeichnung** werden in der Zeichnung gespeichert und reisen mit ihr.
 
 ### LanguageTool
 
-Das eingebaute Wörterbuch arbeitet ohne Netz und prüft nur die Rechtschreibung. Wer auch Grammatik prüfen möchte, trägt unter **Extras › Einstellungen… › Rechtschreibung › LanguageTool** einen LanguageTool-Dienst ein: einen selbst betriebenen Server oder einen Clouddienst. Grammatikfehler bekommen eine blaue Wellenlinie.
+Das eingebaute Wörterbuch arbeitet ohne Netz und prüft nur die Rechtschreibung. Wer auch Grammatik prüfen möchte, trägt unter **Datei › Einstellungen… › Rechtschreibung › LanguageTool** einen LanguageTool-Dienst ein: einen selbst betriebenen Server oder einen Clouddienst. Grammatikfehler bekommen eine blaue Wellenlinie.
 
 > **Wichtig:** Die Texte der Zeichnung werden an diesen Dienst gesendet. Ob das bei deinen Zeichnungen erlaubt ist, entscheidest du nach den Regeln deiner Firma. Gesendet werden nur die Texte und ihre Sprache – keine Dateinamen, keine Shape-Daten und keine Feldwerte.
 

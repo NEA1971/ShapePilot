@@ -1,6 +1,6 @@
 # Einstellungen und Tastenkombinationen
 
-**Extras › Einstellungen…** öffnet die Einstellungen. Links stehen die Reiter und ihre Abschnitte, rechts die Einstellungen; ein Klick auf einen Abschnitt springt dorthin. **OK** übernimmt und schließt, **Übernehmen** übernimmt ohne zu schließen, **Abbrechen** verwirft.
+**Datei › Einstellungen…** öffnet die Einstellungen. Links stehen die Reiter und ihre Abschnitte, rechts die Einstellungen; ein Klick auf einen Abschnitt springt dorthin. **OK** übernimmt und schließt, **Übernehmen** übernimmt ohne zu schließen, **Abbrechen** verwirft.
 
 Die Einstellungen gelten für ShapePilot als Ganzes und bleiben über Neustarts erhalten – mit Ausnahme des Reiters **Zeichnung**, der zur offenen Zeichnung gehört.
 
@@ -16,7 +16,7 @@ Die Einstellungen gelten für ShapePilot als Ganzes und bleiben über Neustarts 
 
 - **Drehen:** Winkelschritt beim Drehen mit gedrückter [Umschalt]-Taste (Vorgabe 15°); ohne [Umschalt] dreht es stufenlos.
 - **Größe & Position:** **Linien über Anfangs- und Endpunkt** (X1/Y1/X2/Y2 statt Länge und Winkel) und worauf sich **Skalieren** bezieht – auf die jetzige Größe oder auf die Basisgröße beim Einfügen bzw. aus dem Master.
-- **Fangen**, **Kleben** und **Erweiterungslinien:** die Einstellungen aus **Extras › Ausrichten und Kleben…** (Kapitel 3), mit der **Fangstärke**. Auch sie gelten erst mit **OK** oder **Übernehmen**. Die Schalter in der Statusleiste wirken dagegen sofort.
+- **Fangen**, **Kleben** und **Erweiterungslinien:** die Einstellungen aus **Datei › Einstellungen… › Zeichnen › Fangen** (Kapitel 3), mit der **Fangstärke**. Auch sie gelten erst mit **OK** oder **Übernehmen**. Die Schalter in der Statusleiste wirken dagegen sofort.
 
 ## Zeichnung
 

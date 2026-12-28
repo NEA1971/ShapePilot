@@ -37,7 +37,7 @@ Beim Export als PDF, nach Visio oder draw.io und beim Speichern als Vorlage ents
 
 Zum Prüfen und Freigeben brauchst du einen **persönlichen Schlüssel** oder – unter Windows – einen **Firmenausweis** (siehe unten). Er unterschreibt deine Prüfungen und Freigaben, sodass später nachweisbar ist, wer sie gemacht hat.
 
-**Extras › Einstellungen… › Allgemein › Unterschrift › Schlüssel verwalten…** öffnet das Fenster dazu:
+**Datei › Einstellungen… › Allgemein › Name und Unterschrift › Schlüssel verwalten…** öffnet das Fenster dazu:
 
 - **Schlüssel anlegen:** Name, Kennwort und Wiederholung eingeben. Der Name ist mit dem Namen aus dem Betriebssystem vorbelegt; er steht in jeder Unterschrift und lässt sich später nicht ändern.
 - **Fingerabdruck:** eine kurze Kennung des Schlüssels, etwa zum Vergleichen mit Kollegen.

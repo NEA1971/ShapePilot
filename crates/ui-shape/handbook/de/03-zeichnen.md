@@ -23,7 +23,7 @@ Was ein Klick auf die Seite bewirkt, hängt vom aktiven Werkzeug ab. Die Werkzeu
 | Form bearbeiten | [Strg]+[Umschalt]+[5] | Eckpunkte verschieben, einfügen, löschen |
 | Drehwerkzeug | – | um einen frei gewählten Punkt drehen |
 
-[Esc] beendet jedes Werkzeug und schaltet zum Zeigertool zurück. Nach dem Zeichnen eines Shapes kehrt ShapePilot von sich aus zum Zeigertool zurück. Wer lieber mehrere Rechtecke hintereinander zeichnet, schaltet unter **Extras › Einstellungen… › Allgemein › Maus und Werkzeuge** die Option **Zeichenwerkzeug nach dem Zeichnen aktiv lassen (wie CAD)** ein.
+[Esc] beendet jedes Werkzeug und schaltet zum Zeigertool zurück. Nach dem Zeichnen eines Shapes kehrt ShapePilot von sich aus zum Zeigertool zurück. Wer lieber mehrere Rechtecke hintereinander zeichnet, schaltet unter **Datei › Einstellungen… › Allgemein › Maus und Werkzeuge** die Option **Zeichenwerkzeug nach dem Zeichnen aktiv lassen (wie CAD)** ein.
 
 ## Formen zeichnen
 
@@ -82,7 +82,7 @@ Ziehe an einem Griff. Mit [Umschalt] bleibt das Seitenverhältnis erhalten. Bei 
 
 ### Drehen
 
-- Ziehe den runden Drehgriff. Ohne Taste dreht das Shape stufenlos, mit [Umschalt] in festen Schritten (Vorgabe 15°, einstellbar unter **Extras › Einstellungen… › Zeichnen › Drehen**).
+- Ziehe den runden Drehgriff. Ohne Taste dreht das Shape stufenlos, mit [Umschalt] in festen Schritten (Vorgabe 15°, einstellbar unter **Datei › Einstellungen… › Zeichnen › Drehen**).
 - **Shape › Drehen und Kippen** dreht um 90° nach rechts ([Strg]+[R]) oder links ([Strg]+[L]), um 180° oder mit **Drehen um Winkel…** um einen eingegebenen Winkel, etwa 37,5° – wahlweise um die Mitte der Auswahl oder um einen Punkt.
 - Das **Drehwerkzeug** dreht um einen frei gewählten Punkt: Klick setzt den Drehpunkt, Ziehen dreht die Auswahl.
 - **Horizontal spiegeln** ([Strg]+[H]) und **Vertikal spiegeln** ([Strg]+[J]) kippen das Shape.
@@ -101,7 +101,7 @@ Das Fenster **Größe und Position** (**Ansicht › Fenster** oder Kontextmenü 
 - **Rechnen in den Feldern:** Die Felder verstehen Einheiten und Rechnungen. „25 mm + 1 in“ ergibt 50,4 mm, „+10“ zählt 10 dazu, „`*1,1`“ vergrößert um 10 %, „/2“ halbiert.
 - **Seitenverhältnis beibehalten:** Ändert sich die Breite, ändert sich die Höhe im gleichen Verhältnis.
 - **Skalieren:** ändert Breite und Höhe um einen Prozentsatz; Linienstärke und Schrift bleiben. **Als Basisgröße übernehmen** macht die jetzige Größe zu 100 %.
-- **Linien:** zeigen statt Breite und Höhe ihre **Länge** und den **Winkel zur x-Achse**. Wer lieber Anfangs- und Endpunkt eingibt, schaltet unter **Extras › Einstellungen… › Zeichnen › Größe & Position** auf X1/Y1/X2/Y2 um.
+- **Linien:** zeigen statt Breite und Höhe ihre **Länge** und den **Winkel zur x-Achse**. Wer lieber Anfangs- und Endpunkt eingibt, schaltet unter **Datei › Einstellungen… › Zeichnen › Größe & Position** auf X1/Y1/X2/Y2 um.
 - **Textblock:** Lage und Größe des Textblocks innerhalb des Shapes.
 - **Mehrere Shapes:** Sind mehrere markiert, stehen unterschiedliche Werte als „–“. Eine Eingabe gilt dann für alle.
 - **Formeln:** Beginnt eine Eingabe mit „=“, wird sie eine Formel, zum Beispiel „`=Width*2`“ für die Höhe. Das kleine **fx** neben dem Feld zeigt eine vorhandene Formel und öffnet einen Formel-Editor (Kapitel 11).
@@ -112,7 +112,7 @@ Das Fenster **Größe und Position** (**Ansicht › Fenster** oder Kontextmenü 
 
 ### Raster und Lineale
 
-**Ansicht › Anzeigen** blendet Lineale und Raster ([F7]) ein und aus. **Extras › Lineal und Raster…** stellt ein:
+**Ansicht › Anzeigen** blendet Lineale und Raster ([F7]) ein und aus. **Datei › Einstellungen… › Zeichnung** stellt unter **Raster** und **Lineale** ein:
 
 - **Raster:** variabel (passt sich dem Zoom an, wahlweise fein, normal oder grob) oder mit festem Abstand; als Linien oder Punkte; Farbe, Deckkraft und Hauptlinien.
 - **Fangen am Raster:** wie angezeigt oder in einem festen Abstand, unabhängig von der Anzeige.
@@ -142,7 +142,7 @@ Konstruktionslinien verschiebst du durch Ziehen; ein Doppelklick öffnet ihre Ei
 
 ### Fangen und Kleben
 
-**Fangen** lässt den Mauszeiger auf besonderen Punkten einrasten, **Kleben** verbindet Shapes und Verbinder dauerhaft mit dem Ziel, sodass sie mitgehen. Beides stellst du unter **Extras › Ausrichten und Kleben…** ein, die wichtigsten Schalter stehen auch in **Extras › Ausrichten** und in der Statusleiste:
+**Fangen** lässt den Mauszeiger auf besonderen Punkten einrasten, **Kleben** verbindet Shapes und Verbinder dauerhaft mit dem Ziel, sodass sie mitgehen. Beides stellst du unter **Datei › Einstellungen… › Zeichnen › Fangen** ein; das Zahnrad in der Statusleiste führt direkt dorthin. Die wichtigsten Schalter stehen in der Statusleiste selbst:
 
 - **Fangen** ([F3]) schaltet das Fangen insgesamt ein oder aus.
 - **Fangen an:**
@@ -175,7 +175,7 @@ Punkte gehen immer vor Kanten. Liegt an einer Kante eine Rasterlinie in der Näh
 
 Kommen sich zwei Hilfslinien nahe, rastet der Zeiger an ihrem Kreuzungspunkt ein. So setzt du zum Beispiel ein Shape genau unter das eine und neben das andere. Lineare Verlängerung und Mittelachsen sind von Anfang an gewählt; der Schalter selbst ist nach der Installation aus.
 
-Die Winkel der isometrischen Hilfslinien stehen unter **Extras › Ausrichten und Kleben…**: zu Beginn 30°, 90° und 150°, höchstens zehn.
+Die Winkel der isometrischen Hilfslinien stehen unter **Datei › Einstellungen… › Zeichnen › Fangen**: zu Beginn 30°, 90° und 150°, höchstens zehn.
 
 ### Ortho und Winkelfang
 
@@ -221,7 +221,7 @@ Dabei wählst du, ob **Kopien der Auswahl** entstehen (vervielfältigen) oder ob
 
 ### Operationen
 
-Die Operationen unter **Shape › Operationen** bilden aus mehreren Shapes neue Formen. Das zuerst markierte Shape bestimmt das Format des Ergebnisses.
+Die Operationen unter **Shape › Operationen** bilden aus mehreren Shapes neue Formen. In derselben Gruppe liegen die Werkzeuge, die einzelne Linien und Ecken bearbeiten (siehe „Linien und Ecken genau bearbeiten“). Das zuerst markierte Shape bestimmt das Format des Ergebnisses.
 
 | Operation | Ergebnis |
 |---|---|
@@ -231,8 +231,7 @@ Die Operationen unter **Shape › Operationen** bilden aus mehreren Shapes neue 
 | Schnittmenge | nur die Fläche, die alle gemeinsam haben |
 | Subtrahieren | das zuerst markierte minus alle übrigen |
 | Verbinden | einzelne Linien zu einem Linienzug |
-| **Trimmen** | Flächen entlang einer Linie in geschlossene Teile zerlegt, Linien an ihren Schnittpunkten in Stücke |
-| **Versatz…** | eine Kopie des Umrisses im Abstand nach außen, innen oder beides |
+| **Zerschneiden** | Flächen entlang einer Linie in geschlossene Teile zerlegt, Linien an ihren Schnittpunkten in Stücke |
 | Form schließen | ein offener Linienzug wird zur Fläche |
 
 Linien, deren Enden weniger als 0,5 mm auseinanderliegen, gelten dabei als geschlossene Fläche.
@@ -241,22 +240,22 @@ Linien, deren Enden weniger als 0,5 mm auseinanderliegen, gelten dabei als gesch
 
 1. Lege eine Linie oder eine Konstruktionslinie quer über das Shape.
 2. Klicke die Linie an und mit [Umschalt] zusätzlich das Shape.
-3. Wähle **Trimmen**. Aus dem Shape werden geschlossene Teile mit Füllung, Muster und Linie; ein Text bleibt beim größten Teil. Eine Konstruktionslinie bleibt stehen, eine normale Linie wird ebenfalls zerlegt.
+3. Wähle **Zerschneiden**. Aus dem Shape werden geschlossene Teile mit Füllung, Muster und Linie; ein Text bleibt beim größten Teil. Eine Konstruktionslinie bleibt stehen, eine normale Linie wird ebenfalls zerlegt.
 4. Lösche den Teil, den du nicht brauchst.
 
 Geht die Linie nicht ganz durch das Shape, bleibt es ganz. Gibt es keinen Schnittpunkt, ändert sich nichts, und die Statusleiste sagt es.
 
-> **Für Visio-Umsteiger:** Die Operationen entsprechen den Shape-Vorgängen in Visio (Registerkarte **Entwicklertools**). „Trimmen“ heißt dort „Zuschneiden“; in ShapePilot ist „Zuschneiden“ das Werkzeug für Bilder.
+> **Für Visio-Umsteiger:** Die Operationen entsprechen den Shape-Vorgängen in Visio (Registerkarte **Entwicklertools**). „Zerschneiden“ heißt dort „Zuschneiden“; in ShapePilot ist „Zuschneiden“ das Werkzeug für Bilder. Statt „Offset“ nimmst du „Parallel versetzen“.
 
 ## Bemaßung
 
 Maße zeigen die wirkliche Größe nach dem Maßstab der Seite. Sie hängen an den Shapes, an denen du sie gesetzt hast, und ändern sich mit ihnen.
 
-Die Werkzeuge stehen im Reiter **CAD**. Er ist anfangs ausgeblendet; **Ansicht › Darstellung › CAD-Bereich** schaltet ihn ein.
+Die Werkzeuge stehen unter **Extras › Bemaßung**.
 
 ### So geht's: Ein Maß setzen
 
-1. Wähle **CAD › Bemaßung › Waagerecht/senkrecht**.
+1. Wähle **Extras › Bemaßung › Waagerecht/senkrecht**.
 2. Klicke die beiden Punkte an. Sie rasten an Ecken, Mitten und Mittelpunkten der Shapes ein.
 3. Klicke die Lage der Maßlinie an, oder tippe ihren Abstand in mm auf dem Blatt und drücke [Enter]. Er zählt vom näheren der beiden Punkte, auf der Seite des Mauszeigers.
 
@@ -282,13 +281,13 @@ Liegt die Maßlinie über oder unter den Punkten, wird waagerecht gemessen, link
 
 ### Aussehen
 
-**CAD › Bemaßung › Maße einstellen…** legt Schrift, Farbe, Linienstärke, Enden (Pfeile oder Schrägstriche), Einheit, Nachkommastellen und Hilfslinien für alle Maße der Zeichnung fest. Vorgabe sind Millimeter ohne Nachkommastellen und gefüllte Pfeile. Mit **Eigenes Aussehen** weicht ein einzelnes Maß davon ab. Ob ein Komma oder ein Punkt steht, richtet sich nach der Zeichnungssprache.
+**Extras › Bemaßung › Maße einstellen…** legt Schrift, Farbe, Linienstärke, Enden (Pfeile oder Schrägstriche), Einheit, Nachkommastellen und Hilfslinien für alle Maße der Zeichnung fest. Vorgabe sind Millimeter ohne Nachkommastellen und gefüllte Pfeile. Mit **Eigenes Aussehen** weicht ein einzelnes Maß davon ab. Ob ein Komma oder ein Punkt steht, richtet sich nach der Zeichnungssprache.
 
 Maße liegen auf der Ebene **Bemaßung**, die ShapePilot beim ersten Maß anlegt. So blendest du alle gemeinsam aus. Gedruckt und ins PDF übernommen werden sie wie andere Shapes; nach Visio und draw.io gehen sie als Linien und Text.
 
 ## Linien und Ecken genau bearbeiten
 
-Im Reiter **CAD**, Gruppe **Bearbeiten**, liegen fünf Werkzeuge für genaues Arbeiten. Unter dem Mauszeiger siehst du vor dem Klick, was geschieht: Rot fällt weg, Blau kommt dazu. Jedes Werkzeug bleibt an, bis du [Esc] drückst; jeder Klick lässt sich einzeln rückgängig machen.
+Unter **Shape › Operationen** liegen fünf Werkzeuge für genaues Arbeiten. Unter dem Mauszeiger siehst du vor dem Klick, was geschieht: Rot fällt weg, Blau kommt dazu. Jedes Werkzeug bleibt an, bis du [Esc] drückst; jeder Klick lässt sich einzeln rückgängig machen.
 
 | Werkzeug | Klicks |
 |---|---|
@@ -302,7 +301,7 @@ Abstand, Radius und Länge tippst du oben in der Leiste ein, in wirklicher Grö�
 
 ### So geht's: Eine Linie stutzen
 
-1. Wähle **CAD › Bearbeiten › Stutzen**.
+1. Wähle **Shape › Operationen › Stutzen**.
 2. Zeige auf das Stück, das weg soll. Es wird rot, bis zur nächsten Kreuzung auf beiden Seiten.
 3. Klicke. Mit gedrückter Umschalttaste dehnst du, statt zu stutzen.
 
@@ -320,11 +319,11 @@ Beim Fasen gilt eine Länge für beide Seiten, an rechten Winkeln ergibt das 45�
 
 Gesperrte Shapes und Ebenen, Verbinder, Maße sowie Shapes, deren Größe oder Lage aus einer Formel kommt, bleiben unberührt. Shapes in einer Gruppe bearbeitest du, wenn du die Gruppe vorher öffnest (Kapitel 5).
 
-> **Der Unterschied zu „Versatz…“ und „Trimmen“:** Diese beiden arbeiten auf der ganzen Auswahl. „Versatz…“ legt Kopien innen und außen an, „Trimmen“ zerlegt Flächen entlang einer Linie in geschlossene Teile und Linien an allen Schnittpunkten in Einzelstücke.
+> **Stutzen oder Zerschneiden?** „Stutzen“ entfernt das Stück, das du anklickst. „Zerschneiden“ arbeitet auf der ganzen Auswahl und behält alles: Es zerlegt Flächen entlang einer Linie in geschlossene Teile und Linien an allen Schnittpunkten in Einzelstücke.
 
 ## Befehlszeile
 
-In der Befehlszeile rufst du Befehle beim Namen auf und tippst Punkte und Längen ein, wie in einem CAD-Programm. Sie liegt über der Statusleiste und ist anfangs aus. Einschalten lässt sie sich mit **Ansicht › Darstellung › Befehlszeile** oder im Reiter **CAD**; {k:cmdline.focus} blendet sie ein und setzt den Textcursor hinein. Solange du nicht in der Zeile stehst, wirkt die Tastatur wie sonst auch.
+In der Befehlszeile rufst du Befehle beim Namen auf und tippst Punkte und Längen ein, wie in einem CAD-Programm. Sie liegt über der Statusleiste und ist anfangs aus. Einschalten lässt sie sich mit **Extras › CAD › Befehlszeile**; {k:cmdline.focus} blendet sie ein und setzt den Textcursor hinein. Solange du nicht in der Zeile stehst, wirkt die Tastatur wie sonst auch.
 
 ### So geht's: Einen Linienzug mit genauen Maßen zeichnen
 

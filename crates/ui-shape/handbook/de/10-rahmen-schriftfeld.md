@@ -37,7 +37,7 @@ Mit **Feld hinzufügen** legst du unter **Eigene Felder** ein Feld mit eigenem N
 
 ### Die Klassen der Klassifizierung
 
-Welche Klassen zur Wahl stehen, legst du mit **Klassen bearbeiten…** am Ende der Auswahlliste fest; das öffnet **Extras › Einstellungen… › Zeichnung › Klassifizierung**. Dort kannst du Klassen umbenennen, hinzufügen, entfernen und verschieben. Die Änderungen gelten mit **OK** oder **Übernehmen**. Vorgegeben sind Öffentlich, Intern, Vertraulich und Streng vertraulich.
+Welche Klassen zur Wahl stehen, legst du mit **Klassen bearbeiten…** am Ende der Auswahlliste fest; das öffnet **Datei › Einstellungen… › Zeichnung › Klassifizierung**. Dort kannst du Klassen umbenennen, hinzufügen, entfernen und verschieben. Die Änderungen gelten mit **OK** oder **Übernehmen**. Vorgegeben sind Öffentlich, Intern, Vertraulich und Streng vertraulich.
 
 Jede Klasse hat einen deutschen und einen englischen Text. In der Auswahl und im Zeichnungskopf steht der Text der **Zeichnungssprache**; stellst du sie um, wechselt die gewählte Klasse mit. Lässt du einen der beiden Texte leer, gilt der andere für beide Sprachen. Die Liste gehört zum Programm, die gewählte Klasse zur Zeichnung: Eine Klasse, die in deiner Liste fehlt, bleibt in der Zeichnung stehen.
 

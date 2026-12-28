@@ -1321,7 +1321,6 @@ mod tests {
             ("view.cmdline", "Befehlszeile"),
             ("insert.cad", "DXF- oder DWG-Datei einfügen"),
             ("file.export_cad", "Als DXF oder DWG exportieren"),
-            ("ops.offset", "Operationen"),
             ("ops.trim", "Operationen"),
         ] {
             assert!(at(id).contains(want), "{id}: {}", at(id));

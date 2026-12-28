@@ -24,9 +24,9 @@ Das ShapePilot-Fenster ist von oben nach unten so aufgebaut:
 | Shape | Reihenfolge, Gruppieren, Ebenen, Objekteigenschaften, Drehen und Kippen, Ausrichten und Verteilen, Operationen, Verbinden |
 | Daten | Shape-Daten, Import/Export, externe Daten, Berichte |
 | Ansicht | Lineale, Raster, Zoom, Ansicht drehen, Fenster, Seitenleisten, Darstellung des Menübands |
-| Extras | Fangen und Kleben, Lineal und Raster, Einstellungen, Sprache, CAD-Oberfläche |
+| Extras | Bemaßung; CAD: Befehlszeile, DXF/DWG, CAD-Oberfläche |
 
-Den Reiter **CAD** mit Bemaßung, Konstruktion und DXF/DWG blendest du bei Bedarf über **Ansicht › Darstellung › CAD-Bereich** ein. Dort steht auch die Befehlszeile, mit der du Befehle beim Namen aufrufst (Kapitel 3).
+Einstellungen, auch Sprache, Raster und Lineale, stehen unter **Datei › Einstellungen…** (Kapitel 15), die Schalter für Fangen und Kleben in der Statusleiste.
 
 Der Reiter **Datei** öffnet eine eigene Seite statt einer Knopfleiste; **Zurück** oder [Esc] kehrt zur Zeichnung zurück.
 
@@ -90,7 +90,7 @@ Ist ein schwebendes Fenster außer Sicht geraten, etwa nach dem Abziehen eines z
 | Seitenbreite, 100 % | **Ansicht › Zoom** |
 | Schrittweise | **Vergrößern** und **Verkleinern** oder der Regler in der Statusleiste |
 
-Das Verhalten des Mausrads lässt sich unter **Extras › Einstellungen… › Allgemein** umstellen: **Wie CAD** (das Rad zoomt am Mauszeiger, Vorgabe) oder **Wie Visio** (das Rad blättert, [Umschalt]+Rad blättert seitwärts, [Strg]+Rad zoomt). Die mittlere Maustaste verschiebt in beiden Fällen.
+Das Verhalten des Mausrads lässt sich unter **Datei › Einstellungen… › Allgemein** umstellen: **Wie CAD** (das Rad zoomt am Mauszeiger, Vorgabe) oder **Wie Visio** (das Rad blättert, [Umschalt]+Rad blättert seitwärts, [Strg]+Rad zoomt). Die mittlere Maustaste verschiebt in beiden Fällen.
 
 Das Fenster **Schwenken und Zoomen** zeigt die ganze Seite verkleinert mit einem Rahmen um den sichtbaren Ausschnitt. Klicken oder Ziehen verschiebt den Ausschnitt, das Mausrad zoomt.
 
@@ -108,4 +108,4 @@ Meldungen von ShapePilot – etwa „Zeichnung gespeichert“ oder Hinweise zum 
 
 ## Sprache
 
-**Extras › Sprache** stellt die Oberfläche auf Deutsch oder Englisch um, ohne Neustart. Die Sprache der Oberfläche ist unabhängig von der **Zeichnungssprache**, in der Schriftfeld und Felder einer Zeichnung erscheinen (Kapitel 10).
+**Datei › Einstellungen… › Allgemein › Oberfläche** stellt die Oberfläche auf Deutsch oder Englisch um, ohne Neustart. Die Sprache der Oberfläche ist unabhängig von der **Zeichnungssprache**, in der Schriftfeld und Felder einer Zeichnung erscheinen (Kapitel 10).

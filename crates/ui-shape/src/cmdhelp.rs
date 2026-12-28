@@ -76,7 +76,6 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("dim.settings", "Texte und Aussehen des markierten Maßes und die Vorgaben der Zeichnung.", "Texts and look of the selected dimension, and the drawing's defaults."),
     ("view.cmdline", "Blendet die Befehlszeile über der Statusleiste ein oder aus: Befehle beim Namen aufrufen, Punkte und Längen eintippen.", "Shows or hides the command line above the status bar: call commands by name, type points and lengths."),
     ("cmdline.focus", "Setzt den Textcursor in die Befehlszeile und blendet sie ein, falls sie aus ist.", "Puts the text cursor into the command line, showing it if it is off."),
-    ("view.cad_tab", "Blendet den Reiter CAD mit Bemaßung und Konstruktion ein oder aus.", "Shows or hides the CAD tab with dimensions and construction."),
     ("cline.parallel", "Legt eine Konstruktionslinie parallel zu einer Linie im eingegebenen Abstand.", "Places a construction line parallel to a line at the entered distance."),
     ("cline.bisector", "Legt eine Konstruktionslinie auf die Winkelhalbierende zweier Linien.", "Places a construction line on the bisector of two lines."),
     // Schrift und Absatz
@@ -145,7 +144,6 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("ops.join", "Verbindet einzelne Linien zu einem Linienzug.", "Joins single lines into one polyline."),
     ("ops.trim", "Schneidet Flächen entlang einer Linie oder Konstruktionslinie in geschlossene Teile und Linien an ihren Schnittpunkten in Stücke (in Visio: Zuschneiden).", "Cuts areas along a line or construction line into closed parts, and lines into pieces at their crossings (Visio: Trim)."),
     ("edit.series", "Kopiert die markierten Shapes in Serie: als Raster mit Zeilen und Spalten oder im Kreis um einen Mittelpunkt.", "Copies the selected shapes in a series: as a grid of rows and columns or in a circle around a centre."),
-    ("ops.offset", "Legt eine Kopie des Umrisses im eingegebenen Abstand nach innen und außen.", "Places copies of the outline at the entered distance inside and outside."),
     ("shape.connect", "Verbindet die markierten Shapes in der Reihenfolge der Auswahl mit Verbindern.", "Connects the selected shapes with connectors in the order they were selected."),
     // Einfügen und Seite
     ("insert.drawio", "Fügt die Seiten einer draw.io-Zeichnung (.drawio, .xml) nach der aktuellen Seite ein.", "Inserts the pages of a draw.io drawing (.drawio, .xml) after the current page."),
@@ -255,7 +253,7 @@ pub const HELP: &[(&str, &str, &str)] = &[
     ("polar.45", "Winkelfang in Schritten von 45°.", "Polar snap in steps of 45°."),
     ("polar.90", "Winkelfang in Schritten von 90°.", "Polar snap in steps of 90°."),
     ("tools.language", "Stellt die Sprache der Oberfläche um (Deutsch oder Englisch).", "Switches the interface language (German or English)."),
-    ("tools.open_cad", "Öffnet die CAD-Oberfläche von CADCraft in einem eigenen Fenster.", "Opens CADCraft's CAD interface in a window of its own."),
+    ("tools.open_cad", "Startet die CAD-Oberfläche von CADCraft, ein eigenes Programm. ShapePilot wird dabei beendet; zurück kommst du, indem du ShapePilot neu startest.", "Starts CADCraft's CAD interface, a program of its own. ShapePilot closes; to come back, start ShapePilot again."),
     ("tools.options", "Öffnet die Einstellungen: Allgemein, Tasten, Dateitypen, Updates und mehr.", "Opens the settings: general, keys, file types, updates and more."),
     // Hilfe
     ("help.about", "Zeigt Version, Lizenzen und Herkunft von ShapePilot.", "Shows the version, licences and origin of ShapePilot."),

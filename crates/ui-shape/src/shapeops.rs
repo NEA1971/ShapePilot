@@ -32,22 +32,8 @@ pub struct OpsUi {
     /// The master the stamp sets.
     pub stamp: Option<Master>,
     /// Open windows.
-    offset: Option<OffsetDlg>,
     rotate: Option<RotateDlg>,
     series: Option<SeriesDlg>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct OffsetDlg {
-    dist: f64,
-    side: Side,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Side {
-    Out,
-    In,
-    Both,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -165,13 +151,6 @@ impl ShapeApp {
             }
             "ops.join" => self.join_op(),
             "ops.trim" => self.trim_op(),
-            "ops.offset" => {
-                if self.sel.is_empty() {
-                    self.set_status(self.t("ops.need_one"));
-                } else {
-                    self.opsui.offset = Some(OffsetDlg { dist: 5.0, side: Side::Both });
-                }
-            }
             "shape.rotate_angle" => {
                 if self.sel.is_empty() {
                     self.set_status(self.t("ops.need_one"));
@@ -366,30 +345,6 @@ impl ShapeApp {
         self.replace_selection(out, false);
     }
 
-    fn offset_apply(&mut self, d: &OffsetDlg) {
-        let mut out = Vec::new();
-        for s in operands(self) {
-            let Some((pts, closed)) = line_of(&s) else { continue };
-            // Outwards is right of a counter-clockwise outline.
-            let ccw = ops::signed_area(&pts) > 0.0;
-            let out_sign = if closed && !ccw { 1.0 } else { -1.0 };
-            let dists: Vec<f64> = match d.side {
-                Side::Out => vec![out_sign * d.dist],
-                Side::In => vec![-out_sign * d.dist],
-                Side::Both => vec![out_sign * d.dist, -out_sign * d.dist],
-            };
-            for dd in dists {
-                let o = ops::offset(&pts, closed, dd);
-                if o.len() >= 2 {
-                    let mut n = line_shape(&o, closed, &s);
-                    n.style.fill = None;
-                    out.push(n);
-                }
-            }
-        }
-        self.replace_selection(out, true);
-    }
-
     fn turn_selection_about(&mut self, deg: f64, about: P) {
         let sel = self.sel.clone();
         for s in self.shapes.iter_mut().filter(|s| sel.contains(&s.id)) {
@@ -457,29 +412,6 @@ impl ShapeApp {
     /// The windows of this module.
     pub(crate) fn ops_frame(&mut self, ctx: &egui::Context) {
         let lang = self.lang;
-        if let Some(mut d) = self.opsui.offset.clone() {
-            let (mut ok, mut cancel, mut open) = (false, false, true);
-            egui::Window::new(tr(lang, "ops.offset_title")).id(egui::Id::new("sp_ops_offset")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(tr(lang, "ops.distance"));
-                    ui.add(egui::DragValue::new(&mut d.dist).range(0.01..=1000.0).speed(0.1).max_decimals(2).suffix(" mm"));
-                });
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut d.side, Side::Out, tr(lang, "ops.out"));
-                    ui.radio_value(&mut d.side, Side::In, tr(lang, "ops.in"));
-                    ui.radio_value(&mut d.side, Side::Both, tr(lang, "ops.both"));
-                });
-                ui.separator();
-                ui.horizontal(|ui| {
-                    ok = ui.button(tr(lang, "dlg.ok")).clicked();
-                    cancel = ui.button(tr(lang, "dlg.cancel")).clicked();
-                });
-            });
-            if ok {
-                self.offset_apply(&d);
-            }
-            self.opsui.offset = if ok || cancel || !open { None } else { Some(d) };
-        }
         if let Some(mut d) = self.opsui.rotate.clone() {
             let (mut ok, mut cancel, mut open) = (false, false, true);
             egui::Window::new(tr(lang, "ops.rotate_title")).id(egui::Id::new("sp_ops_rotate")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
@@ -833,7 +765,7 @@ mod tests {
     }
 
     #[test]
-    fn lines_join_trim_offset_and_series() {
+    fn lines_join_trim_and_series() {
         let (mut a, ids) = app_with(vec![Shape::line(0, (0.0, 0.0), (10.0, 0.0)), Shape::line(0, (10.0, 0.0), (10.0, 10.0))]);
         a.sel = ids;
         a.run("ops.join");
@@ -846,10 +778,6 @@ mod tests {
         assert_eq!(a.sel.len(), 4);
         let (mut a, ids) = app_with(vec![Shape::from_drag(0, Kind::Rect, (0.0, 0.0), (10.0, 10.0))]);
         a.sel = ids.clone();
-        a.offset_apply(&OffsetDlg { dist: 2.0, side: Side::Both });
-        assert_eq!(a.sel.len(), 2, "outside and inside");
-        let sizes: Vec<f64> = a.shapes.iter().filter(|s| a.sel.contains(&s.id)).map(|s| s.w).collect();
-        assert!(sizes.iter().any(|w| (w - 14.0).abs() < 1e-6) && sizes.iter().any(|w| (w - 6.0).abs() < 1e-6), "{sizes:?}");
         a.sel = ids;
         let before = a.shapes.len();
         a.series_apply(&SeriesDlg { circle: false, rows: 2, cols: 3, dx: 15.0, dy: 15.0, count: 6, total: 360.0, center: (0.0, 0.0), turn: true });
