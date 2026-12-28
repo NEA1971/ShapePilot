@@ -268,7 +268,8 @@ mod tests {
                 let mut t = s.clone();
                 t.drag_solid(g, q);
                 assert!(t.solid.is_some_and(|x| Some(x) != s.solid), "{id} {g:?}");
-                tidy(std::slice::from_mut(&mut t));
+                // The picture changes at once, not only the value (1.22.21).
+                assert!(tidy(std::slice::from_mut(&mut t)), "{id} {g:?}: drawn anew");
                 assert!(inside(&t), "{id} {g:?}");
             }
         }

@@ -213,7 +213,7 @@ System A und System B füllt ShapePilot aus dem Feld **System** der verbundenen 
 
 Verwendest du eine Nummer auch zwischen anderen Systemen, meldet das die Statuszeile, und die Boxen dieser Nummer sind auf dem Bildschirm rot umrandet, auf allen Seiten der Zeichnung. Gesperrt wird nichts.
 
-Sonst verhält sich eine Schnittstelle wie jeder Verbinder (Kapitel 6): Sie läuft um Shapes herum und springt über kreuzende Linien.
+Sonst verhält sich eine Schnittstelle wie jeder Verbinder (Kapitel 6): Sie läuft um Shapes herum und springt über kreuzende Linien. Zusätzlich rücken Schnittstellen auseinander, wenn ihre mittleren Stücke übereinander liegen würden. Hast du den Weg einer Linie von Hand geändert, bleibt er so.
 
 ### So geht's: eine Schnittstellenliste ausgeben
 

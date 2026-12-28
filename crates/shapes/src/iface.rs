@@ -208,6 +208,84 @@ pub fn doubles<'a>(shapes: impl Iterator<Item = &'a Shape>) -> BTreeMap<String, 
     m
 }
 
+/// How long two level or upright pieces run on top of (or less than 2 mm beside) each other.
+fn together(a: (P, P), b: (P, P)) -> f64 {
+    let level = |s: &(P, P)| (s.0.1 - s.1.1).abs() < 1e-6;
+    let flat = level(&a);
+    if flat != level(&b) {
+        return 0.0;
+    }
+    let turn = |s: (P, P)| if flat { (s.0.1, s.0.0, s.1.0) } else { (s.0.0, s.0.1, s.1.1) };
+    let (a, b) = (turn(a), turn(b));
+    if (a.0 - b.0).abs() >= 2.0 {
+        return 0.0;
+    }
+    (a.1.max(a.2).min(b.1.max(b.2)) - a.1.min(a.2).max(b.1.min(b.2))).max(0.0)
+}
+
+/// Interfaces among `pick` whose middle pieces lie on other interfaces move aside in steps of
+/// 5 mm, past the boxes `obs`. A line whose way was set by hand stays. Whether anything changed.
+pub fn spread(shapes: &mut [Shape], pick: &dyn Fn(&Shape) -> bool, obs: &[(u64, crate::route::R)]) -> bool {
+    let mut any = false;
+    let pieces = |p: &[P]| -> Vec<(P, P)> { p.windows(2).map(|w| (w[0], w[1])).collect() };
+    let lines: Vec<usize> = (0..shapes.len()).filter(|i| shapes[*i].iface == Some(Iface::Line) && shapes[*i].link.as_ref().is_some_and(|l| l.route == glue::Route::Ortho && l.hop.is_none())).collect();
+    // Those that stay are there first.
+    let auto = |s: &Shape| pick(s) && s.link.as_ref().is_some_and(|l| l.mid.is_none() && l.points.is_empty());
+    let (move_on, stay): (Vec<usize>, Vec<usize>) = lines.into_iter().partition(|i| auto(&shapes[*i]));
+    let mut there: Vec<(P, P)> = stay.iter().flat_map(|i| pieces(&shapes[*i].path())).collect();
+    for i in move_on {
+        let mut path = shapes[i].path();
+        let clash = |p: &[P]| -> f64 { pieces(p).iter().map(|a| there.iter().map(|b| together(*a, *b)).sum::<f64>()).sum() };
+        let cross = |p: &[P]| pieces(p).iter().map(|a| there.iter().filter(|b| crate::route::crossing(a.0, a.1, b.0, b.1).is_some()).count()).sum::<usize>();
+        let mut moved = false;
+        for k in 1..path.len().saturating_sub(2) {
+            let now = clash(&path);
+            if now < 0.1 {
+                break;
+            }
+            let (a, b) = (path[k], path[k + 1]);
+            let flat = (a.1 - b.1).abs() < 1e-6;
+            let mut best: Option<((bool, usize, i32), Vec<P>)> = None;
+            for n in 1..=12 {
+                for step in [n, -n] {
+                    let d = f64::from(step) * PITCH;
+                    let mut p = path.clone();
+                    for q in &mut p[k..=k + 1] {
+                        if flat { q.1 += d } else { q.0 += d }
+                    }
+                    // The neighbours keep their direction and leave room for the number.
+                    let kept = [(k - 1, k), (k + 1, k + 2)].iter().all(|(u, v)| {
+                        let len = |p: &[P]| (p[*v].0 - p[*u].0) + (p[*v].1 - p[*u].1);
+                        let least = if *u == 0 || *v + 1 == p.len() { PITCH + 1.0 } else { 0.5 };
+                        len(&p) * len(&path) > 0.0 && len(&p).abs() >= least
+                    });
+                    if !kept || pieces(&p).iter().any(|(u, v)| obs.iter().any(|o| crate::route::cuts(&o.1, *u, *v))) {
+                        continue;
+                    }
+                    let c = clash(&p);
+                    if c >= now - 0.1 {
+                        continue;
+                    }
+                    let rank = (c > 0.1, cross(&p), n);
+                    if best.as_ref().is_none_or(|b| rank < b.0) {
+                        best = Some((rank, p));
+                    }
+                }
+            }
+            if let Some((_, p)) = best {
+                path = p;
+                moved = true;
+            }
+        }
+        if moved {
+            glue::set_path(&mut shapes[i], &path);
+            any = true;
+        }
+        there.extend(pieces(&path));
+    }
+    any
+}
+
 /// The connection points of system `s` that no other line than `me` uses.
 fn free(shapes: &[Shape], s: &Shape, me: u64) -> Vec<(usize, P)> {
     let used: BTreeSet<usize> = shapes
@@ -238,11 +316,19 @@ pub fn free_point(shapes: &[Shape], s: &Shape, toward: P, me: u64) -> Option<(us
 pub fn free_pair(shapes: &[Shape], a: &Shape, b: &Shape, me: u64) -> Option<[(usize, P); 2]> {
     let dist = |p: P, q: P| (p.0 - q.0).hypot(p.1 - q.1);
     let ends = free(shapes, b, me);
+    // Not in line with the end of another interface: the two would run on top of each other.
+    let there: Vec<(P, P)> = shapes.iter().filter(|s| s.id != me && s.iface == Some(Iface::Line)).flat_map(|s| s.path().windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()).collect();
+    let (ra, rb) = (a.bounds(), b.bounds());
+    let covered = |r: &crate::route::R, p: P, q: P| {
+        let upright = (p.1 - r.1).abs() < 0.01 || (p.1 - r.3).abs() < 0.01;
+        let end = if upright { (p.0, q.1) } else { (q.0, p.1) };
+        there.iter().any(|t| together((p, end), *t) > 0.1)
+    };
     let mut best: Option<(f64, [(usize, P); 2])> = None;
     for p in free(shapes, a, me) {
         for q in &ends {
             let bend = (p.1.0 - q.1.0).abs().min((p.1.1 - q.1.1).abs());
-            let cost = dist(p.1, q.1) + 2.0 * (away(a, p.1, q.1) + away(b, q.1, p.1)) + 2.0 * bend + 0.1 * (dist(p.1, a.pin) + dist(q.1, b.pin));
+            let cost = dist(p.1, q.1) + 2.0 * (away(a, p.1, q.1) + away(b, q.1, p.1)) + 2.0 * bend + 0.1 * (dist(p.1, a.pin) + dist(q.1, b.pin)) + if covered(&ra, p.1, q.1) || covered(&rb, q.1, p.1) { 60.0 } else { 0.0 };
             if best.as_ref().is_none_or(|x| cost < x.0 - 1e-9) {
                 best = Some((cost, [p, *q]));
             }
@@ -316,6 +402,35 @@ mod tests {
         let s = v[0].clone();
         let (k, p) = free_point(&v, &s, (125.0, 0.0), 99).unwrap_or_default();
         assert!((p.0 - 40.0).abs() < 1e-9 && (p.1.abs() - 5.0).abs() < 1e-9, "the next free one: {k} {p:?}");
+    }
+
+    #[test]
+    fn middle_pieces_on_top_of_each_other_move_aside() {
+        let line = |id: u64, p: &[P]| {
+            let mut l = glue::connector(id, p[0], p[p.len() - 1], glue::Route::Ortho);
+            make_line(&mut l, false);
+            glue::set_path(&mut l, p);
+            l
+        };
+        // As between four systems, two pairs across.
+        let mut v = vec![line(1, &[(70.0, 135.0), (70.0, 110.0), (160.0, 110.0), (160.0, 85.0)]), line(2, &[(65.0, 85.0), (65.0, 110.0), (165.0, 110.0), (165.0, 135.0)]), line(3, &[(60.0, 85.0), (60.0, 110.0), (170.0, 110.0), (170.0, 135.0)])];
+        assert!(spread(&mut v, &|_| true, &[]));
+        let all: Vec<Vec<P>> = v.iter().map(Shape::path).collect();
+        for i in 0..3 {
+            assert_eq!(all[i].len(), 4);
+            for j in 0..i {
+                let c: f64 = all[i].windows(2).map(|a| all[j].windows(2).map(|b| together((a[0], a[1]), (b[0], b[1]))).sum::<f64>()).sum();
+                assert!(c < 0.1, "{:?} {:?}", all[i], all[j]);
+            }
+        }
+        assert_eq!(all[0][0], (70.0, 135.0), "the ends stay");
+        assert!(!spread(&mut v, &|_| true, &[]), "comes to rest");
+        // Set by hand: stays.
+        let mut w = vec![line(1, &all[0]), line(2, &all[0])];
+        for l in w.iter_mut().filter_map(|s| s.link.as_mut()) {
+            l.mid = Some(110.0);
+        }
+        assert!(!spread(&mut w, &|_| true, &[]));
     }
 
     #[test]

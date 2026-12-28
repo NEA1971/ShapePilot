@@ -581,9 +581,13 @@ impl ShapeApp {
         if !pick.is_empty() {
             route::run_all_around(&mut self.shapes, &r, &|s| pick.contains(&s.id));
         }
+        // Interfaces do not lie on each other.
+        let near: Vec<u64> = self.shapes.iter().filter(|s| s.iface.is_some() && s.link.is_some() && (pick.contains(&s.id) || affected(s))).map(|s| s.id).collect();
+        let list: Vec<(u64, route::R)> = boxes.iter().map(|(k, b)| (*k, *b)).collect();
+        let spread = !near.is_empty() && crate::iface::spread(&mut self.shapes, &|s| near.contains(&s.id), &list);
         let links: HashMap<u64, String> = self.shapes.iter().filter_map(|s| Some((s.id, link_key(s)?))).collect();
         self.route_seen = Some(RouteSeen { page: here, routing: Some(r), boxes, links });
-        if !pick.is_empty() {
+        if !pick.is_empty() || spread {
             self.glue_seen = glue::seen(&self.shapes);
         }
     }

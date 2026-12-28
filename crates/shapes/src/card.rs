@@ -233,7 +233,7 @@ fn members(kind: Card, v: &Values, (w, h): P, body: &Style, text: &crate::style:
 
 pub(crate) fn same(a: &[Shape], b: &[Shape]) -> bool {
     let near = |a: P, b: P| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
-    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| near(a.pin, b.pin) && near((a.w, a.h), (b.w, b.h)) && a.text == b.text && a.style == b.style)
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| near(a.pin, b.pin) && near((a.w, a.h), (b.w, b.h)) && a.text == b.text && a.style == b.style && a.pts.len() == b.pts.len() && a.pts.iter().zip(&b.pts).all(|(p, q)| near(*p, *q)))
 }
 
 /// Draw one box anew if it does not show its values; whether anything changed.

@@ -1556,3 +1556,53 @@ fn interface_numbers_are_exported_as_boxes() {
         assert_eq!(b.shapes.len(), 3, "{ext}");
     }
 }
+
+#[test]
+fn the_right_handle_of_a_pyramid_changes_it_while_it_is_dragged() {
+    let mut h = H::new();
+    h.app.toggles.remove("snap.enabled");
+    let blocks = crate::stencil::builtin(false)[9].masters.clone();
+    for (id, g) in [("sp.solid.pyramid", crate::form::Grip::Rise), ("sp.solid.cone", crate::form::Grip::Depth)] {
+        let m = blocks.iter().find(|m| m.id == id).cloned().unwrap_or_else(|| panic!("{id}"));
+        h.app.place_master(&m, (100.0, 100.0));
+        h.frame(vec![]);
+        let i = h.app.shapes.len() - 1;
+        let was = h.app.shapes[i].children.clone();
+        let p = h.app.shapes[i].grips().into_iter().find(|x| x.0 == g).map(|x| x.1).unwrap_or_default();
+        drag_mm(&mut h, p, (p.0, p.1 + 4.0));
+        assert_ne!(was, h.app.shapes[i].children, "{id}");
+        h.app.shapes.clear();
+        h.app.sel.clear();
+    }
+}
+
+#[test]
+fn interfaces_between_four_systems_do_not_cover_each_other() {
+    let mut a = ShapeApp::new("ui", crate::Lang::De);
+    let m = crate::stencil::builtin(false)[10].masters.clone();
+    a.glue_frame();
+    for (x, y, n) in [(50.0, 160.0, "SCADA"), (180.0, 160.0, "PIDS"), (50.0, 60.0, "PABX"), (180.0, 60.0, "CBTC")] {
+        a.place_master(&m[0], (x, y)); a.drawn_frame(); a.glue_frame();
+        if let Some(s) = a.shapes.last_mut() { s.text = n.into(); } a.drawn_frame();
+    }
+    a.set_link_tool(true); a.link_iface = true;
+    for (p, q, n) in [((50.0,160.0),(180.0,160.0),"801"),((50.0,160.0),(180.0,160.0),"802"),((50.0,160.0),(50.0,60.0),"803"),((50.0,160.0),(180.0,60.0),"804"),((50.0,60.0),(180.0,60.0),"805"),((50.0,60.0),(180.0,160.0),"806"),((50.0,60.0),(180.0,160.0),"807"),((50.0,160.0),(180.0,60.0),"808")] {
+        a.add_connector(p, q);
+        if let Some(s) = a.shapes.last_mut() { s.text = n.into(); } a.drawn_frame(); a.glue_frame();
+    }
+    a.set_link_tool(false); a.sel.clear();
+    let v: Vec<(String, Vec<P>)> = a.shapes.iter().filter(|s| s.link.is_some()).map(|s| (s.text.clone(), s.path())).collect();
+    assert_eq!(v.len(), 8);
+    for (i, (n, p)) in v.iter().enumerate() {
+        for (m, q) in &v[..i] {
+            for (s, t) in p.windows(2).flat_map(|s| q.windows(2).map(move |t| (s, t))) {
+                for (k, o) in [(0, 1), (1, 0)] {
+                    let c = |p: &P, k: usize| if k == 0 { p.0 } else { p.1 };
+                    let same = (c(&s[0], k) - c(&s[1], k)).abs() < 1e-6 && (c(&t[0], k) - c(&t[1], k)).abs() < 1e-6 && (c(&s[0], k) - c(&t[0], k)).abs() < 1.0;
+                    let len = c(&s[0], o).max(c(&s[1], o)).min(c(&t[0], o).max(c(&t[1], o))) - c(&s[0], o).min(c(&s[1], o)).max(c(&t[0], o).min(c(&t[1], o)));
+                    assert!(!same || len < 0.1, "{n} {p:?} on {m} {q:?}");
+                }
+            }
+        }
+    }
+}

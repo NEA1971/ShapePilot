@@ -123,5 +123,7 @@ and order; requirements per version live outside this repository.
 - Interface overviews (1.22.20): `crates/shapes/src/iface.rs` (`Shape::iface`). A line is a connector whose text is its number (`text_field`);
   `tags` are the boxes at its ends, drawn by `paint_shape_jumping`, never stored; `flat` makes them shapes for other programs. `follow` keeps
   the points of a system every 5 mm and fills System_A/System_B; `doubles` finds numbers of different systems, `CardUi::is_double` marks them.
+  `spread` (1.22.21) moves middle pieces lying on other interfaces aside, after routing. `card::same` decides whether drawn members changed;
+  it must compare everything drawn, points included.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.
