@@ -28,6 +28,8 @@ pub(crate) struct CardUi {
     plans: plan::Seen,
     /// Interface numbers used between different systems.
     doubles: std::collections::BTreeSet<String>,
+    /// The drawing's colour of safety related interfaces.
+    pub safety: Option<Rgb>,
 }
 
 impl CardUi {
@@ -57,7 +59,7 @@ fn take_over(to: &mut Values, was: &Values, now: &Values) {
 }
 
 /// A colour to choose: the palette, the last colours, or any as #RRGGBB.
-fn colour_box(ui: &mut Ui, id: &str, c: &mut Rgb, recent: &[Rgb]) {
+pub(crate) fn colour_box(ui: &mut Ui, id: &str, c: &mut Rgb, recent: &[Rgb]) {
     let resp = crate::format::swatch(ui, vec2(46.0, 18.0), Some(Some(*c)), false).on_hover_text(style::to_hex(*c));
     egui::Popup::menu(&resp).id(ui.make_persistent_id(("sp_card_colour", id))).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         let mut row = |ui: &mut Ui, colours: &[Rgb]| {
@@ -198,6 +200,25 @@ impl ShapeApp {
         }
     }
 
+    /// Below the values of a selected interface: the colour of safety related ones.
+    pub(crate) fn safety_ui(&mut self, ui: &mut Ui) {
+        if !self.shapes.iter().any(|s| self.sel.contains(&s.id) && s.iface == Some(iface::Iface::Line)) {
+            return;
+        }
+        ui.separator();
+        let mut on = self.cards.safety.is_some();
+        ui.horizontal(|ui| {
+            if ui.checkbox(&mut on, self.t("iface.safety")).on_hover_text(self.t("iface.safety_tip")).changed() {
+                self.cards.safety = on.then_some(iface::SAFETY_COLOUR);
+            }
+            if let Some(mut c) = self.cards.safety {
+                colour_box(ui, "safety", &mut c, &self.fmt.recent.clone());
+                self.cards.safety = Some(c);
+            }
+        });
+        ui.label(RichText::new(self.t("iface.safety_all")).small().weak());
+    }
+
     /// After each frame, before gluing: texts and their fields, boxes, devices in cabinets.
     pub(crate) fn drawn_frame(&mut self) {
         let here = (self.current, self.editing_master());
@@ -216,6 +237,8 @@ impl ShapeApp {
         let scale = self.page_scale();
         plan::follow(&mut self.shapes, &mut self.cards.plans, scale);
         iface::follow(&mut self.shapes);
+        let safety = self.cards.safety;
+        iface::colour_safety(&mut self.shapes, safety);
         // Values from a table or a report change on other pages too.
         let current = self.current;
         for (i, p) in self.pages.iter_mut().enumerate() {
@@ -224,6 +247,7 @@ impl ShapeApp {
                 label::follow(&mut p.shapes, &mut label::Seen::new(), None);
                 card::tidy(&mut p.shapes);
                 iface::follow(&mut p.shapes);
+                iface::colour_safety(&mut p.shapes, safety);
             }
         }
         self.check_numbers();

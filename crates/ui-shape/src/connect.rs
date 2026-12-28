@@ -289,7 +289,7 @@ impl ShapeApp {
             l.hop = Some(glue::Hop::default());
         }
         if self.link_tool && self.link_iface {
-            crate::iface::make_line(&mut s, self.lang == crate::Lang::En);
+            crate::iface::make_line(&mut s);
         }
         self.shapes.push(s);
         id

@@ -175,6 +175,9 @@ pub struct Shape {
     /// A system or an interface of an interface overview (1.22.20).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iface: Option<crate::iface::Iface>,
+    /// The colour given to a safety related interface (1.22.22).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marked: Option<crate::iface::Mark>,
 }
 
 /// How a control handle may be dragged.
@@ -579,6 +582,7 @@ impl Shape {
                 plan: None,
                 solid: None,
                 iface: None,
+                marked: None,
             },
         }
     }
@@ -636,6 +640,7 @@ impl Shape {
                 plan: None,
                 solid: None,
                 iface: None,
+                marked: None,
         }
     }
 

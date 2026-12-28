@@ -1515,7 +1515,7 @@ fn interfaces_between_two_systems_lie_side_by_side_and_carry_their_number() {
     h.frame(vec![Event::Text("801".into())]);
     h.app.finish_text_edit();
     h.frame(vec![]);
-    assert_eq!(get(&h, 2, "Schnittstelle"), "801");
+    assert_eq!(get(&h, 2, "Interface_ID"), "801");
     // The same number between the same systems is fine, between others it is marked.
     h.app.shapes[3].text = "801".into();
     h.frame(vec![]);
@@ -1540,7 +1540,7 @@ fn interfaces_between_two_systems_lie_side_by_side_and_carry_their_number() {
 #[test]
 fn interface_numbers_are_exported_as_boxes() {
     let mut a = ShapeApp::new("x", crate::Lang::De);
-    let mut l = crate::iface::line(false);
+    let mut l = crate::iface::line();
     l.text = "801".into();
     l.shift((100.0, 100.0));
     a.shapes.push(Shape { id: 1, ..l });
@@ -1605,4 +1605,29 @@ fn interfaces_between_four_systems_do_not_cover_each_other() {
             }
         }
     }
+}
+
+#[test]
+fn the_colour_of_safety_related_interfaces_is_kept_with_the_drawing() {
+    let mut a = ShapeApp::new("ui", crate::Lang::De);
+    a.set_link_tool(true);
+    a.link_iface = true;
+    a.add_connector((20.0, 50.0), (120.0, 50.0));
+    a.set_link_tool(false);
+    a.drawn_frame();
+    let (id, own) = (a.shapes[0].id, a.shapes[0].style.line);
+    a.set_data_value("Safety_related", "yes", &[id]);
+    a.cards.safety = Some([1, 2, 200]);
+    a.drawn_frame();
+    assert_eq!(a.shapes[0].style.line, Some([1, 2, 200]));
+    let f = std::env::temp_dir().join(format!("sp_safety_{}.spdx", std::process::id()));
+    assert!(a.save_to(&f, false));
+    let mut b = ShapeApp::new("ui", crate::Lang::De);
+    b.open_file(&f);
+    b.drawn_frame();
+    let _ = std::fs::remove_file(&f);
+    assert_eq!((b.cards.safety, b.shapes[0].style.line), (Some([1, 2, 200]), Some([1, 2, 200])));
+    b.cards.safety = None;
+    b.drawn_frame();
+    assert_eq!(b.shapes[0].style.line, own);
 }

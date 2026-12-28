@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::glue::{self, Glue, REF_POINT};
 use crate::shapes::{DataField, Kind, P, Shape};
-use crate::style::{Style, WHITE};
+use crate::style::{Rgb, Style, WHITE};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Iface {
@@ -24,7 +24,34 @@ pub const PITCH: f64 = 5.0;
 pub const SYSTEM: &str = "System";
 /// The fields of a line with the systems at its beginning and end.
 pub const ENDS: [&str; 2] = ["System_A", "System_B"];
-const NUMBER: [&str; 2] = ["Schnittstelle", "Interface"];
+/// The field with the number.
+pub const NUMBER: &str = "Interface_ID";
+/// What that field was called before 1.22.22, German and English.
+const NUMBER_OLD: [&str; 2] = ["Schnittstelle", "Interface"];
+/// The field that says whether an interface is safety related.
+pub const SAFETY: &str = "Safety_related";
+/// The other fields: name, caption (as the columns of an interface register), kind and choices.
+const MORE: [(&str, &str, i32, &str); 10] = [
+    ("Interface_Name", "Interface Name", 0, ""),
+    ("Interface_Category", "Interface Category", 4, "Functional/Logical;Physical;Organizational"),
+    ("Interface_Type", "Interface Type", 4, "0;1;2"),
+    ("Status", "Status", 4, "Identified"),
+    ("IFO", "IFO", 0, ""),
+    ("IFC", "IFC", 0, ""),
+    (SAFETY, "Safety related", 1, "yes;no"),
+    ("EMC_related", "EMC related", 1, "yes;no"),
+    ("Document_Code_Number", "Document Code Number", 0, ""),
+    ("Version", "Version", 0, ""),
+];
+/// The colour offered for safety related interfaces.
+pub const SAFETY_COLOUR: Rgb = [0xE6, 0x7E, 0x00];
+
+/// The colour a safety related line has been given, and the one it had.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    pub was: Option<Rgb>,
+    pub is: Rgb,
+}
 
 fn field(name: &str, label: &str, value: &str) -> DataField {
     DataField { name: name.into(), label: label.into(), value: value.into(), ..Default::default() }
@@ -43,20 +70,79 @@ pub fn system() -> Shape {
 }
 
 /// Make connector `s` an interface without a number.
-pub fn make_line(s: &mut Shape, english: bool) {
-    let name = NUMBER[usize::from(english)];
+pub fn make_line(s: &mut Shape) {
     s.iface = Some(Iface::Line);
     s.text.clear();
     s.style.text.size_pt = 7.0;
     s.style.text.margin = 0.0;
-    s.text_field = Some(name.into());
-    s.data = vec![field(name, name, ""), field(ENDS[0], "System A", ""), field(ENDS[1], "System B", "")];
+    s.text_field = Some(NUMBER.into());
+    s.data = vec![field(NUMBER, "Interface ID", ""), field(ENDS[0], "System A", ""), field(ENDS[1], "System B", "")];
+    s.data.extend(more());
+}
+
+fn more() -> impl Iterator<Item = DataField> {
+    MORE.iter().map(|(n, l, kind, format)| DataField { kind: *kind, format: (*format).into(), ..field(n, l, "") })
+}
+
+/// A line from before 1.22.22 gets the names and fields of now, once. Whether it did.
+fn renew(s: &mut Shape) -> bool {
+    let Some(old) = s.text_field.clone().filter(|f| NUMBER_OLD.contains(&f.as_str())) else { return false };
+    if s.data.iter().any(|d| d.name == NUMBER) {
+        return false;
+    }
+    for d in s.data.iter_mut().filter(|d| d.name == old) {
+        d.name = NUMBER.into();
+        d.label = "Interface ID".into();
+    }
+    s.text_field = Some(NUMBER.into());
+    for d in more() {
+        if !s.data.iter().any(|x| x.name.eq_ignore_ascii_case(&d.name)) {
+            s.data.push(d);
+        }
+    }
+    true
+}
+
+/// Whether line `s` is safety related.
+pub fn is_safety(s: &Shape) -> bool {
+    s.iface == Some(Iface::Line) && matches!(value(s, SAFETY).to_lowercase().as_str(), "yes" | "ja" | "true" | "wahr" | "1" | "x")
+}
+
+/// Safety related lines in `colour`, or all in their own again. The colour is a real one of the
+/// line, so print and other programs have it; what the user gives such a line by hand stays.
+/// Whether anything changed.
+pub fn colour_safety(shapes: &mut [Shape], colour: Option<Rgb>) -> bool {
+    let mut any = false;
+    for s in shapes.iter_mut().filter(|s| s.iface == Some(Iface::Line)) {
+        let want = colour.filter(|_| is_safety(s));
+        match (want, s.marked) {
+            (Some(c), None) => {
+                s.marked = Some(Mark { was: s.style.line, is: c });
+                s.style.line = Some(c);
+            }
+            (Some(c), Some(m)) if m.is != c => {
+                if s.style.line == Some(m.is) {
+                    s.style.line = Some(c);
+                }
+                s.marked = Some(Mark { is: c, ..m });
+            }
+            (None, Some(m)) => {
+                if s.style.line == Some(m.is) {
+                    s.style.line = m.was;
+                }
+                s.marked = None;
+            }
+            _ => continue,
+        }
+        any = true;
+    }
+    any
 }
 
 /// The line of the stencil, 40 mm.
-pub fn line(english: bool) -> Shape {
+pub fn line() -> Shape {
     let mut s = glue::connector(0, (-20.0, 0.0), (20.0, 0.0), glue::Route::Ortho);
-    make_line(&mut s, english);
+    make_line(&mut s);
     s
 }
 
@@ -145,6 +231,9 @@ pub fn follow(shapes: &mut [Shape]) -> bool {
         return false;
     }
     let mut any = false;
+    for s in shapes.iter_mut().filter(|s| s.iface == Some(Iface::Line)) {
+        any |= renew(s);
+    }
     let near = |a: &[P], b: &[P]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9);
     let changed: Vec<(usize, Vec<P>)> = shapes
         .iter()
@@ -359,7 +448,7 @@ mod tests {
         let right = a.conn_points().iter().position(|p| (p.0 - 25.0).abs() < 1e-9 && p.1.abs() < 1e-9).unwrap_or(0);
         let left = b.conn_points().iter().position(|p| (p.0 - 125.0).abs() < 1e-9 && p.1.abs() < 1e-9).unwrap_or(0);
         let mut l = glue::connector(3, (25.0, 0.0), (125.0, 0.0), glue::Route::Ortho);
-        make_line(&mut l, false);
+        make_line(&mut l);
         if let Some(k) = l.link.as_mut() {
             k.begin = Some(Glue::point(1, right));
             k.end = Some(Glue::point(2, left));
@@ -412,10 +501,44 @@ mod tests {
     }
 
     #[test]
+    fn safety_related_lines_take_the_colour_and_give_it_back() {
+        let mut v = pair();
+        follow(&mut v);
+        let own = v[2].style.line;
+        let set = |v: &mut Vec<Shape>, t: &str| v[2].data.iter_mut().filter(|d| d.name == SAFETY).for_each(|d| d.value = t.into());
+        assert!(!colour_safety(&mut v, Some([1, 2, 3])));
+        set(&mut v, "yes");
+        assert!(colour_safety(&mut v, Some([1, 2, 3])) && !colour_safety(&mut v, Some([1, 2, 3])));
+        assert!(v[2].style.line == Some([1, 2, 3]) && tags(&v[2])[0].style.line == Some([1, 2, 3]));
+        assert!(colour_safety(&mut v, Some([4, 5, 6])) && v[2].style.line == Some([4, 5, 6]));
+        set(&mut v, "no");
+        assert!(colour_safety(&mut v, Some([4, 5, 6])) && v[2].style.line == own && v[2].marked.is_none());
+        // Coloured by hand meanwhile: that stays.
+        set(&mut v, "Yes");
+        colour_safety(&mut v, Some([4, 5, 6]));
+        v[2].style.line = Some([9, 9, 9]);
+        assert!(!colour_safety(&mut v, Some([4, 5, 6])));
+        assert!(colour_safety(&mut v, None) && v[2].style.line == Some([9, 9, 9]));
+    }
+
+    #[test]
+    fn an_older_line_gets_the_fields_of_now_and_keeps_its_number() {
+        let mut v = pair();
+        v[2].text = "801".into();
+        v[2].text_field = Some("Schnittstelle".into());
+        v[2].data = vec![field("Schnittstelle", "Schnittstelle", "801"), field("System_A", "System A", ""), field("Status", "Status", "mine")];
+        assert!(follow(&mut v) && !follow(&mut v));
+        assert_eq!((value(&v[2], NUMBER), value(&v[2], "Status"), value(&v[2], "System_B"), v[2].data.len()), ("801", "mine", "PIDS", 13));
+        // A field taken away later stays away.
+        v[2].data.retain(|d| d.name != "IFO");
+        assert!(!follow(&mut v) && v[2].data.len() == 12);
+    }
+
+    #[test]
     fn middle_pieces_on_top_of_each_other_move_aside() {
         let line = |id: u64, p: &[P]| {
             let mut l = glue::connector(id, p[0], p[p.len() - 1], glue::Route::Ortho);
-            make_line(&mut l, false);
+            make_line(&mut l);
             glue::set_path(&mut l, p);
             l
         };

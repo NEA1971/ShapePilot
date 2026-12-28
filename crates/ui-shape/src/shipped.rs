@@ -20,8 +20,13 @@ use crate::{ShapeApp, tr};
 pub(crate) const NAMES_DE: [&str; 6] = ["Standardformen", "Flussdiagramm", "Netzwerk", "SCADA und Leittechnik", "Kommunikation und Sicherheit", "Architektur"];
 pub(crate) const NAMES_EN: [&str; 6] = ["Basic Shapes", "Flowchart", "Network", "SCADA and control", "Communication and security", "Architecture"];
 
-/// Shipped stencils there are no more, by language: a copy the user did not change goes too.
+/// Shipped stencils there are no more, by language. An update can leave the shipped file in the
+/// program's folder, it is not copied again (1.22.22). The copy goes too; one the user changed is
+/// put aside under another ending, so it is out of the list and not lost.
 const RETIRED: [(&str, &str); 2] = [("de", "Architektur und Blöcke"), ("en", "Architecture and blocks")];
+
+/// The ending put behind the name of a changed copy of a retired stencil.
+const ASIDE: &str = "old";
 
 /// The note of what was copied, in the stencil folder.
 const NOTE: &str = ".shapepilot-shipped";
@@ -77,32 +82,56 @@ fn set_note(note: &mut Vec<(String, u64)>, key: &str, h: u64) {
     note.push((key.to_string(), h));
 }
 
+/// The files called `file` in `f` and its subfolders.
+fn named(f: &crate::stencils::Folder, file: &str, out: &mut Vec<PathBuf>) {
+    out.extend(f.files.iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy() == file)).cloned());
+    for s in &f.sub {
+        named(s, file, out);
+    }
+}
+
 /// Copy the shipped stencils of `lang` from `from` into `dir` as described above; `restore`
 /// brings back the deleted ones too. The stencils whose copies the user changed come back to be
 /// asked about.
 pub(crate) fn deploy(from: &Path, dir: &Path, lang: &str, restore: bool) -> Vec<Conflict> {
     let mut asks = Vec::new();
     let mut files: Vec<PathBuf> = crate::stencils::stencil_files(from);
+    files.retain(|f| !RETIRED.iter().any(|r| f.file_stem().is_some_and(|n| n.to_string_lossy() == r.1)));
     files.truncate(100);
     if files.is_empty() || std::fs::create_dir_all(dir).is_err() {
         return asks;
     }
     let mut note = read_note(dir);
+    let before = note.len();
+    for (l, name) in RETIRED {
+        let file = format!("{name}.{}", crate::stencil::EXT);
+        let key = format!("{l}/{file}");
+        let Some(h) = note.iter().find(|n| n.0 == key).map(|n| n.1) else { continue };
+        // The user may have moved it into a subfolder.
+        let mut copies = Vec::new();
+        named(&crate::stencils::stencil_tree(dir), &file, &mut copies);
+        let put_away = |target: &PathBuf| match std::fs::read(target) {
+            Ok(b) if hash(&b) == h => std::fs::remove_file(target).is_ok(),
+            Ok(_) => {
+                let free = (0..100).map(|k| target.with_file_name(if k == 0 { format!("{file}.{ASIDE}") } else { format!("{file}.{ASIDE}{k}") })).find(|p| !p.exists());
+                free.is_some_and(|p| std::fs::rename(target, p).is_ok())
+            }
+            Err(_) => false,
+        };
+        // (All of them, also when one cannot be put away.)
+        if copies.iter().map(put_away).fold(true, |a, b| a && b) {
+            note.retain(|n| n.0 != key);
+        }
+    }
+    if note.len() != before {
+        write_note(dir, &note);
+    }
     // A language set is copied by itself only once: the first time, or after Wiederherstellen.
     let first = !note.iter().any(|n| n.0.starts_with(&format!("{lang}/")));
     let any_before = !note.is_empty();
     if first && any_before && !restore {
         // Another language was copied before: this one only on request.
         return asks;
-    }
-    for (_, name) in RETIRED.iter().filter(|r| r.0 == lang) {
-        let file = format!("{name}.{}", crate::stencil::EXT);
-        let key = format!("{lang}/{file}");
-        let target = dir.join(&file);
-        let ours = note.iter().any(|n| n.0 == key && std::fs::read(&target).is_ok_and(|b| hash(&b) == n.1));
-        if ours && std::fs::remove_file(&target).is_ok() {
-            note.retain(|n| n.0 != key);
-        }
     }
     for src in files {
         let Some(name) = src.file_name().map(|n| n.to_string_lossy().to_string()) else { continue };
@@ -254,30 +283,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_stencil_that_is_no_longer_shipped_goes_unless_it_was_changed() {
+    fn a_stencil_that_is_no_longer_shipped_goes_even_if_the_program_folder_still_has_it() {
         let base = std::env::temp_dir().join(format!("sp-retired-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (from, dir) = (base.join("from"), base.join("to"));
-        let _ = std::fs::create_dir_all(&from);
+        let (_, _) = (std::fs::create_dir_all(&from), std::fs::create_dir_all(&dir));
         let old = format!("Architektur und Blöcke.{}", crate::stencil::EXT);
-        let _ = std::fs::write(from.join(&old), b"old");
-        deploy(&from, &dir, "de", false);
         let new = format!("Architektur.{}", crate::stencil::EXT);
-        let copy = || {
-            let _ = std::fs::write(dir.join(&old), b"old");
+        // Installed over an older version: the old file is still there.
+        let _ = std::fs::write(from.join(&old), b"old");
+        let _ = std::fs::write(from.join(&new), b"new");
+        let copy = |text: &[u8]| {
+            let _ = std::fs::write(dir.join(&old), text);
             let mut n = read_note(&dir);
             set_note(&mut n, &format!("de/{old}"), hash(b"old"));
             write_note(&dir, &n);
         };
-        let _ = std::fs::remove_file(from.join(&old));
-        let _ = std::fs::write(from.join(&new), b"new");
-        copy();
+        copy(b"old");
+        for restore in [false, false, true] {
+            deploy(&from, &dir, "de", restore);
+            assert!(!dir.join(&old).exists() && dir.join(&new).exists());
+        }
+        // Changed by the user: put aside, with the interface in the other language too.
+        copy(b"mine");
+        deploy(&from, &dir, "en", false);
+        assert!(!dir.join(&old).exists());
+        assert_eq!(std::fs::read(dir.join(format!("{old}.old"))).ok().as_deref(), Some(&b"mine"[..]));
+        assert_eq!(crate::stencils::stencil_files(&dir).len(), 1);
+        // Sorted into a subfolder.
+        copy(b"old");
+        let _ = std::fs::create_dir_all(dir.join("Alt"));
+        let _ = std::fs::rename(dir.join(&old), dir.join("Alt").join(&old));
         deploy(&from, &dir, "de", false);
-        assert!(!dir.join(&old).exists() && dir.join(&new).exists());
-        copy();
-        let _ = std::fs::write(dir.join(&old), b"mine");
+        assert!(!dir.join("Alt").join(&old).exists() && !dir.join(&old).exists());
+        // A stencil of the user that happens to have the name stays.
+        let _ = std::fs::write(dir.join(&old), b"own");
         deploy(&from, &dir, "de", false);
-        assert!(dir.join(&old).exists(), "changed by the user: it stays");
+        assert!(dir.join(&old).exists());
         let _ = std::fs::remove_dir_all(&base);
     }
 

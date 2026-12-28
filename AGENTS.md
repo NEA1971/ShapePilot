@@ -124,6 +124,8 @@ and order; requirements per version live outside this repository.
   `tags` are the boxes at its ends, drawn by `paint_shape_jumping`, never stored; `flat` makes them shapes for other programs. `follow` keeps
   the points of a system every 5 mm and fills System_A/System_B; `doubles` finds numbers of different systems, `CardUi::is_double` marks them.
   `spread` (1.22.21) moves middle pieces lying on other interfaces aside, after routing. `card::same` decides whether drawn members changed;
-  it must compare everything drawn, points included.
+  it must compare everything drawn, points included. The fields of a line are those of an interface register (1.22.22, `MORE`; Excel leads);
+  `renew` brings older lines to them once. `Meta::safety` is the colour of safety related lines: `colour_safety` sets the real line colour and
+  keeps the own one in `Shape::marked`. A real register of the owner never goes into the repository.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

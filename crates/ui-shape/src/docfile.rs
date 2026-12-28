@@ -519,6 +519,7 @@ impl ShapeApp {
             seen: self.seen.clone(),
             table_log: self.table_log.clone(),
             dims: self.dims.style.clone(),
+            safety: self.cards.safety,
             guard: self.guard.clone(),
             ..Meta::default()
         };
@@ -659,6 +660,7 @@ impl ShapeApp {
         self.table_log = d.meta.table_log;
         self.dims = Default::default();
         self.dims.style = d.meta.dims;
+        self.cards.safety = d.meta.safety;
         self.dims.style.sanitize();
         self.db.write = None;
         self.db.greet = self.sources.iter().any(|s| s.on_open);

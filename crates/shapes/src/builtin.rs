@@ -360,7 +360,7 @@ pub fn builtin(english: bool) -> Vec<Stencil> {
     };
     let iface = Stencil {
         name: t("Schnittstellen-Management", "Interface management").into(),
-        masters: vec![master("sp.iface.system", "System", crate::iface::system()), master("sp.iface.line", t("Schnittstelle", "Interface"), crate::iface::line(english))],
+        masters: vec![master("sp.iface.system", "System", crate::iface::system()), master("sp.iface.line", t("Schnittstelle", "Interface"), crate::iface::line())],
     };
     vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english), org, rack, solid, iface]
 }

@@ -205,9 +205,18 @@ Rund um eine Systembox liegt alle 5 mm ein Verbindungspunkt. Machst du die Box g
 
 | Datenfeld | Inhalt |
 |---|---|
-| Schnittstelle | die Nummer; sie ist zugleich der Text der Linie |
+| Interface ID | die Nummer; sie ist zugleich der Text der Linie |
 | System A | das System am Anfang der Linie |
 | System B | das System am Ende der Linie |
+| Interface Name | Bezeichnung |
+| Interface Category | Auswahl: Functional/Logical, Physical, Organizational |
+| Interface Type | Auswahl: 0, 1, 2 |
+| Status | Auswahl: Identified; andere Werte tippst du ein |
+| IFO, IFC | Verantwortlicher und Beitragender (Interface Owner, Interface Contributor) |
+| Safety related, EMC related | Auswahl: yes, no |
+| Document Code Number, Version | Dokument zur Schnittstelle |
+
+Du füllst die Felder im Fenster **Shape-Daten** aus, wenn die Linie markiert ist. Bei Category, Type und Status kannst du statt der Auswahl auch einen eigenen Wert eintippen. Ganz andere Auswahllisten oder Felder legst du über **Daten › Shape-Daten › Felder definieren…** fest (Kapitel 12). Linien aus älteren Zeichnungen bekommen die neuen Felder von selbst, ihre Nummer bleibt.
 
 System A und System B füllt ShapePilot aus dem Feld **System** der verbundenen Shapes. Benennst du ein System um, folgen sie; an einem losen Ende bleibt das Feld leer. Von Hand eingetragene Werte werden überschrieben. Der Name eines Systems und sein Text sind dasselbe: Änderst du das eine, ändert sich das andere.
 
@@ -215,8 +224,15 @@ Verwendest du eine Nummer auch zwischen anderen Systemen, meldet das die Statusz
 
 Sonst verhält sich eine Schnittstelle wie jeder Verbinder (Kapitel 6): Sie läuft um Shapes herum und springt über kreuzende Linien. Zusätzlich rücken Schnittstellen auseinander, wenn ihre mittleren Stücke übereinander liegen würden. Hast du den Weg einer Linie von Hand geändert, bleibt er so.
 
+### So geht's: Safety-relevante Schnittstellen hervorheben
+
+1. Markiere eine Schnittstelle und öffne das Fenster **Shape-Daten**.
+2. Setze unter den Feldern das Häkchen **Safety-relevante farbig** und klicke auf das Farbfeld, um eine Farbe zu wählen.
+
+Alle Linien mit „Safety related = yes“ haben dann diese Farbe, samt ihrer Nummernboxen, auf allen Seiten, im Druck und beim Export. Ohne Häkchen oder mit „no“ haben sie wieder ihre eigene. Gibst du einer solchen Linie von Hand eine andere Farbe, bleibt deine.
+
 ### So geht's: eine Schnittstellenliste ausgeben
 
-Wähle **Daten › Auswertung › Bericht…** (Kapitel 12) und nimm die Felder Schnittstelle, System A und System B als Spalten.
+Wähle **Daten › Auswertung › Bericht…** (Kapitel 12) und nimm die Felder, die du brauchst, etwa Interface ID, System A, System B und Interface Name, als Spalten.
 
 > **Hinweis:** In Visio, draw.io und DXF werden die Nummern zu eigenen kleinen Boxen neben dem Verbinder. Sie sind dort nicht mehr mit ihm verbunden.

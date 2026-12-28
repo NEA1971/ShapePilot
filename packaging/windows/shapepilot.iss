@@ -60,6 +60,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; mitgelieferten Schablonen beim ersten Start hinein.
 Name: "{userdocs}\ShapePilot\Schablonen"; Flags: uninsneveruninstall
 
+[InstallDelete]
+; Seit 1.22.19 nicht mehr mitgeliefert
+Type: files; Name: "{app}\stencils\de\Architektur und Bl*.spss"
+Type: files; Name: "{app}\stencils\en\Architecture and bl*.spss"
+
 [Files]
 ; Enthält die Datei PACKAGE mit „winsetup“: ShapePilot erkennt daran die Setup-Installation.
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

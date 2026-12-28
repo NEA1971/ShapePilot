@@ -1499,6 +1499,7 @@ impl ShapeApp {
         if let Some((name, value, for_ids)) = set {
             self.set_data_value(&name, &value, &for_ids);
         }
+        self.safety_ui(ui);
     }
 
     /// Give field `name` of shapes `ids` the value typed as `typed` (numbers and dates as Visio
