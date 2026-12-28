@@ -154,6 +154,9 @@ pub struct Shape {
     /// radius of the style.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub corners: Vec<crate::cad::Corner>,
+    /// Its form is changed with yellow handles (1.22.17).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<crate::form::Form>,
 }
 
 /// How a control handle may be dragged.
@@ -551,6 +554,7 @@ impl Shape {
                 row: None,
                 dim: None,
                 corners: Vec::new(),
+                form: None,
             },
         }
     }
@@ -601,6 +605,7 @@ impl Shape {
                 row: None,
                 dim: None,
                 corners: Vec::new(),
+                form: None,
         }
     }
 
@@ -827,6 +832,8 @@ impl Shape {
                 c.restyle(f);
                 c.style.shadow = own;
             }
+            // A pipe has its light and shade from its colour.
+            self.tidy_pipe();
         }
     }
 

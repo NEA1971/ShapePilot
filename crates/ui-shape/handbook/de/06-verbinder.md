@@ -64,6 +64,10 @@ In großen Plänen kreuzen lange Verbinder die halbe Seite. Ein **Sprungverbinde
 
 Die Verbindung bleibt dabei erhalten: Verschiebst du ein Shape, folgen die Stücke.
 
+## Anschlüsse am Netzwerkbalken
+
+Am Netzwerkbalken (Rohr) braucht ein Verbinder keinen Verbindungspunkt: Sein Ende gleitet am Balken entlang und steht immer senkrecht unter oder über dem anderen Ende. Wie du Linien aus dem Balken ziehst, steht in Kapitel 4 unter „Gelbe Griffe“.
+
 ## Verbindungspunkte
 
 Verbindungspunkte sind die Stellen eines Shapes, an denen Verbinder bevorzugt kleben. Die meisten Master haben sie schon; **Ansicht › Anzeigen › Verbindungspunkte** blendet sie ein.

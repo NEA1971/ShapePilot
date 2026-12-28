@@ -8,12 +8,12 @@ ShapePilot bringt diese Schablonen mit:
 
 | Schablone | Inhalt |
 |---|---|
-| Standardformen | Rechteck, Quadrat, Kreis, Ellipse, Dreieck, Raute, Fünf- und Sechseck, Stern, Pfeile, Rechteck mit verschiebbarer Beschriftung, Wertregler |
-| Flussdiagramm | Prozess, Entscheidung, Start/Ende, Daten, Dokument, Unterprozess, Datenbank |
-| Netzwerk | Server, Arbeitsplätze, Switch, Router, Firewall, WLAN, Speicher, Rack, IP-Telefon, IP-Kamera und mehr |
+| Standardformen | Rechteck, Quadrat, Kreis, Ellipse, Dreieck, Raute, Fünf- und Sechseck, Stern, Trapez, Parallelogramm, Einfach- und Doppelpfeil, Wolke, Blitz, Rechteck mit verschiebbarer Beschriftung, Wertregler, Legende, Rahmen mit Beschriftung, System-Label |
+| Flussdiagramm | Prozess, Entscheidung, Start/Ende, Daten, Dokument, Unterprozess, Datenbank und die übrigen Sinnbilder nach ISO 5807: Speicher, Ein- und Ausgabe, manuelle Schritte, Vorbereitung, Parallelbetrieb, Schleifen, Verbindungsstelle, Kommentar, Auslassung |
+| Netzwerk | Server, Arbeitsplätze, Switch, Router, Firewall, WLAN, Speicher, Rack, IP-Telefon, IP-Kamera und mehr, Netzwerkbalken als Rohr |
 | Kommunikation und Sicherheit | Sprechstellen, Notruf, Telefon, Lautsprecher, Kamera, Funk, Brandmelder, Zutrittskontrolle, Türsteuerung |
 | SCADA und Leittechnik | Bedienplatz, Leitwarte, SCADA- und Archiv-Server, Gateway, Zeitserver, SPS, RTU, Schaltschrank, Feldgeräte |
-| Architektur und Blöcke | Ebenen, Systemblöcke, Zonen, Standorte, Redundanzpaar, Legende, Netzwerk-Balken |
+| Architektur und Blöcke | Ebenen, Systemblöcke, Zonen, Standorte, Redundanzpaar, 3D-Kasten, Zylinder |
 | Rahmen und Zeichnungsköpfe | Rahmen nach ISO 5457, Druckrand, Zeichnungskopf einfach und nach ISO 7200 (Kapitel 10) |
 
 Ist die Oberfläche auf Englisch eingestellt, erscheinen die englischen Fassungen dieser Schablonen.
@@ -85,6 +85,37 @@ Jedes Shape hat einen Namen, eine Kennung (ID) und eine Art (Rechteck, Ellipse, 
 
 Namen sind wichtig, sobald Formeln auf andere Shapes verweisen (Kapitel 11): PROP("IP"; "Server 1") liest das Feld IP des Shapes „Server 1“.
 
+## Gelbe Griffe
+
+Manche Shapes zeigen gelbe Rauten, wenn sie als einziges markiert sind. Ziehst du daran, ändert sich genau eine Eigenschaft des Shapes. Fährst du mit der Maus darüber, nennt ein Hinweis, welche. Beim Ziehen mit [Alt] fängt der Griff nicht.
+
+### Pfeile
+
+**Einfachpfeil** und **Doppelpfeil** aus der Schablone Standardformen haben drei Griffe:
+
+- **Länge ändern:** der Griff an der Spitze. Das andere Ende bleibt stehen, die Pfeilspitze behält ihre Größe.
+- **Pfeilbreite ändern:** der Griff in der Mitte des Schafts.
+- **Pfeilspitze ändern:** der Griff an der Ecke der Spitze. Entlang des Pfeils wird die Spitze länger oder kürzer, quer dazu breiter oder schmaler.
+
+Für andere Richtungen drehst du den Pfeil. Die weißen Griffe am Rahmen strecken wie bei jedem Shape alles zusammen. Fügst du über **Form bearbeiten** Punkte hinzu oder löschst welche, ist das Shape kein Pfeil mehr und die gelben Griffe entfallen.
+
+### Beschriftungen verschieben
+
+Die Shapes der Schablonen Netzwerk, SCADA und Leittechnik sowie Kommunikation und Sicherheit haben einen gelben Griff in ihrer Beschriftung. Damit ziehst du den Text an jede Stelle, auch weit neben das Shape. Er wandert mit, wenn du das Shape verschiebst.
+
+### So geht's: Geräte an einen Netzwerkbalken anschließen
+
+Der **Netzwerkbalken (Rohr)** aus der Schablone Netzwerk hat zwei gelbe Griffe: einen in der Beschriftung und einen zum Herausziehen von Linien.
+
+1. Ziehe den Balken auf die Seite und bringe ihn mit den weißen Griffen auf die gewünschte Länge. Mit **Füllfarbe** und **Linienfarbe** gibst du ihm seine Farben; Licht und Schatten berechnet ShapePilot aus der Füllfarbe.
+2. Markiere den Balken und ziehe an der gelben Raute rechts nach oben oder unten.
+3. Lass über einem Gerät los. Die Linie klebt dann am Gerät und steht senkrecht auf dem Balken. Lässt du daneben los, endet sie dort frei.
+4. Der Balken bleibt markiert, du kannst gleich die nächste Linie herausziehen.
+
+Verschiebst du das Gerät oder den Balken, gleitet die Linie am Balken entlang und bleibt senkrecht. Steht das Gerät nicht mehr über dem Balken, bleibt sie am Ende des Balkens stehen und läuft rechtwinklig weiter. Jede Linie ist ein gewöhnlicher Verbinder (Kapitel 6) mit eigener Farbe und eigenem Text. Umgekehrt geht es auch: Ein Verbinder, dessen Ende du auf den Balken ziehst, gleitet genauso.
+
+> **Für Visio-Umsteiger:** Das entspricht den Shapes Ethernet und Ringnetzwerk in Visio. Beim Export nach Visio bleiben Aussehen und Anschlüsse erhalten; die gelben Griffe selbst gibt es dort nicht.
+
 ## Steuergriffe
 
-Ein Steuergriff ist eine gelbe Raute, die erscheint, wenn das Shape markiert ist, und sich ziehen lässt – etwa für die Spitze eines Pfeils oder die Lage einer Beschriftung. Steuergriffe legst du in **Objekteigenschaften › Steuergriffe** an: mit Name, Bewegungsrichtung (frei, nur waagerecht, nur senkrecht), Grenzen und einem Hinweistext. Formeln lesen die Lage eines Griffs mit HANDLE("Name"; "x") bzw. "y" in Millimetern ab der linken unteren Ecke des Shapes (Kapitel 11). Beim Ziehen mit [Alt] fängt der Griff nicht.
+Eigene gelbe Griffe kannst du jedem Shape geben. Ein solcher Steuergriff ändert für sich nichts; erst Formeln machen aus seiner Lage eine Farbe, einen Text oder einen Platz. Beispiele sind das Rechteck mit verschiebbarer Beschriftung und der Wertregler in den Standardformen. Steuergriffe legst du in **Objekteigenschaften › Steuergriffe** an: mit Name, Bewegungsrichtung (frei, nur waagerecht, nur senkrecht), Grenzen und einem Hinweistext. Formeln lesen die Lage eines Griffs mit HANDLE("Name"; "x") bzw. "y" in Millimetern ab der linken unteren Ecke des Shapes (Kapitel 11). Beim Ziehen mit [Alt] fängt der Griff nicht.

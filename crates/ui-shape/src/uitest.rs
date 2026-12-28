@@ -1344,3 +1344,102 @@ fn help_keeps_its_width_and_open_asks_for_a_file() {
         }
     }
 }
+
+#[test]
+fn yellow_handles_change_an_arrow_and_move_a_label() {
+    let mut h = H::new();
+    h.app.toggles.remove("snap.enabled");
+    let mut a = crate::form::arrow();
+    a.shift((60.0, 60.0));
+    let id = h.add(a);
+    h.app.sel = vec![id];
+    drag_mm(&mut h, (75.0, 60.0), (105.0, 62.0));
+    let s = h.app.shapes[0].clone();
+    assert!((s.w - 60.0).abs() < 0.3 && (s.h - 18.0).abs() < 1e-6, "{} × {}", s.w, s.h);
+    drag_mm(&mut h, (95.0, 69.0), (85.0, 75.0));
+    let s = h.app.shapes[0].clone();
+    assert!((s.w - 60.0).abs() < 0.3 && (s.h - 30.0).abs() < 0.3, "{} × {}", s.w, s.h);
+    h.app.undo();
+    h.app.undo();
+    assert!((h.app.shapes[0].w - 30.0).abs() < 1e-6, "one step each");
+    let mut t = crate::stencil::builtin(false)[2].masters[0].shape.clone();
+    t.shift((150.0, 60.0));
+    let id = h.add(t);
+    h.app.sel = vec![id];
+    let c = h.app.shapes[1].text_frame().c;
+    drag_mm(&mut h, c, (165.0, 75.0));
+    let c = h.app.shapes[1].text_frame().c;
+    assert!((c.0 - 165.0).hypot(c.1 - 75.0) < 0.3, "{c:?}");
+    assert!((h.app.shapes[1].pin.0 - 150.0).abs() < 1e-6, "the shape itself stays");
+}
+
+#[test]
+fn lines_pulled_out_of_a_pipe_glue_to_the_device_and_slide() {
+    let mut h = H::new();
+    h.app.toggles.remove("snap.enabled");
+    let mut p = crate::form::pipe(120.0, 6.0, [75, 172, 198], [0, 0, 0], "");
+    p.shift((100.0, 100.0));
+    let pipe = h.add(p);
+    let dev = h.add(Shape::from_drag(0, Kind::Rect, (60.0, 130.0), (80.0, 140.0)));
+    h.app.sel = vec![pipe];
+    let tap = h.app.shapes[0].grips()[0].1;
+    drag_mm(&mut h, tap, (70.0, 135.0));
+    drag_mm(&mut h, tap, (120.0, 70.0));
+    assert_eq!(h.app.sel, [pipe], "the pipe stays selected");
+    // Let go on the pipe: nothing.
+    drag_mm(&mut h, tap, (90.0, 101.0));
+    assert_eq!(h.app.shapes.len(), 4);
+    let ends = |h: &H, i: usize| crate::glue::link_ends(&h.app.shapes[i]).unwrap_or_default();
+    let is = |a: (P, P), b: (P, P)| (a.0.0 - b.0.0).hypot(a.0.1 - b.0.1) < 0.3 && (a.1.0 - b.1.0).hypot(a.1.1 - b.1.1) < 0.3;
+    assert!(is(ends(&h, 2), ((70.0, 103.0), (70.0, 130.0))), "{:?}", ends(&h, 2));
+    assert!(is(ends(&h, 3), ((120.0, 97.0), (120.0, 70.0))), "{:?}", ends(&h, 3));
+    // The device is dragged: the line slides along.
+    h.app.sel = vec![dev];
+    drag_mm(&mut h, (65.0, 137.0), (105.0, 147.0));
+    assert!(is(ends(&h, 2), ((110.0, 103.0), (110.0, 140.0))), "{:?}", ends(&h, 2));
+    // The free line moved as a whole slides as well; pulled off it is loose.
+    h.app.sel = vec![h.app.shapes[3].id];
+    drag_mm(&mut h, (120.0, 90.0), (130.0, 90.0));
+    assert!(h.app.shapes[3].link.as_ref().is_some_and(|l| l.begin.as_ref().is_some_and(|g| g.slide)), "{:?}", h.app.shapes[3].link);
+    assert!((ends(&h, 3).0.0 - 130.0).abs() < 0.5, "{:?}", ends(&h, 3));
+    // The connector tool ends on the pipe the same way.
+    h.app.sel.clear();
+    h.app.set_link_tool(true);
+    drag_mm(&mut h, (60.0, 60.0), (60.0, 100.0));
+    let last = h.app.shapes.len() - 1;
+    assert!(h.app.shapes[last].link.as_ref().is_some_and(|l| l.end.as_ref().is_some_and(|g| g.slide)));
+    assert!(is(ends(&h, last), ((60.0, 60.0), (60.0, 97.0))), "{:?}", ends(&h, last));
+}
+
+/// A pipe, a line pulled out of it and a label put elsewhere, in the files of other programs.
+#[test]
+fn a_pipe_and_its_line_survive_visio_and_drawio() {
+    let mut a = ShapeApp::new("x", crate::Lang::De);
+    let net = crate::stencil::builtin(false)[2].clone();
+    let mut p = net.masters.last().map(|m| m.shape.clone()).unwrap_or_else(|| panic!("pipe"));
+    p.shift((100.0, 100.0));
+    a.add_shape(p, false);
+    let mut d = net.masters[0].shape.clone();
+    d.shift((70.0, 140.0));
+    d.drag_grip(crate::form::Grip::Label, (90.0, 140.0));
+    a.add_shape(d, false);
+    a.add_tap(a.shapes[0].id, (100.0, 100.0), (70.0, 140.0));
+    assert_eq!(a.shapes.len(), 3);
+    for ext in ["vsdx", "drawio"] {
+        let f = std::env::temp_dir().join(format!("sp_pipe_{}.{ext}", std::process::id()));
+        let to = f.clone();
+        a.file_dialog = Some(Box::new(move |_| Some(to.clone())));
+        a.run(if ext == "vsdx" { "file.export_visio" } else { "file.export_drawio" });
+        let mut b = ShapeApp::new("x", crate::Lang::De);
+        b.open_file(&f);
+        let _ = std::fs::remove_file(&f);
+        let l = b.shapes.iter().find(|s| s.link.is_some()).unwrap_or_else(|| panic!("{ext}: the line is lost"));
+        let Some((x, y)) = crate::glue::link_ends(l) else { panic!("{ext}: no ends") };
+        assert!((x.0 - 70.0).abs() < 0.1 && (x.1 - 103.0).abs() < 0.1 && (y.0 - 70.0).abs() < 0.1 && (y.1 - 135.0).abs() < 0.1, "{ext}: {x:?} {y:?}");
+        assert!(l.link.as_ref().is_some_and(|k| k.begin.is_some() && k.end.is_some()), "{ext}: glued {:?}", l.link);
+        if ext == "vsdx" {
+            let s = b.shapes.iter().find(|s| s.text.contains("Server")).unwrap_or_else(|| panic!("server"));
+            assert!((s.text_frame().c.0 - 90.0).abs() < 0.1, "{:?}", s.text_frame());
+        }
+    }
+}

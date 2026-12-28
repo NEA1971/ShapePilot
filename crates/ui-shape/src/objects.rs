@@ -3,6 +3,7 @@
 
 use egui::{Align, Color32, CursorIcon, FontId, PointerButton, Pos2, Rect, Shape as EShape, Stroke, StrokeKind, Ui, pos2, vec2};
 
+use crate::form::Grip;
 use crate::shapes::{self, Handle, Kind, PointKind, Shape};
 use crate::widgets::accent;
 use crate::{ShapeApp, page, tr};
@@ -33,16 +34,19 @@ pub enum ObjDrag {
     /// Moving edit point `idx` (Form bearbeiten); `start` are the points when it was taken.
     EditPt { idx: usize, orig: Vec<Shape>, start: Vec<shapes::P> },
     /// Drawing a connector from `a` to `b`.
-    Link { a: shapes::P, b: shapes::P },
+    /// `pipe`: pulled out of this pipe with its yellow handle.
+    Link { a: shapes::P, b: shapes::P, pipe: Option<u64> },
     /// Dragging control handle `idx` of shape `id`.
     Control { id: u64, idx: usize, orig: Vec<Shape> },
+    /// Dragging yellow handle `grip` of the form of shape `id`.
+    Grip { id: u64, grip: Grip, orig: Vec<Shape> },
 }
 
 impl ObjDrag {
     /// The shapes as they were when the drag began.
     pub(crate) fn orig(&self) -> Option<&[Shape]> {
         match self {
-            ObjDrag::Move { orig, .. } | ObjDrag::Handle { orig, .. } | ObjDrag::Conn { orig, .. } | ObjDrag::TextBlock { orig, .. } | ObjDrag::EditPt { orig, .. } | ObjDrag::Control { orig, .. } => Some(orig),
+            ObjDrag::Move { orig, .. } | ObjDrag::Handle { orig, .. } | ObjDrag::Conn { orig, .. } | ObjDrag::TextBlock { orig, .. } | ObjDrag::EditPt { orig, .. } | ObjDrag::Control { orig, .. } | ObjDrag::Grip { orig, .. } => Some(orig),
             ObjDrag::Draw { .. } | ObjDrag::Rubber { .. } | ObjDrag::Link { .. } => None,
         }
     }
@@ -55,6 +59,13 @@ pub(crate) enum TbMode {
     /// A handle: −1, 0 or 1 across and up.
     Size(i8, i8),
     Turn,
+}
+
+/// A yellow diamond: something to drag.
+fn yellow(painter: &egui::Painter, c: Pos2) {
+    let r = HANDLE_PX - 1.0;
+    let pts = vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)];
+    painter.add(egui::Shape::convex_polygon(pts, Color32::from_rgb(255, 214, 0), Stroke::new(1.0, Color32::from_rgb(120, 90, 0))));
 }
 
 fn p64(p: (f32, f32)) -> shapes::P {
@@ -298,7 +309,7 @@ impl ShapeApp {
                 v.extend(crate::glue::followers(&self.shapes, &self.sel));
                 v
             }
-            Some(ObjDrag::Handle { id, .. }) => vec![*id],
+            Some(ObjDrag::Handle { id, .. } | ObjDrag::Grip { id, .. }) => vec![*id],
             Some(ObjDrag::EditPt { .. }) => self.sel.clone(),
             _ => Vec::new(),
         }
@@ -556,6 +567,15 @@ impl ShapeApp {
         })
     }
 
+    /// The yellow handle of the form of the selected shape under screen point `p`.
+    fn grip_at(&self, center: (f32, f32), p: Pos2) -> Option<(u64, Grip, shapes::P)> {
+        let s = self.selected_shape().filter(|s| !s.hidden && !self.viewing())?;
+        s.grips().into_iter().find_map(|(g, q)| {
+            let sp = self.canvas.view.to_screen(center, p32(q));
+            ((sp.0 - p.x).abs() <= HANDLE_PX + 1.0 && (sp.1 - p.y).abs() <= HANDLE_PX + 1.0).then_some((s.id, g, q))
+        })
+    }
+
     fn handle_at(&self, center: (f32, f32), p: Pos2) -> Option<(u64, Handle)> {
         let s = self.selected_shape().filter(|s| s.behavior.handles)?;
         let rot_mm = f64::from(ROT_PX / self.canvas.view.zoom.max(page::ZOOM_MIN));
@@ -616,7 +636,12 @@ impl ShapeApp {
                 resp.clone().on_hover_text_at_pointer(t);
             }
         }
-        let tip = link.as_ref().map(|(id, _)| *id).or_else(|| if free && over_control.is_none() { raw.and_then(|p| self.shape_at(p)) } else { None });
+        let over_grip = if free && over_control.is_none() { pointer.and_then(|p| self.grip_at(center, p)) } else { None };
+        if let Some((_, g, _)) = over_grip {
+            ctx.set_cursor_icon(CursorIcon::Grab);
+            resp.clone().on_hover_text_at_pointer(self.t(g.text_id()));
+        }
+        let tip = link.as_ref().map(|(id, _)| *id).or_else(|| if free && over_control.is_none() && over_grip.is_none() { raw.and_then(|p| self.shape_at(p)) } else { None });
         if let Some(id) = tip
             && let Some(s) = self.shapes.iter().find(|s| s.id == id)
         {
@@ -760,9 +785,9 @@ impl ShapeApp {
                         self.obj_drag = Some(ObjDrag::Rubber { a, b: r });
                     }
                 }
-                ObjDrag::Link { a, .. } => {
+                ObjDrag::Link { a, pipe, .. } => {
                     if let Some(c) = cursor {
-                        self.obj_drag = Some(ObjDrag::Link { a, b: c });
+                        self.obj_drag = Some(ObjDrag::Link { a, b: c, pipe });
                     }
                 }
                 ObjDrag::Conn { id, idx, orig, .. } => {
@@ -779,6 +804,15 @@ impl ShapeApp {
                         s.drag_control(idx, p);
                     }
                     self.obj_drag = Some(ObjDrag::Control { id, idx, orig });
+                }
+                ObjDrag::Grip { id, grip, orig } => {
+                    let at = if mods.alt { raw } else { cursor.or(raw) };
+                    if let Some(p) = at
+                        && let Some(s) = self.shapes.iter_mut().find(|s| s.id == id)
+                    {
+                        s.drag_grip(grip, p);
+                    }
+                    self.obj_drag = Some(ObjDrag::Grip { id, grip, orig });
                 }
                 ObjDrag::EditPt { idx, ref start, .. } => {
                     if let Some(c) = cursor {
@@ -923,7 +957,7 @@ impl ShapeApp {
             {
                 let (a, _, _) = self.snap_full(pr, &[]);
                 let a = p64(a);
-                self.obj_drag = Some(ObjDrag::Link { a, b: cursor.unwrap_or(a) });
+                self.obj_drag = Some(ObjDrag::Link { a, b: cursor.unwrap_or(a), pipe: None });
             } else if resp.clicked()
                 && let Some(r) = raw
             {
@@ -1002,6 +1036,13 @@ impl ShapeApp {
             // A control handle of the selected shape comes first.
             if let Some((id, idx)) = self.control_at(center, start) {
                 self.obj_drag = Some(ObjDrag::Control { id, idx, orig: self.shapes.clone() });
+                return true;
+            }
+            if let Some((id, grip, at)) = self.grip_at(center, start) {
+                self.obj_drag = Some(match grip {
+                    Grip::Tap => ObjDrag::Link { a: at, b: cursor.unwrap_or(r), pipe: Some(id) },
+                    _ => ObjDrag::Grip { id, grip, orig: self.shapes.clone() },
+                });
                 return true;
             }
             let handle = self.handle_at(center, start);
@@ -1154,12 +1195,14 @@ impl ShapeApp {
                     self.remember_these(orig);
                 }
             }
-            ObjDrag::Link { a, b } => {
-                if (b.0 - a.0).hypot(b.1 - a.1) >= 0.5 {
+            ObjDrag::Link { a, b, pipe } => {
+                if let Some(id) = pipe {
+                    self.add_tap(id, a, b);
+                } else if (b.0 - a.0).hypot(b.1 - a.1) >= 0.5 {
                     self.add_connector(a, b);
                 }
             }
-            ObjDrag::TextBlock { orig, .. } | ObjDrag::EditPt { orig, .. } | ObjDrag::Control { orig, .. } => {
+            ObjDrag::TextBlock { orig, .. } | ObjDrag::EditPt { orig, .. } | ObjDrag::Control { orig, .. } | ObjDrag::Grip { orig, .. } => {
                 if orig != self.shapes {
                     self.remember_these(orig);
                 }
@@ -1413,10 +1456,7 @@ impl ShapeApp {
         if let Some(s) = self.selected_shape().filter(|s| !s.controls.is_empty() && !s.hidden) {
             for i in 0..s.controls.len() {
                 let Some(q) = s.control_page(i) else { continue };
-                let c = to(q);
-                let r = HANDLE_PX - 1.0;
-                let pts = vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)];
-                painter.add(egui::Shape::convex_polygon(pts, Color32::from_rgb(255, 214, 0), Stroke::new(1.0, Color32::from_rgb(120, 90, 0))));
+                yellow(painter, to(q));
             }
         }
         // Connection points: small blue crosses; the picked one and the one being moved larger.
@@ -1499,8 +1539,13 @@ impl ShapeApp {
         // With the text block tool the shape's own handles give way to those of its text block.
         if let Some(s) = self.selected_shape().filter(|s| !self.tb_tool && !self.pts_tool && s.behavior.handles) {
             let rot_mm = f64::from(ROT_PX / v.zoom.max(page::ZOOM_MIN));
+            // The tip of an arrow has its yellow handle there.
+            let grips: Vec<Pos2> = s.grips().iter().map(|g| to(g.1)).collect();
             for (h, p) in s.handles(rot_mm) {
                 let q = to(p);
+                if grips.iter().any(|g| (*g - q).length() < 2.0) {
+                    continue;
+                }
                 match h {
                     Handle::Rotate => {
                         painter.line_segment([to(s.reference((0, 1))), q], Stroke::new(1.0, blue));
@@ -1530,6 +1575,11 @@ impl ShapeApp {
                         }
                     }
                 }
+            }
+        }
+        if let Some(s) = self.selected_shape().filter(|s| !s.hidden && !self.tb_tool && !self.pts_tool) {
+            for (_, q) in s.grips() {
+                yellow(painter, to(q));
             }
         }
         self.paint_op_tool(painter, &to);

@@ -243,7 +243,19 @@ pub fn tile(list: &str, label: &str) -> Shape {
     g.text = label.into();
     g.set_text_frame(&TextFrame { c: (0.0, -HALF - 2.5), w: 30.0, h: 5.0, angle: 0.0 });
     g.set_conn_page(&side_points(2.0 * HALF, 2.0 * HALF));
+    g.form = Some(crate::form::Form::Label);
     g
+}
+
+/// The network pipe with its label.
+pub fn pipe(label: &str) -> Shape {
+    let mut p = crate::form::pipe(120.0, 6.0, TEAL, [40, 105, 125], label);
+    p.style.text.size_pt = 8.0;
+    p.style.text.bold = true;
+    p.style.text.wrap = false;
+    p.style.text.margin = 0.0;
+    p.set_text_frame(&TextFrame { c: (-45.0, 0.0), w: 25.0, h: 5.0, angle: 0.0 });
+    p
 }
 
 /// A box with text: `w` × `h`, colours, rounding.
@@ -254,7 +266,10 @@ fn labelled(w: f64, h: f64, style: Style, text: &str) -> Shape {
     s
 }
 
-/// The helpers of the architecture stencil: (id, German, English, shape in German, in English).
+/// The masters that go from the architecture stencil to the basic shapes (their ids stay).
+pub const TO_BASIC: [&str; 3] = ["legend", "frame", "system_label"];
+
+/// The helpers of the architecture stencil and [`TO_BASIC`]: (id, name, shape).
 pub fn architecture(english: bool) -> Vec<(&'static str, &'static str, Shape)> {
     let t = |de: &'static str, en: &'static str| if english { en } else { de };
     let outline = Style { fill: Some(WHITE), line: Some(TEAL), line_w: 0.35, ..Style::default() };
@@ -326,7 +341,7 @@ pub fn architecture(english: bool) -> Vec<(&'static str, &'static str, Shape)> {
         members.extend([sw, txt]);
     }
     v.push(("legend", t("Legende", "Legend"), Shape::group(0, members)));
-    // A labelled frame, a system label and a network bar (as in many system overviews).
+    // A labelled frame and a system label (as in many system overviews).
     let mut frame = labelled(90.0, 60.0, Style { fill: None, line_w: 0.25, radius: 2.0, ..outline.clone() }, "Label");
     frame.style.text.halign = HAlign::Left;
     frame.style.text.valign = VAlign::Top;
@@ -336,20 +351,6 @@ pub fn architecture(english: bool) -> Vec<(&'static str, &'static str, Shape)> {
     label.style.text.size_pt = 8.0;
     label.set_conn_page(&side_points(20.0, 8.0));
     v.push(("system_label", "System-Label", label));
-    let mut bar = labelled(133.0, 2.4, filled(TEAL), "DCN");
-    bar.style.text.size_pt = 8.0;
-    bar.style.text.halign = HAlign::Left;
-    bar.style.text.wrap = false;
-    bar.style.text.margin = 0.0;
-    bar.set_text_frame(&TextFrame { c: (-56.5, 3.6), w: 20.0, h: 4.0, angle: 0.0 });
-    let mut pts = Vec::new();
-    for k in 0..=26 {
-        let x = -65.0 + 5.0 * f64::from(k);
-        pts.extend([(x, 1.2), (x, -1.2)]);
-    }
-    pts.extend([(-66.5, 0.0), (66.5, 0.0)]);
-    bar.set_conn_page(&pts);
-    v.push(("network_bar", t("Netzwerk-Balken", "Network bar"), bar));
     v
 }
 

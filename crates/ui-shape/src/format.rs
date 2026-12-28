@@ -944,7 +944,14 @@ fn gradient_fill(painter: &egui::Painter, s: &Shape, outline: &[shapes::P], to: 
         })
         .collect();
     let mut mesh = egui::epaint::Mesh::default();
-    for t in refine(start, &|a, b| to(a).distance(to(b)), step, GRADIENT_MAX_TRIANGLES) {
+    // A straight gradient is cut along its colours: between two of them each triangle blends
+    // exactly, however large it is.
+    let straight = s.style.gradient.as_ref().filter(|g| g.kind == style::GradKind::Linear && (g.balance - 0.5).abs() < 1e-9 && g.stops.windows(2).all(|w| w[1].pos - w[0].pos > 1e-6));
+    let tris = match straight {
+        Some(g) => g.stops.iter().fold(start, |v, stop| cut_at(v, &|p| g.t_at(s.to_local(p), s.w, s.h) - stop.pos)),
+        None => refine(start, &|a, b| to(a).distance(to(b)), step, GRADIENT_MAX_TRIANGLES),
+    };
+    for t in tris {
         let base = mesh.vertices.len() as u32;
         for p in t {
             mesh.colored_vertex(to(p), shade(p));
@@ -953,6 +960,36 @@ fn gradient_fill(painter: &egui::Painter, s: &Shape, outline: &[shapes::P], to: 
     }
     painter.add(EShape::mesh(mesh));
     true
+}
+
+/// Cut triangles along the line where `f` (straight across the plane) is 0.
+fn cut_at(tris: Vec<[shapes::P; 3]>, f: &dyn Fn(shapes::P) -> f64) -> Vec<[shapes::P; 3]> {
+    let mut out = Vec::with_capacity(tris.len());
+    for t in tris {
+        let v = t.map(f);
+        // The corner that lies alone on its side.
+        let alone = (0..3).find(|&k| {
+            let (a, b, c) = (v[k], v[(k + 1) % 3], v[(k + 2) % 3]);
+            (a > 1e-9 && b < -1e-9 && c < -1e-9) || (a < -1e-9 && b > 1e-9 && c > 1e-9)
+        });
+        let between = |i: usize, j: usize| {
+            let k = v[i] / (v[i] - v[j]);
+            (t[i].0 + (t[j].0 - t[i].0) * k, t[i].1 + (t[j].1 - t[i].1) * k)
+        };
+        if let Some(k) = alone {
+            let (i, j) = ((k + 1) % 3, (k + 2) % 3);
+            let (p, q) = (between(k, i), between(k, j));
+            out.extend([[t[k], p, q], [p, t[i], t[j]], [p, t[j], q]]);
+        } else if let Some(k) = (0..3).find(|&k| v[k].abs() <= 1e-9 && v[(k + 1) % 3] * v[(k + 2) % 3] < -1e-18) {
+            // The line runs through a corner.
+            let (i, j) = ((k + 1) % 3, (k + 2) % 3);
+            let p = between(i, j);
+            out.extend([[t[k], t[i], p], [t[k], p, t[j]]]);
+        } else {
+            out.push(t);
+        }
+    }
+    out
 }
 
 /// The picture of a shape in its box, less what is cropped away, with the shape's transparency;
@@ -2698,6 +2735,23 @@ pub struct Stored {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn triangles_are_cut_along_a_line_without_loss() {
+        let area = |t: &[crate::shapes::P; 3]| ((t[1].0 - t[0].0) * (t[2].1 - t[0].1) - (t[2].0 - t[0].0) * (t[1].1 - t[0].1)).abs() / 2.0;
+        let start = vec![[(0.0, 0.0), (100.0, 0.0), (100.0, 6.0)], [(0.0, 0.0), (100.0, 6.0), (0.0, 6.0)]];
+        let mut v = start;
+        for y in [0.0, 1.8, 3.6, 6.0] {
+            v = cut_at(v, &|p| p.1 - y);
+        }
+        assert!((v.iter().map(area).sum::<f64>() - 600.0).abs() < 1e-6);
+        for t in &v {
+            for y in [1.8, 3.6] {
+                assert!(t.iter().all(|p| p.1 <= y + 1e-9) || t.iter().all(|p| p.1 >= y - 1e-9), "{t:?} crosses {y}");
+            }
+        }
+        assert!(v.len() <= 12, "{}", v.len());
+    }
 
     #[test]
     fn gradient_triangles_reach_the_middle_of_a_wide_box() {

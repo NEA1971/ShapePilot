@@ -75,6 +75,12 @@ impl ShapeApp {
         {
             return (Some(g), p);
         }
+        // On a pipe: square on it, sliding along it with the other end.
+        if let Some(t) = glue::pipe_at(&self.shapes, p, if dynamic { self.snap_reach() } else { 1e-3 }, skip) {
+            let g = Glue::sliding(t, toward);
+            let q = glue::glue_pos(std::slice::from_ref(t), &g).map_or(p, |x| x.1);
+            return (Some(g), q);
+        }
         let on = |t: &str| self.toggles.contains(t);
         let places = glue::Places { vertices: on("glue.to_vertices"), handles: on("glue.to_handles"), edges: on("glue.to_geometry") };
         if places != glue::Places::default() {
@@ -267,6 +273,16 @@ impl ShapeApp {
         self.sel = vec![id];
     }
 
+    /// A line pulled out of pipe `pipe` to `b`. The pipe stays selected, for the next line; let go
+    /// on the pipe itself there is none.
+    pub(crate) fn add_tap(&mut self, pipe: u64, a: P, b: P) {
+        let outside = self.shapes.iter().find(|s| s.id == pipe).is_some_and(|s| s.to_local(b).1.abs() > s.h / 2.0 + 0.5);
+        if outside {
+            self.add_connector(a, b);
+            self.sel = vec![pipe];
+        }
+    }
+
     /// "Verbinden": the selected shapes in the order they were picked, each to the next, with
     /// right-angled connectors glued dynamically (one undo step).
     pub(crate) fn connect_selected(&mut self) {
@@ -278,9 +294,20 @@ impl ShapeApp {
         self.remember();
         for w in picked.windows(2) {
             let (Some(sa), Some(sb)) = (self.shapes.iter().find(|s| s.id == w[0]), self.shapes.iter().find(|s| s.id == w[1])) else { continue };
-            let (pa, ia) = glue::nearest_point(sa, sb.pin);
-            let (pb, ib) = glue::nearest_point(sb, pa);
-            let (ga, gb) = (Glue::dynamic(w[0], ia), Glue::dynamic(w[1], ib));
+            // A pipe takes the line where it stands square on it.
+            let whole = |s: &Shape, toward: P| {
+                if s.is_pipe() {
+                    let g = Glue::sliding(s, toward);
+                    let q = glue::glue_pos(std::slice::from_ref(s), &g).map_or(s.pin, |x| x.1);
+                    (q, g)
+                } else {
+                    let (p, i) = glue::nearest_point(s, toward);
+                    (p, Glue::dynamic(s.id, i))
+                }
+            };
+            let (first, _) = whole(sa, sb.pin);
+            let (pb, gb) = whole(sb, if sb.is_pipe() { sa.pin } else { first });
+            let (pa, ga) = whole(sa, if sa.is_pipe() { pb } else { sb.pin });
             let [da, db] = self.glue_dirs(Some(&ga), Some(&gb));
             let id = self.new_connector(pa, pb);
             if let Some(s) = self.shapes.iter_mut().find(|s| s.id == id) {
@@ -613,7 +640,7 @@ impl ShapeApp {
                 }
             }
         }
-        if let Some(ObjDrag::Link { a, b }) = &self.obj_drag {
+        if let Some(ObjDrag::Link { a, b, .. }) = &self.obj_drag {
             let (ga, pa) = self.end_glue(*a, *b, &[], true);
             let (gb, pb) = self.end_glue(*b, pa, &[], true);
             let [da, db] = self.glue_dirs(ga.as_ref(), gb.as_ref());

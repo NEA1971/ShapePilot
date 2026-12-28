@@ -8,6 +8,7 @@ pub mod dim;
 pub mod doc;
 pub mod drawio;
 pub mod emf;
+pub mod form;
 pub mod formula;
 pub mod link;
 pub mod localtime;

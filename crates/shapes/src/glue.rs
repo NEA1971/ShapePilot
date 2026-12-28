@@ -87,6 +87,10 @@ pub struct Glue {
     /// The place lies on the outline and stays on it when the outline changes.
     #[serde(default, skip_serializing_if = "is_false")]
     pub edge: bool,
+    /// Glued to a pipe: the place slides along it so that the connector stands square on it;
+    /// `at` is where it was last.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub slide: bool,
 }
 
 impl Glue {
@@ -95,6 +99,11 @@ impl Glue {
         let l = s.to_local(q);
         let part = |v: f64, half: f64| if half > 1e-9 { v / half } else { 0.0 };
         Glue { at: Some((part(l.0, s.w / 2.0), part(l.1, s.h / 2.0))), edge, ..Glue::point(s.id, REF_POINT) }
+    }
+
+    /// Glued to pipe `s`, sliding along it; the other end is at `toward`.
+    pub fn sliding(s: &Shape, toward: P) -> Glue {
+        Glue { at: Some(slide_at(s, toward, None)), slide: true, ..Glue::point(s.id, REF_POINT) }
     }
 
     /// Mirror the place when its shape is mirrored.
@@ -106,22 +115,22 @@ impl Glue {
 
     /// Glued to connection point `point` of shape `shape`.
     pub fn point(shape: u64, point: usize) -> Glue {
-        Glue { shape, point, dynamic: false, line: None, on: None, at: None, edge: false }
+        Glue { shape, point, dynamic: false, line: None, on: None, at: None, edge: false, slide: false }
     }
 
     /// Glued to a guide or construction line.
     pub fn line(line: LineRef) -> Glue {
-        Glue { shape: 0, point: 0, dynamic: false, line: Some(line), on: None, at: None, edge: false }
+        Glue { shape: 0, point: 0, dynamic: false, line: Some(line), on: None, at: None, edge: false, slide: false }
     }
 
     /// Glued to the shape `shape` as a whole (the point nearest the other end is taken).
     pub fn dynamic(shape: u64, point: usize) -> Glue {
-        Glue { shape, point, dynamic: true, line: None, on: None, at: None, edge: false }
+        Glue { shape, point, dynamic: true, line: None, on: None, at: None, edge: false, slide: false }
     }
 
     /// Glued onto connector `shape` at place `on` along its way.
     pub fn on_link(shape: u64, on: f64) -> Glue {
-        Glue { shape, point: 0, dynamic: false, line: None, on: Some(on), at: None, edge: false }
+        Glue { shape, point: 0, dynamic: false, line: None, on: Some(on), at: None, edge: false, slide: false }
     }
 }
 
@@ -571,6 +580,31 @@ pub fn glue_pos<'a>(shapes: &'a [Shape], g: &Glue) -> Option<(&'a Shape, P)> {
     Some((s, p))
 }
 
+/// Where a connector to `toward` stands square on pipe `s` (see [`Glue::at`]); from inside the
+/// pipe on the side it was on (`was`).
+fn slide_at(s: &Shape, toward: P, was: Option<P>) -> P {
+    let l = s.to_local(toward);
+    let reach = s.pipe_reach();
+    let x = if s.w > 1e-9 { l.0.clamp(-reach, reach) / (s.w / 2.0) } else { 0.0 };
+    let y = if l.1.abs() > s.h / 2.0 + EPS { l.1 } else { was.map_or(l.1, |w| w.1) };
+    (x, if y < 0.0 { -1.0 } else { 1.0 })
+}
+
+/// The pipe (not in `skip`) a connector end at `p` goes to, `reach` mm around it; `None` when
+/// another shape lies over it there.
+pub fn pipe_at<'a>(shapes: &'a [Shape], p: P, reach: f64, skip: &[u64]) -> Option<&'a Shape> {
+    shapes
+        .iter()
+        .rev()
+        .filter(|s| s.link.is_none() && s.frame.is_none() && s.dim.is_none() && !skip.contains(&s.id))
+        .find(|s| {
+            let l = s.to_local(p);
+            let r = if s.is_pipe() { reach } else { 0.0 };
+            l.0.abs() <= s.w / 2.0 + r && l.1.abs() <= s.h / 2.0 + r
+        })
+        .filter(|s| s.is_pipe())
+}
+
 /// The place `on` (counted in pieces) along the polyline `path`.
 pub fn point_on(path: &[P], on: f64) -> P {
     let Some(first) = path.first().copied() else { return (0.0, 0.0) };
@@ -982,7 +1016,10 @@ pub fn resolve(shapes: &mut [Shape], before: &Seen) -> bool {
             let mut dirs = [None, None];
             let mut glues = [l.begin.clone(), l.end.clone()];
             let mut moved = false;
-            for k in 0..2 {
+            // An end that slides along a pipe comes after the other one, which it follows.
+            let slides = |g: &Option<Glue>| g.as_ref().is_some_and(|g| g.slide);
+            let order = if slides(&glues[0]) && !slides(&glues[1]) { [1, 0] } else { [0, 1] };
+            for k in order {
                 let Some(mut g) = glues[k].clone() else { continue };
                 if g.line.is_some() {
                     continue;
@@ -991,11 +1028,33 @@ pub fn resolve(shapes: &mut [Shape], before: &Seen) -> bool {
                     // The point nearest the other end (or the other shape's centre).
                     let other = match &glues[1 - k] {
                         Some(o) if o.dynamic && o.line.is_none() => index.get(&o.shape).map_or(ends[1 - k], |&j| shapes[j].pin),
+                        // Square above or below the shape on the pipe.
+                        Some(o) if o.slide => match (index.get(&o.shape).map(|&j| &shapes[j]), index.get(&g.shape).map(|&j| shapes[j].pin)) {
+                            (Some(pipe), Some(pin)) => {
+                                let at = slide_at(pipe, pin, o.at);
+                                pipe.to_page((at.0 * pipe.w / 2.0, at.1 * pipe.h / 2.0))
+                            }
+                            _ => ends[1 - k],
+                        },
                         _ => ends[1 - k],
                     };
                     if let Some(&j) = index.get(&g.shape) {
                         let t = &shapes[j];
                         g.point = nearest_point(t, other).1;
+                        glues[k] = Some(g.clone());
+                    }
+                }
+                // Taken off the pipe by hand: no longer on one of its long sides.
+                let mut off = true;
+                if g.slide
+                    && let Some(&j) = index.get(&g.shape)
+                {
+                    let t = &shapes[j];
+                    let l = t.to_local(ends[k]);
+                    off = (l.1.abs() - t.h / 2.0).abs() > 1e-3 || l.0.abs() > t.w / 2.0 + 1e-3;
+                    let at = slide_at(t, ends[1 - k], g.at);
+                    if g.at.is_none_or(|w| (w.0 - at.0).abs() > 1e-9 || (w.1 - at.1).abs() > 1e-9) && !(off && moved_itself && !changed(t)) {
+                        g.at = Some(at);
                         glues[k] = Some(g.clone());
                     }
                 }
@@ -1007,7 +1066,7 @@ pub fn resolve(shapes: &mut [Shape], before: &Seen) -> bool {
                         if near(tp, ends[k]) {
                             continue;
                         }
-                        if moved_itself && !changed(t) {
+                        if off && moved_itself && !changed(t) {
                             glues[k] = None;
                         } else {
                             ends[k] = tp;
@@ -1368,6 +1427,73 @@ mod tests {
         resolve(&mut v, &before);
         assert_eq!(link_ends(&v[2]).map(|e| e.0), Some((50.0, 10.0)), "the branch follows the main line");
         assert_eq!(point_on(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], 1.0), (10.0, 0.0));
+    }
+
+    /// A pipe from (0, 47) to (120, 53) and a device above it, joined with a sliding line.
+    fn on_pipe() -> Vec<Shape> {
+        let mut p = crate::form::pipe(120.0, 6.0, [0, 0, 200], [0, 0, 0], "LAN");
+        p.id = 1;
+        p.shift((60.0, 50.0));
+        let d = rect(2, 20.0, 80.0, 10.0, 10.0);
+        let (q, i) = nearest_point(&d, (25.0, 50.0));
+        let g = Glue::sliding(&p, q);
+        let mut c = connector(3, (25.0, 53.0), q, Route::Ortho);
+        c.link = Some(Link { begin: Some(g), end: Some(Glue::dynamic(2, i)), ..c.link.clone().unwrap_or_default() });
+        vec![p, d, c]
+    }
+
+    #[test]
+    fn a_line_on_a_pipe_slides_and_stays_square() {
+        let ends = |v: &[Shape]| link_ends(&v[2]).unwrap_or_default();
+        let is = |a: (P, P), b: (P, P)| near(a.0, b.0) && near(a.1, b.1);
+        let mut v = on_pipe();
+        let before = seen(&v);
+        resolve(&mut v, &before);
+        assert!(is(ends(&v), ((25.0, 53.0), (25.0, 80.0))), "{:?}", ends(&v));
+        assert!(v[2].path().len() == 2 || v[2].path().iter().all(|p| (p.0 - 25.0).abs() < 1e-6));
+        // The device moves along, then below the pipe.
+        for (d, want) in [((40.0, 5.0), ((65.0, 53.0), (65.0, 85.0))), ((0.0, -70.0), ((65.0, 47.0), (65.0, 25.0)))] {
+            let before = seen(&v);
+            v[1].shift(d);
+            resolve(&mut v, &before);
+            assert!(is(ends(&v), want), "{:?}", ends(&v));
+            let l = v[2].link.clone().unwrap_or_default();
+            assert!(l.begin.is_some_and(|g| g.slide) && l.end.is_some_and(|g| g.dynamic), "still glued at both ends");
+        }
+        // The pipe moves: the line stays with the device.
+        let before = seen(&v);
+        v[0].shift((-30.0, 10.0));
+        resolve(&mut v, &before);
+        assert!(is(ends(&v), ((65.0, 57.0), (65.0, 25.0))), "{:?}", ends(&v));
+        // Beyond the end of the pipe the line stays on its last place.
+        let before = seen(&v);
+        v[1].shift((100.0, 0.0));
+        resolve(&mut v, &before);
+        let x = ends(&v).0.0;
+        assert!(x < 90.0 && x > 85.0 && (ends(&v).0.1 - 57.0).abs() < 1e-3, "{x}");
+        // Nothing left to do: it does not wander.
+        let s = seen(&v);
+        assert!(!resolve(&mut v, &s));
+        // Pulled off by hand: loose.
+        let before = seen(&v);
+        let (a, b) = ends(&v);
+        reroute(&mut v[2], (a.0, a.1 - 10.0), b, None, None);
+        resolve(&mut v, &before);
+        assert!(v[2].link.as_ref().is_some_and(|l| l.begin.is_none()));
+        // For Visio the place is a connection point.
+        let w = on_pipe();
+        let e = places_as_points(&w).unwrap_or_default();
+        assert!(e[2].link.as_ref().and_then(|l| l.begin.clone()).is_some_and(|g| !g.slide && e[0].conn_points().get(g.point).is_some_and(|p| near(*p, (25.0, 53.0)))));
+    }
+
+    #[test]
+    fn a_pipe_is_found_under_the_pointer_unless_something_lies_over_it() {
+        let v = on_pipe();
+        assert_eq!(pipe_at(&v, (80.0, 54.0), 2.0, &[]).map(|s| s.id), Some(1));
+        assert!(pipe_at(&v, (80.0, 60.0), 2.0, &[]).is_none());
+        let mut w = v.clone();
+        w.push(rect(9, 75.0, 45.0, 10.0, 10.0));
+        assert!(pipe_at(&w, (80.0, 50.0), 2.0, &[]).is_none());
     }
 
     #[test]

@@ -60,7 +60,7 @@ mod dbwrite;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::emf;
-pub use cadcraft_shapes::formula;
+pub use cadcraft_shapes::{form, formula};
 pub use cadcraft_shapes::frames;
 pub use cadcraft_shapes::head;
 pub use cadcraft_shapes::certs;
@@ -854,6 +854,7 @@ impl ShapeApp {
         if let Some(id) = clicked {
             self.run(&id);
         }
+        crate::form::tidy(&mut self.shapes);
         self.glue_frame();
         self.dim_frame();
         self.master_page_grow();

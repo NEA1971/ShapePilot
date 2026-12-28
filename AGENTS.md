@@ -106,5 +106,10 @@ and order; requirements per version live outside this repository.
   Settings are only under File, snapping only in the status bar and the settings; do not double commands in the ribbon. The CAD interface
   (CADCraft) counts as a program of its own: ShapePilot starts it and closes, there is no way back from it. "Offset" is gone
   (`cad.parallel` does it), `ops.trim` is called Zerschneiden / Split.
+- Yellow handles, pipe (1.22.17): `crates/shapes/src/form.rs` (`Shape::form`; `grips`/`drag_grip` read the measures from the shape as it is,
+  nothing is stored beside it; `tidy` draws pipes anew after a change of size or colour, each frame before gluing). `Glue::slide` is a
+  connector end that slides along a pipe (`at` is its last place, kept by `glue::resolve`). `Shape::controls` with HANDLE formulas are
+  something else and stay. Straight gradients are cut along their colours (`cut_at` in `format.rs`). The masters in `pictos::TO_BASIC`
+  keep their `sp.arch.` ids; the rest of the old architecture stencil goes in 1.22.19.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.
