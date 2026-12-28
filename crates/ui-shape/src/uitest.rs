@@ -1443,3 +1443,40 @@ fn a_pipe_and_its_line_survive_visio_and_drawio() {
         }
     }
 }
+
+#[test]
+fn a_floor_plan_is_drawn_in_scale_and_doors_go_into_walls() {
+    let mut h = H::new();
+    h.app.toggles.remove("snap.enabled");
+    h.app.page.scale = (1.0, 50.0);
+    let arch = crate::stencil::builtin(false)[5].clone();
+    let m = |id: &str| arch.masters.iter().find(|m| m.id == format!("sp.plan.{id}")).cloned().unwrap_or_else(|| panic!("{id}"));
+    h.app.place_master(&m("wall_inner"), (100.0, 100.0));
+    h.frame(vec![]);
+    assert!((h.app.shapes[0].w - 80.0).abs() < 1e-6, "4 m at 1:50");
+    // Its end dragged up: longer and turned.
+    drag_mm(&mut h, (140.0, 100.0), (150.0, 150.0));
+    let w = h.app.shapes[0].clone();
+    assert!((w.w - 90.0f64.hypot(50.0)).abs() < 0.3 && (w.angle - 50.0f64.atan2(90.0).to_degrees()).abs() < 0.3, "{} {}", w.w, w.angle);
+    h.app.undo();
+    h.app.place_master(&m("door"), (100.0, 130.0));
+    h.frame(vec![]);
+    assert!((h.app.shapes[1].w - 20.0).abs() < 1e-6 && h.app.shapes[0].children.len() == 1);
+    // Taken at the leaf, dropped on the wall.
+    let leaf = h.app.shapes[1].members()[0].pin;
+    drag_mm(&mut h, leaf, (leaf.0 + 5.0, leaf.1 - 29.5));
+    assert!(h.app.shapes[1].plan.as_ref().is_some_and(|p| p.sits.is_some()), "{:?}", h.app.shapes[1].pin);
+    assert_eq!(h.app.shapes[0].children.len(), 2);
+    // Its handle turns it to the other side.
+    h.app.sel = vec![h.app.shapes[1].id];
+    let g = h.app.shapes[1].grips()[0].1;
+    drag_mm(&mut h, g, (115.0, 85.0));
+    assert!(h.app.shapes[1].plan.as_ref().is_some_and(|p| p.right && p.out));
+    h.app.undo();
+    h.frame(vec![]);
+    assert!(h.app.shapes[1].plan.as_ref().is_some_and(|p| !p.right && !p.out && p.sits.is_some()));
+    // A page of 1:1 has no room for buildings.
+    h.app.page.scale = (1.0, 1.0);
+    h.app.place_master(&m("table"), (60.0, 40.0));
+    assert!((h.app.shapes[2].w - 16.0).abs() < 1e-6);
+}

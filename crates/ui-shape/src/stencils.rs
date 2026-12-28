@@ -518,6 +518,14 @@ impl ShapeApp {
         self.finish_text_edit();
         self.remember();
         let mut s = m.instance(at);
+        if s.plan.is_some() && !self.editing_master() {
+            let scale = self.page_scale();
+            crate::plan::at_scale(&mut s, scale);
+            // A page of 1:1 has no room for buildings.
+            if crate::plan::scale_for(scale) != scale {
+                self.set_status(self.t("plan.no_scale"));
+            }
+        }
         let mut next = self.next_id + 1;
         s.renumber(&mut next);
         self.next_id = next - 1;

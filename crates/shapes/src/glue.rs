@@ -886,6 +886,10 @@ pub fn hangs_on(shapes: &[Shape], a: u64, b: u64) -> bool {
 /// Where shape `s` sits with its connection points on points of other shapes (not connectors,
 /// not in `skip`, not hanging on `s`).
 pub fn sticks_for(s: &Shape, shapes: &[Shape], skip: &[u64]) -> Vec<Stick> {
+    // Walls meet, but one does not drag or turn the others along.
+    if s.plan.is_some() {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     for (own, p) in s.conn_points().into_iter().enumerate() {
         for c in shapes.iter().rev().filter(|c| c.id != s.id && c.link.is_none() && !skip.contains(&c.id)) {
@@ -912,6 +916,8 @@ pub fn followers(shapes: &[Shape], ids: &[u64]) -> Vec<u64> {
         set.extend(more);
     }
     let inside = crate::rack::built_in(shapes, &set);
+    set.extend(inside);
+    let inside = crate::plan::built_in(shapes, &set);
     set.extend(inside);
     let links: Vec<u64> = shapes
         .iter()

@@ -807,6 +807,13 @@ impl ShapeApp {
                 }
                 ObjDrag::Grip { id, grip, orig } => {
                     let at = if mods.alt { raw } else { cursor.or(raw) };
+                    // A wall like a line: Ortho and Polar hold its direction, Shift 45° steps.
+                    let from = orig.iter().find(|s| s.id == id).and_then(|s| s.wall_other_end(grip));
+                    let at = match (from, at) {
+                        (Some(f), Some(p)) if mods.shift => Some(constrain(Kind::Line, f, p)),
+                        (Some(f), Some(p)) => Some(self.keep_direction(f, p)),
+                        _ => at,
+                    };
                     if let Some(p) = at
                         && let Some(s) = self.shapes.iter_mut().find(|s| s.id == id)
                     {
@@ -1523,7 +1530,8 @@ impl ShapeApp {
         }
         // A master dragged over the page: its outline where it would land.
         if let (Some(m), Some(c)) = (&self.drop_hover, self.canvas.cursor) {
-            let s = m.instance(p64(c));
+            let mut s = m.instance(p64(c));
+            crate::plan::at_scale(&mut s, self.page_scale());
             let mut pts: Vec<Pos2> = if s.is_open() { s.outline().into_iter().map(to).collect() } else { s.corners().iter().map(|p| to(*p)).collect() };
             if !s.is_open() && let Some(f) = pts.first().copied() {
                 pts.push(f);

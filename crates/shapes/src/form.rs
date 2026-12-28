@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::shapes::{Kind, P, Shape};
-use crate::style::{BLACK, GradKind, GradStop, Gradient, Rgb, Style, WHITE};
+use crate::style::{BLACK, GradKind, GradStop, Gradient, Rgb, Style, WHITE, mix};
 
 /// What kind of changeable form a shape has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +34,14 @@ pub enum Grip {
     Label,
     /// Pulls a line out of a pipe (does not change the pipe).
     Tap,
+    /// The beginning of a wall ([`Grip::Length`] is its end).
+    Start,
+    /// To which side a door opens, which way stairs go.
+    Swing,
+    /// How far a block goes back; a second direction of it; the wall of a tube.
+    Depth,
+    Rise,
+    Wall,
 }
 
 impl Grip {
@@ -45,6 +53,10 @@ impl Grip {
             Grip::Head => "form.head",
             Grip::Label => "form.label",
             Grip::Tap => "form.tap",
+            Grip::Start => "form.length",
+            Grip::Swing => "form.swing",
+            Grip::Depth | Grip::Rise => "form.depth",
+            Grip::Wall => "form.wall",
         }
     }
 }
@@ -153,7 +165,7 @@ impl Arrow {
                 self.half = (p.1 - self.y).abs().max(LEAST / 2.0);
                 self.shaft = self.shaft.min(self.half);
             }
-            Grip::Label | Grip::Tap => {}
+            _ => {}
         }
     }
 }
@@ -231,11 +243,6 @@ fn pipe_members(w: f64, h: f64, right: bool, look: &Style) -> Vec<Shape> {
         m.conn = Some(Vec::new());
     }
     vec![body, hole]
-}
-
-fn mix(a: Rgb, b: Rgb, part: f64) -> Rgb {
-    let f = |x: u8, y: u8| (f64::from(x) + (f64::from(y) - f64::from(x)) * part).round().clamp(0.0, 255.0) as u8;
-    [f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2])]
 }
 
 /// Light and shade of a pipe from the fill colour of its body; whether anything changed.
@@ -319,22 +326,22 @@ impl Shape {
 
     /// The yellow handles of its form, on the page.
     pub fn grips(&self) -> Vec<(Grip, P)> {
-        let Some(f) = self.form else { return Vec::new() };
-        let mut v: Vec<(Grip, P)> = Vec::new();
+        let mut v = self.plan_grips();
+        v.extend(self.solid_grips());
         if let Some(a) = Arrow::read(self) {
             v.extend(a.grips().map(|(g, p)| (g, self.to_page(p))));
         }
-        if f == Form::Pipe && self.is_pipe() {
+        if self.is_pipe() {
             v.push((Grip::Tap, self.to_page((self.pipe_reach() * 0.6, 0.0))));
         }
-        if matches!(f, Form::Label | Form::Pipe) && !self.text.trim().is_empty() {
+        if matches!(self.form, Some(Form::Label | Form::Pipe)) && !self.text.trim().is_empty() {
             v.push((Grip::Label, self.text_frame().c));
         }
         let (size, text) = (self.lock.width || self.lock.height, self.lock.text);
         v.retain(|(g, _)| match g {
-            Grip::Length | Grip::Shaft | Grip::Head => !size,
             Grip::Label => !text,
             Grip::Tap => true,
+            _ => !size,
         });
         v
     }
@@ -348,6 +355,8 @@ impl Shape {
                 self.set_text_frame(&f);
             }
             Grip::Tap => {}
+            _ if self.plan.is_some() => self.drag_plan(g, p),
+            _ if self.solid.is_some() => self.drag_solid(g, p),
             _ => {
                 let Some(mut a) = Arrow::read(self) else { return };
                 a.drag(g, self.to_local(p));

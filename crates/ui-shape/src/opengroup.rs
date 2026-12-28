@@ -163,7 +163,7 @@ impl ShapeApp {
             return false;
         }
         // Drawn from its values: changes to its members would be gone at once.
-        if self.shapes.iter().any(|s| s.id == id && (s.card.is_some() || s.is_pipe())) {
+        if self.shapes.iter().any(|s| s.id == id && (s.card.is_some() || s.solid.is_some() || s.is_pipe() || s.plan.as_ref().is_some_and(|p| p.what != crate::plan::What::Object))) {
             if explicit {
                 self.set_status(self.t("grp.drawn"));
             }

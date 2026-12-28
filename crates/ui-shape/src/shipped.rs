@@ -17,8 +17,11 @@ use egui::RichText;
 use crate::{ShapeApp, tr};
 
 /// Names of the shipped stencils (in the order of the files up to 1.9.8), German and English.
-pub(crate) const NAMES_DE: [&str; 6] = ["Standardformen", "Flussdiagramm", "Netzwerk", "SCADA und Leittechnik", "Kommunikation und Sicherheit", "Architektur und Blöcke"];
-pub(crate) const NAMES_EN: [&str; 6] = ["Basic Shapes", "Flowchart", "Network", "SCADA and control", "Communication and security", "Architecture and blocks"];
+pub(crate) const NAMES_DE: [&str; 6] = ["Standardformen", "Flussdiagramm", "Netzwerk", "SCADA und Leittechnik", "Kommunikation und Sicherheit", "Architektur"];
+pub(crate) const NAMES_EN: [&str; 6] = ["Basic Shapes", "Flowchart", "Network", "SCADA and control", "Communication and security", "Architecture"];
+
+/// Shipped stencils there are no more, by language: a copy the user did not change goes too.
+const RETIRED: [(&str, &str); 2] = [("de", "Architektur und Blöcke"), ("en", "Architecture and blocks")];
 
 /// The note of what was copied, in the stencil folder.
 const NOTE: &str = ".shapepilot-shipped";
@@ -91,6 +94,15 @@ pub(crate) fn deploy(from: &Path, dir: &Path, lang: &str, restore: bool) -> Vec<
     if first && any_before && !restore {
         // Another language was copied before: this one only on request.
         return asks;
+    }
+    for (_, name) in RETIRED.iter().filter(|r| r.0 == lang) {
+        let file = format!("{name}.{}", crate::stencil::EXT);
+        let key = format!("{lang}/{file}");
+        let target = dir.join(&file);
+        let ours = note.iter().any(|n| n.0 == key && std::fs::read(&target).is_ok_and(|b| hash(&b) == n.1));
+        if ours && std::fs::remove_file(&target).is_ok() {
+            note.retain(|n| n.0 != key);
+        }
     }
     for src in files {
         let Some(name) = src.file_name().map(|n| n.to_string_lossy().to_string()) else { continue };
@@ -240,6 +252,34 @@ impl ShapeApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stencil_that_is_no_longer_shipped_goes_unless_it_was_changed() {
+        let base = std::env::temp_dir().join(format!("sp-retired-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (from, dir) = (base.join("from"), base.join("to"));
+        let _ = std::fs::create_dir_all(&from);
+        let old = format!("Architektur und Blöcke.{}", crate::stencil::EXT);
+        let _ = std::fs::write(from.join(&old), b"old");
+        deploy(&from, &dir, "de", false);
+        let new = format!("Architektur.{}", crate::stencil::EXT);
+        let copy = || {
+            let _ = std::fs::write(dir.join(&old), b"old");
+            let mut n = read_note(&dir);
+            set_note(&mut n, &format!("de/{old}"), hash(b"old"));
+            write_note(&dir, &n);
+        };
+        let _ = std::fs::remove_file(from.join(&old));
+        let _ = std::fs::write(from.join(&new), b"new");
+        copy();
+        deploy(&from, &dir, "de", false);
+        assert!(!dir.join(&old).exists() && dir.join(&new).exists());
+        copy();
+        let _ = std::fs::write(dir.join(&old), b"mine");
+        deploy(&from, &dir, "de", false);
+        assert!(dir.join(&old).exists(), "changed by the user: it stays");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn shipped_stencils_are_copied_kept_and_asked_about() {

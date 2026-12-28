@@ -266,66 +266,11 @@ fn labelled(w: f64, h: f64, style: Style, text: &str) -> Shape {
     s
 }
 
-/// The masters that go from the architecture stencil to the basic shapes (their ids stay).
-pub const TO_BASIC: [&str; 3] = ["legend", "frame", "system_label"];
-
-/// The helpers of the architecture stencil and [`TO_BASIC`]: (id, name, shape).
-pub fn architecture(english: bool) -> Vec<(&'static str, &'static str, Shape)> {
+/// Legend, labelled frame and system label of the basic shapes: (id, name, shape).
+pub fn helpers(english: bool) -> Vec<(&'static str, &'static str, Shape)> {
     let t = |de: &'static str, en: &'static str| if english { en } else { de };
     let outline = Style { fill: Some(WHITE), line: Some(TEAL), line_w: 0.35, ..Style::default() };
     let mut v = Vec::new();
-    // A layer: wide band, text on the left.
-    let mut layer = labelled(120.0, 15.0, Style { fill: Some(LIGHT), ..outline.clone() }, t("Ebene", "Layer"));
-    layer.style.text.halign = HAlign::Left;
-    layer.style.text.margin = 3.0;
-    v.push(("layer", t("Ebene/Schicht", "Layer"), layer));
-    // A system block with a head.
-    let body = labelled(40.0, 25.0, outline.clone(), "");
-    let mut head = Shape::from_drag(0, Kind::Rect, (-20.0, 6.5), (20.0, 12.5));
-    head.style = Style { fill: Some(TEAL), line: Some(TEAL), line_w: 0.35, ..Style::default() };
-    head.style.text.bold = true;
-    head.style.text.color = WHITE;
-    head.style.text.size_pt = 9.0;
-    head.text = t("System", "System").into();
-    v.push(("block", t("Systemblock mit Kopfzeile", "System block with head"), Shape::group(0, vec![body, head])));
-    // A box in three dimensions.
-    let mut front = Shape::from_drag(0, Kind::Rect, (-12.0, -10.0), (8.0, 6.0));
-    front.style = Style { fill: Some(TEAL), line: Some(WHITE), line_w: 0.25, ..Style::default() };
-    let mut top = Shape::poly(0, &[(-12.0, 6.0), (8.0, 6.0), (12.0, 10.0), (-8.0, 10.0)], true);
-    top.style = Style { fill: Some([130, 200, 218]), ..front.style.clone() };
-    let mut side = Shape::poly(0, &[(8.0, -10.0), (12.0, -6.0), (12.0, 10.0), (8.0, 6.0)], true);
-    side.style = Style { fill: Some([50, 135, 160]), ..front.style.clone() };
-    v.push(("box3d", t("3D-Kasten", "3D box"), Shape::group(0, vec![front, top, side])));
-    // A cylinder.
-    let mut body = vec![(-10.0, 9.0)];
-    body.extend(arc((0.0, -9.0), 10.0, 3.0, 180.0, 360.0));
-    body.push((10.0, 9.0));
-    body.extend(arc((0.0, 9.0), 10.0, 3.0, 0.0, -180.0));
-    let mut cyl = Shape::poly(0, &body, true);
-    cyl.style = Style { fill: Some(TEAL), line: Some(WHITE), line_w: 0.25, ..Style::default() };
-    let mut lid = Shape::from_drag(0, Kind::Ellipse, (-10.0, 6.0), (10.0, 12.0));
-    lid.style = Style { fill: Some([130, 200, 218]), ..cyl.style.clone() };
-    v.push(("cylinder", t("Zylinder", "Cylinder"), Shape::group(0, vec![cyl, lid])));
-    // A site or building.
-    let mut house = Shape::poly(0, &[(-12.0, -10.0), (12.0, -10.0), (12.0, 4.0), (0.0, 12.0), (-12.0, 4.0)], true);
-    house.style = Style { line_w: 0.5, ..outline.clone() };
-    house.text = t("Standort", "Site").into();
-    v.push(("site", t("Standort/Gebäude", "Site/building"), house));
-    // A zone, dashed, text top left.
-    let mut zone = labelled(60.0, 40.0, Style { fill: None, dash: Dash::Dashed, radius: 2.0, ..outline.clone() }, t("Bereich", "Zone"));
-    zone.style.text.halign = HAlign::Left;
-    zone.style.text.valign = VAlign::Top;
-    zone.style.text.size_pt = 8.0;
-    v.push(("zone", t("Zone/Bereich", "Zone/area"), zone));
-    // A redundant pair.
-    let ring = labelled(42.0, 16.0, Style { fill: None, dash: Dash::Dashed, radius: 1.0, ..outline.clone() }, "");
-    let mut a = Shape::from_drag(0, Kind::Rect, (-19.0, -6.0), (-1.0, 6.0));
-    a.style = Style { radius: 1.0, ..outline.clone() };
-    a.text = "A".into();
-    let mut b = a.clone();
-    b.shift((20.0, 0.0));
-    b.text = "B".into();
-    v.push(("pair", t("Redundanzpaar (A/B)", "Redundant pair (A/B)"), Shape::group(0, vec![ring, a, b])));
     // A legend.
     let mut members = vec![labelled(50.0, 30.0, outline.clone(), "")];
     members.push(text_part((0.0, 11.0), 9.0, t("Legende", "Legend"), TEAL));
@@ -371,6 +316,6 @@ mod tests {
                 assert_eq!(t.conn_points().len(), 28, "{id}");
             }
         }
-        assert_eq!(architecture(false).len(), architecture(true).len());
+        assert_eq!(helpers(false).len(), helpers(true).len());
     }
 }

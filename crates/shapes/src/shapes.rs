@@ -166,6 +166,12 @@ pub struct Shape {
     /// The shape data field that is its text: both change together (1.22.18).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_field: Option<String>,
+    /// Part of a floor plan: a wall, an opening in one, stairs or an object in real size (1.22.19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<crate::plan::Plan>,
+    /// A block that looks solid (1.22.19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solid: Option<crate::solid::Solid>,
 }
 
 /// How a control handle may be dragged.
@@ -567,6 +573,8 @@ impl Shape {
                 card: None,
                 unit: None,
                 text_field: None,
+                plan: None,
+                solid: None,
             },
         }
     }
@@ -621,6 +629,8 @@ impl Shape {
                 card: None,
                 unit: None,
                 text_field: None,
+                plan: None,
+                solid: None,
         }
     }
 
@@ -843,7 +853,8 @@ impl Shape {
             self.style.line = None;
             let was = self.children.first().and_then(|c| c.style.line);
             // Of a cabinet or device only the front panel, not its ports and lines.
-            let n = if self.unit.is_some() { 1 } else { usize::MAX };
+            // What is drawn from the look of its first member takes only that.
+            let n = if self.unit.is_some() || self.solid.is_some() || self.reaches_out() { 1 } else { usize::MAX };
             for c in self.children.iter_mut().take(n) {
                 // A shadow belongs to the shape it was set on: the group's lies under all members.
                 let own = c.style.shadow.clone();
@@ -853,6 +864,8 @@ impl Shape {
             // A pipe has its light and shade from its colour.
             self.tidy_pipe();
             self.card_restyled(was);
+            self.tidy_solid();
+            self.tidy_opening();
         }
     }
 
@@ -895,6 +908,13 @@ impl Shape {
         }
         if let Some(d) = &mut self.dim {
             d.flip(horizontal);
+        }
+        if let Some(p) = &mut self.plan {
+            if horizontal {
+                p.right = !p.right;
+            } else {
+                p.out = !p.out;
+            }
         }
         for c in &mut self.children {
             c.flip(horizontal, (0.0, 0.0));
@@ -1240,7 +1260,10 @@ impl Shape {
 
     /// Axis-aligned bounds (x0, y0, x1, y1).
     pub fn bounds(&self) -> (f64, f64, f64, f64) {
-        let o = self.outline();
+        let mut o = self.outline();
+        if self.reaches_out() {
+            o.extend(self.members().iter().flat_map(Shape::outline));
+        }
         o.iter().fold((f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)))
     }
 
@@ -1268,7 +1291,7 @@ impl Shape {
             Kind::Group => {
                 let l = self.to_local(p);
                 let in_box = l.0.abs() <= self.w / 2.0 + tol && l.1.abs() <= self.h / 2.0 + tol;
-                in_box && (!self.text.trim().is_empty() || self.members().iter().any(|m| m.hit(p, tol)))
+                (in_box || self.reaches_out()) && (!self.text.trim().is_empty() && in_box || self.members().iter().any(|m| m.hit(p, tol)))
             }
             Kind::Poly | Kind::Arc if self.is_open() || (!self.style.filled() && self.text.trim().is_empty()) => {
                 self.segments().iter().any(|(a, b)| seg_dist(p, *a, *b) <= tol)
@@ -1697,6 +1720,12 @@ impl Shape {
         }
         if let Some(u) = &mut self.unit {
             u.sanitize();
+        }
+        if let Some(p) = &mut self.plan {
+            p.sanitize();
+        }
+        if let Some(b) = &mut self.solid {
+            b.sanitize();
         }
         let fin = |v: f64| if v.is_finite() { v.clamp(-1e9, 1e9) } else { 0.0 };
         self.pin = (fin(self.pin.0), fin(self.pin.1));

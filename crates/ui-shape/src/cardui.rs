@@ -7,7 +7,7 @@ use egui::{RichText, Ui, vec2};
 use crate::card::{TAG_CHARS, Values};
 use crate::shapes::Shape;
 use crate::style::{self, Rgb};
-use crate::{ShapeApp, card, label, rack, tr};
+use crate::{ShapeApp, card, label, plan, rack, solid, tr};
 
 /// The window "Org-Box": the boxes it is for, their values at first and as changed.
 #[derive(Clone)]
@@ -25,6 +25,7 @@ pub(crate) struct CardUi {
     pub page: Option<(usize, bool)>,
     racks: rack::Seen,
     labels: label::Seen,
+    plans: plan::Seen,
 }
 
 /// What differs between `was` and `now` goes into `to`.
@@ -167,6 +168,12 @@ impl ShapeApp {
         }
     }
 
+    /// The page's scale as a number: 100 for 1:100.
+    pub(crate) fn page_scale(&self) -> f64 {
+        let r = self.dim_env().ratio;
+        if r > 0.0 { 1.0 / r } else { 1.0 }
+    }
+
     /// After each frame, before gluing: texts and their fields, boxes, devices in cabinets.
     pub(crate) fn drawn_frame(&mut self) {
         let here = (self.current, self.editing_master());
@@ -175,11 +182,15 @@ impl ShapeApp {
             self.cards.page = Some(here);
             self.cards.racks = rack::seen(&self.shapes);
             self.cards.labels.clear();
+            self.cards.plans = plan::seen(&self.shapes);
         }
         let editing = self.text_edit.as_ref().map(|t| t.0);
         label::follow(&mut self.shapes, &mut self.cards.labels, editing);
         card::tidy(&mut self.shapes);
+        solid::tidy(&mut self.shapes);
         rack::follow(&mut self.shapes, &mut self.cards.racks);
+        let scale = self.page_scale();
+        plan::follow(&mut self.shapes, &mut self.cards.plans, scale);
         // Values from a table or a report change on other pages too.
         let current = self.current;
         for (i, p) in self.pages.iter_mut().enumerate() {

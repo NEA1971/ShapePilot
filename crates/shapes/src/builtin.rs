@@ -250,8 +250,8 @@ fn slider(english: bool) -> Shape {
 /// The built-in stencils: basic shapes and flowchart, named in German or English.
 pub fn builtin(english: bool) -> Vec<Stencil> {
     let t = |de: &'static str, en: &'static str| if english { en } else { de };
-    let arch_masters: Vec<Master> = crate::pictos::architecture(english).into_iter().map(|(id, name, s)| master(&format!("sp.arch.{id}"), name, s)).collect();
-    let to_basic = |m: &Master| crate::pictos::TO_BASIC.iter().any(|id| m.id.strip_prefix("sp.arch.") == Some(id));
+    // Their ids are from the old architecture stencil.
+    let helpers = crate::pictos::helpers(english).into_iter().map(|(id, name, s)| master(&format!("sp.arch.{id}"), name, s));
     let basic = Stencil {
         name: t("Standardformen", "Basic Shapes").into(),
         masters: vec![
@@ -279,7 +279,7 @@ pub fn builtin(english: bool) -> Vec<Stencil> {
             master("sp.basic.slider", t("Wertregler", "Value slider"), slider(english)),
         ]
         .into_iter()
-        .chain(arch_masters.iter().filter(|m| to_basic(m)).cloned())
+        .chain(helpers)
         .collect(),
     };
     let doc = {
@@ -335,8 +335,8 @@ pub fn builtin(english: bool) -> Vec<Stencil> {
     let comm_masters = tiles("comm", crate::pictos::COMMUNICATION);
     let comm = Stencil { name: t("Kommunikation und Sicherheit", "Communication and security").into(), masters: comm_masters };
     let arch = Stencil {
-        name: t("Architektur und Blöcke", "Architecture and blocks").into(),
-        masters: arch_masters.iter().filter(|m| !to_basic(m)).cloned().collect(),
+        name: t("Architektur", "Architecture").into(),
+        masters: crate::plan::stencil(english).into_iter().map(|(id, name, s)| master(&format!("sp.plan.{id}"), name, s)).collect(),
     };
     let org = Stencil {
         name: t("Org-Charts", "Org charts").into(),
@@ -354,6 +354,10 @@ pub fn builtin(english: bool) -> Vec<Stencil> {
         name: t("19-Zoll-Shapes", "19-inch shapes").into(),
         masters: crate::rack::stencil(english).into_iter().map(|(id, name, s)| master(&format!("sp.rack.{id}"), name, s)).collect(),
     };
-    vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english), org, rack]
+    let solid = Stencil {
+        name: t("3D-Blöcke", "3D blocks").into(),
+        masters: crate::solid::stencil(english).into_iter().map(|(id, name, s)| master(&format!("sp.solid.{id}"), name, s)).collect(),
+    };
+    vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english), org, rack, solid]
 }
 

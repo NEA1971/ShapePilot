@@ -231,7 +231,7 @@ fn members(kind: Card, v: &Values, (w, h): P, body: &Style, text: &crate::style:
     out
 }
 
-fn same(a: &[Shape], b: &[Shape]) -> bool {
+pub(crate) fn same(a: &[Shape], b: &[Shape]) -> bool {
     let near = |a: P, b: P| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| near(a.pin, b.pin) && near((a.w, a.h), (b.w, b.h)) && a.text == b.text && a.style == b.style)
 }

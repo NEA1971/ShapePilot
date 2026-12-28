@@ -109,12 +109,16 @@ and order; requirements per version live outside this repository.
 - Yellow handles, pipe (1.22.17): `crates/shapes/src/form.rs` (`Shape::form`; `grips`/`drag_grip` read the measures from the shape as it is,
   nothing is stored beside it; `tidy` draws pipes anew after a change of size or colour, each frame before gluing). `Glue::slide` is a
   connector end that slides along a pipe (`at` is its last place, kept by `glue::resolve`). `Shape::controls` with HANDLE formulas are
-  something else and stay. Straight gradients are cut along their colours (`cut_at` in `format.rs`). The masters in `pictos::TO_BASIC`
-  keep their `sp.arch.` ids; the rest of the old architecture stencil goes in 1.22.19.
+  something else and stay. Straight gradients are cut along their colours (`cut_at` in `format.rs`). The masters of `pictos::helpers`
+  keep their `sp.arch.` ids.
 - Org charts and 19-inch (1.22.18): `crates/shapes/src/card.rs` (`Shape::card`; the shape data is the only place of the values, `tidy` draws the
   members from it), `rack.rs` (`Shape::unit`; `follow` puts devices onto free height units, moves them with the cabinet, reads "Höhe in HE"
   and fills the position), `label.rs` (`Shape::text_field`: text and one field follow each other) and `crates/ui-shape/src/cardui.rs` (window,
   `drawn_frame` before gluing). The four `format.*` property commands are only in the context menu; the ribbon has `window.props`.
   Changing locks in the sidebar asks for the protection password like the window.
+- Floor plans and blocks (1.22.19): `crates/shapes/src/plan.rs` (`Shape::plan`; masters are drawn at 1:100, `at_scale` brings them to the page's
+  scale when placed; the box of an opening is the opening in the wall, leaves reach out of it; `follow` puts openings into walls, cuts the
+  walls and closes corners) and `solid.rs` (`Shape::solid`, faces from the size, a depth and one fill colour). The look of both is that of
+  the first member. A stencil no longer shipped goes into `shipped::RETIRED`.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

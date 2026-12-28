@@ -13,7 +13,8 @@ ShapePilot bringt diese Schablonen mit:
 | Netzwerk | Server, Arbeitsplätze, Switch, Router, Firewall, WLAN, Speicher, Rack, IP-Telefon, IP-Kamera und mehr, Netzwerkbalken als Rohr |
 | Kommunikation und Sicherheit | Sprechstellen, Notruf, Telefon, Lautsprecher, Kamera, Funk, Brandmelder, Zutrittskontrolle, Türsteuerung |
 | SCADA und Leittechnik | Bedienplatz, Leitwarte, SCADA- und Archiv-Server, Gateway, Zeitserver, SPS, RTU, Schaltschrank, Feldgeräte |
-| Architektur und Blöcke | Ebenen, Systemblöcke, Zonen, Standorte, Redundanzpaar, 3D-Kasten, Zylinder |
+| Architektur | Wände, Fenster, Türen, Treppe, Aufzug, Stützen, Sanitärobjekte, Tisch und Stuhl in wirklicher Größe |
+| 3D-Blöcke | Würfel, Platte, Zylinder, Rohr, Kegel, Pyramide, Prisma, Kugel |
 | Org-Charts | vier Org-Boxen mit Titel, Name, Abteilung und Tags |
 | 19-Zoll-Shapes | Schränke mit 21 und 42 HE, Switches, Patchpanels, Server, Blind-Panel, KVM-Konsole |
 | Rahmen und Zeichnungsköpfe | Rahmen nach ISO 5457, Druckrand, Zeichnungskopf einfach und nach ISO 7200 (Kapitel 10) |
@@ -157,3 +158,32 @@ Gezählt wird von unten, HE 1 ist die unterste. Löschst du einen Schrank, bleib
 ### Bezeichnung und Datenfelder
 
 Der Text auf einem Schrank oder Gerät ist sein Datenfeld **Bezeichnung**: Änderst du das eine, ändert sich das andere. Mit der gelben Raute verschiebst du ihn. Weitere Felder sind schon angelegt: Hersteller, Typ, Seriennummer, Höhe in HE, Position im Schrank und Bemerkung, bei Switch und Server IP-Adresse und Leistung, bei Switch und Patchpanel die Portanzahl, beim Schrank der Standort. Die **Position im Schrank** füllt ShapePilot selbst aus. Änderst du **Höhe in HE**, ändert sich die Höhe des Geräts oder Schranks. Ein Bericht (Kapitel 12) macht aus den Feldern eine Geräteliste.
+
+## Grundrisse zeichnen
+
+Die Shapes der Schablone **Architektur** haben wirkliche Maße. Wie groß sie auf dem Papier werden, bestimmt der Maßstab der Seite: Eine Tür von 1 m ist bei 1:100 10 mm breit, bei 1:50 20 mm. Stelle den Maßstab deshalb zuerst ein (**Format › Seite einrichten › Maßstab**, Kapitel 9). Auf einer Seite ohne Gebäudemaßstab, also größer als 1:10, zeichnet ShapePilot in 1:100 und sagt das in der Statuszeile.
+
+Änderst du den Maßstab später, bleiben die gezeichneten Shapes auf dem Papier, wie sie sind.
+
+### So geht's: einen Raum zeichnen
+
+1. Ziehe **Wand außen** oder **Wand innen** auf die Seite.
+2. Ziehe an der gelben Raute am Ende der Wand. Wie bei einer Linie änderst du damit Länge und Richtung; [Umschalt] hält 45°-Schritte, Ortho ([F8]) waagerecht und senkrecht.
+3. Setze die nächste Wand mit ihrem Ende an das Ende der ersten. Die Ecke schließt sich von selbst.
+4. Die Wandstärke änderst du mit den weißen Griffen an den Längsseiten oder in **Größe und Position**.
+
+### Türen und Fenster einsetzen
+
+1. Ziehe eine Tür oder ein Fenster auf eine Wand. Das Shape dreht sich in ihre Richtung, übernimmt ihre Stärke, und die Wand öffnet sich an dieser Stelle.
+2. Mit der gelben Raute am Türblatt wechselst du den Anschlag und die Seite, zu der die Tür aufgeht.
+3. Die Breite änderst du mit den weißen Griffen links und rechts.
+
+Verschiebst oder drehst du die Wand, gehen Türen und Fenster mit. Machst du sie länger oder kürzer, bleiben sie an ihrem Platz. Ziehst du sie heraus, schließt sich die Wand wieder.
+
+### Treppe und Einrichtung
+
+Die **Treppe** bekommt beim Verlängern von selbst mehr Stufen von etwa 27 cm. Ihre gelbe Raute dreht die Laufrichtung um. Aufzug, Stützen, Toilette, Urinal, Waschbecken, Dusche, Tisch und Stuhl sind in üblichen Größen gezeichnet und lassen sich frei anpassen.
+
+## 3D-Blöcke
+
+Die Shapes der Schablone **3D-Blöcke** haben eine einzige Füllfarbe; helle und dunkle Seiten berechnet ShapePilot daraus. Mit den gelben Griffen änderst du die Tiefe, beim Zylinder, Kegel und Rohr die Neigung der runden Fläche, beim Rohr auch die Wandstärke. Größe, Linie und Text änderst du wie bei jedem Shape.

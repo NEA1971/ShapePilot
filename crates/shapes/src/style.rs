@@ -663,6 +663,12 @@ impl Gradient {
     }
 }
 
+/// `part` of the way from colour `a` to colour `b`.
+pub fn mix(a: Rgb, b: Rgb, part: f64) -> Rgb {
+    let f = |x: u8, y: u8| (f64::from(x) + (f64::from(y) - f64::from(x)) * part).round().clamp(0.0, 255.0) as u8;
+    [f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2])]
+}
+
 /// Colour as `#RRGGBB`.
 pub fn to_hex(c: Rgb) -> String {
     format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
