@@ -571,6 +571,7 @@ impl ShapeApp {
     /// Put a drawing into the interface.
     pub(crate) fn load_drawing(&mut self, mut d: Drawing, path: Option<PathBuf>) {
         self.finish_text_edit();
+        self.cards = Default::default();
         self.files.imported = None;
         self.files.view_label = None;
         self.files.view_sigs.clear();

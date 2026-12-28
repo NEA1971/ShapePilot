@@ -30,6 +30,9 @@ impl ShapeApp {
         }
         ui.separator();
         let mut follow: Option<crate::rich::Hyperlink> = None;
+        if !self.sel_cards().is_empty() {
+            self.menu_cmd(ui, "shape.card", &mut chosen);
+        }
         if n == 1 {
             self.menu_cmd(ui, "edit.text", &mut chosen);
             if ui.button(tr(lang, "ctx.text_block")).clicked() {

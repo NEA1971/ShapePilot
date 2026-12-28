@@ -1225,7 +1225,7 @@ pub(crate) fn text_font(ctx: &egui::Context, fonts: &FontStore, t: &style::TextS
 }
 
 /// A colour swatch: filled, crossed out for no colour, a question mark for mixed values.
-fn swatch(ui: &mut Ui, size: egui::Vec2, c: Option<Option<Rgb>>, selected: bool) -> egui::Response {
+pub(crate) fn swatch(ui: &mut Ui, size: egui::Vec2, c: Option<Option<Rgb>>, selected: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let p = ui.painter();
     match c {
@@ -1838,6 +1838,9 @@ impl ShapeApp {
         if s.dim.is_some() {
             return self.t("kind.dim");
         }
+        if s.card.is_some() {
+            return self.t("card.window");
+        }
         self.t(match s.kind {
             Kind::Rect => "kind.rect",
             Kind::Ellipse => "kind.ellipse",
@@ -2106,6 +2109,14 @@ impl ShapeApp {
         self.fmt.all_now = self.fmt.props_all.take();
         if sel.is_empty() {
             ui.label(RichText::new(tr(lang, "fmt.nosel")).small().weak());
+            // Shapes protected against selection cannot be picked: from here they are freed.
+            let n = self.shapes.iter().filter(|s| s.lock.select).count();
+            if n > 0 {
+                ui.label(tr(lang, "lock.unpickable").replace("{n}", &n.to_string()));
+                if ui.button(tr(lang, "lock.free")).clicked() {
+                    self.run("format.protection");
+                }
+            }
             return;
         }
         // Order: Shape, Ebenen, Verbindungspunkte, Verbinder, Hyperlinks, Verhalten,

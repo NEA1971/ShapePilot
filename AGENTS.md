@@ -111,5 +111,10 @@ and order; requirements per version live outside this repository.
   connector end that slides along a pipe (`at` is its last place, kept by `glue::resolve`). `Shape::controls` with HANDLE formulas are
   something else and stay. Straight gradients are cut along their colours (`cut_at` in `format.rs`). The masters in `pictos::TO_BASIC`
   keep their `sp.arch.` ids; the rest of the old architecture stencil goes in 1.22.19.
+- Org charts and 19-inch (1.22.18): `crates/shapes/src/card.rs` (`Shape::card`; the shape data is the only place of the values, `tidy` draws the
+  members from it), `rack.rs` (`Shape::unit`; `follow` puts devices onto free height units, moves them with the cabinet, reads "Höhe in HE"
+  and fills the position), `label.rs` (`Shape::text_field`: text and one field follow each other) and `crates/ui-shape/src/cardui.rs` (window,
+  `drawn_frame` before gluing). The four `format.*` property commands are only in the context menu; the ribbon has `window.props`.
+  Changing locks in the sidebar asks for the protection password like the window.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

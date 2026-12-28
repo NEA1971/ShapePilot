@@ -1271,6 +1271,11 @@ impl ShapeApp {
             self.set_status(self.t("lock.no_text"));
             return;
         }
+        if self.shapes.iter().any(|s| s.id == id && s.card.is_some()) {
+            self.sel = vec![id];
+            self.open_card();
+            return;
+        }
         if self.revision_cell(id) {
             self.open_versions();
             self.set_status(self.t("head.from_versions"));
@@ -1365,7 +1370,14 @@ impl ShapeApp {
             // Logo placeholders show the drawing's logo; without one a dashed box on screen. The
             // texts of a title block fit into their cells.
             let with_logo;
-            let s = if crate::frames::has_logo(s) || s.dock.is_some() {
+            let s = if (s.card.is_some() || s.unit.is_some()) && seen(s) {
+                let mut c = s.clone();
+                if self.text_edit.as_ref().is_none_or(|t| t.0 != s.id) {
+                    crate::headui::fitted(painter.ctx(), &self.fonts, &mut c);
+                }
+                with_logo = c;
+                &with_logo
+            } else if crate::frames::has_logo(s) || s.dock.is_some() {
                 let mut c = s.clone();
                 crate::head::logo_room(&mut c);
                 if self.doc.logo.is_empty() {

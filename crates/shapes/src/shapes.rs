@@ -157,6 +157,15 @@ pub struct Shape {
     /// Its form is changed with yellow handles (1.22.17).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub form: Option<crate::form::Form>,
+    /// A box of an organisation chart, drawn from its shape data (1.22.18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<crate::card::Card>,
+    /// A 19-inch cabinet or a device for one (1.22.18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<crate::rack::Unit>,
+    /// The shape data field that is its text: both change together (1.22.18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_field: Option<String>,
 }
 
 /// How a control handle may be dragged.
@@ -555,6 +564,9 @@ impl Shape {
                 dim: None,
                 corners: Vec::new(),
                 form: None,
+                card: None,
+                unit: None,
+                text_field: None,
             },
         }
     }
@@ -606,6 +618,9 @@ impl Shape {
                 dim: None,
                 corners: Vec::new(),
                 form: None,
+                card: None,
+                unit: None,
+                text_field: None,
         }
     }
 
@@ -826,7 +841,10 @@ impl Shape {
             // The group itself shows only its text.
             self.style.fill = None;
             self.style.line = None;
-            for c in &mut self.children {
+            let was = self.children.first().and_then(|c| c.style.line);
+            // Of a cabinet or device only the front panel, not its ports and lines.
+            let n = if self.unit.is_some() { 1 } else { usize::MAX };
+            for c in self.children.iter_mut().take(n) {
                 // A shadow belongs to the shape it was set on: the group's lies under all members.
                 let own = c.style.shadow.clone();
                 c.restyle(f);
@@ -834,6 +852,7 @@ impl Shape {
             }
             // A pipe has its light and shade from its colour.
             self.tidy_pipe();
+            self.card_restyled(was);
         }
     }
 
@@ -1675,6 +1694,9 @@ impl Shape {
         }
         if let Some(d) = &mut self.dim {
             d.sanitize();
+        }
+        if let Some(u) = &mut self.unit {
+            u.sanitize();
         }
         let fin = |v: f64| if v.is_finite() { v.clamp(-1e9, 1e9) } else { 0.0 };
         self.pin = (fin(self.pin.0), fin(self.pin.1));

@@ -60,7 +60,8 @@ mod dbwrite;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::emf;
-pub use cadcraft_shapes::{form, formula};
+pub use cadcraft_shapes::{card, form, formula, label, rack};
+mod cardui;
 pub use cadcraft_shapes::frames;
 pub use cadcraft_shapes::head;
 pub use cadcraft_shapes::certs;
@@ -382,6 +383,8 @@ pub struct ShapeApp {
     glue_seen: glue::Seen,
     lines_seen: glue::Lines,
     glue_page: (usize, bool),
+    /// Organisation chart boxes, 19-inch cabinets, texts that are a data field (1.22.18).
+    cards: cardui::CardUi,
     /// What the connectors around shapes were last run for.
     route_seen: Option<connect::RouteSeen>,
     /// Shape operations, the rotate, freehand, pencil and stamp tools, copying in series.
@@ -543,6 +546,7 @@ impl ShapeApp {
             glue_seen: glue::Seen::new(),
             lines_seen: glue::Lines::new(),
             glue_page: (usize::MAX, false),
+            cards: cardui::CardUi::default(),
             route_seen: None,
             opsui: shapeops::OpsUi::default(),
             tui: textui::TextUi::default(),
@@ -844,6 +848,7 @@ impl ShapeApp {
         self.file_windows(ui.ctx());
         self.output_windows(ui.ctx());
         self.stencil_windows(ui.ctx());
+        self.card_window(ui.ctx());
         self.master_ask_window(ui.ctx());
         self.clipboard_frame(ui.ctx());
         self.pw_window(ui.ctx());
@@ -854,6 +859,7 @@ impl ShapeApp {
         if let Some(id) = clicked {
             self.run(&id);
         }
+        self.drawn_frame();
         crate::form::tidy(&mut self.shapes);
         self.glue_frame();
         self.dim_frame();
@@ -1075,7 +1081,13 @@ impl ShapeApp {
             return;
         }
         if let Some(c) = sidebar::Content::from_cmd(id) {
-            self.bars.toggle(c);
+            // The object properties open where they are collapsed; the button closes them only
+            // when they are there to be seen (1.22.18).
+            if c == sidebar::Content::Props && !self.bars.open_to_see(c) {
+                self.bars.reveal(c);
+            } else {
+                self.bars.toggle(c);
+            }
             return;
         }
         match id {
@@ -1305,6 +1317,7 @@ impl ShapeApp {
             "insert.page" => self.add_page(),
             "insert.drawio" => self.insert_drawio(),
             "insert.cad" => self.insert_cad_dialog(),
+            "shape.card" => self.open_card(),
             "page.frame" => self.open_setup(false),
             "file.properties" => self.props_dlg = Some(self.doc.clone()),
             "file.versions" => self.open_versions(),

@@ -29,14 +29,19 @@ const MEASURE: f32 = 8.0;
 
 /// Shape `s` as it is shown: a title block with its texts fitted into their cells.
 pub(crate) fn fitted(ctx: &egui::Context, fonts: &crate::fonts::FontStore, s: &mut Shape) {
-    if s.dock.is_none() || s.kind != Kind::Group {
+    if s.kind != Kind::Group || (s.dock.is_none() && s.card.is_none() && s.unit.is_none()) {
         return;
     }
     let painter = egui::Painter::new(ctx.clone(), egui::LayerId::new(egui::Order::Background, egui::Id::new("sp_head_fit")), Rect::NOTHING);
+    // Of a cabinet or device only its own text, the designation (its members are drawn to fit).
+    let own = s.unit.is_some().then(|| (std::mem::replace(&mut s.kind, Kind::Rect), std::mem::take(&mut s.children)));
     head::fit_texts(s, &|t| {
         let g = crate::richtext::lay_out(&painter, fonts, &t.style.text, &t.text, &t.rich, MEASURE, f32::INFINITY).galley;
         (f64::from(g.rect.max.x.max(0.0) / MEASURE), f64::from(g.size().y / MEASURE))
     });
+    if let Some((kind, children)) = own {
+        (s.kind, s.children) = (kind, children);
+    }
 }
 
 /// The name of what a line shows.

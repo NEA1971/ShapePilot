@@ -395,6 +395,11 @@ impl Sidebars {
         self.is_floating(c) || self.locate(c).is_some_and(|(s, _)| self.bars[s.i()].open)
     }
 
+    /// Shown and not collapsed.
+    pub fn open_to_see(&self, c: Content) -> bool {
+        self.is_floating(c) || self.locate(c).and_then(|(s, j)| self.bars[s.i()].items.get(j).filter(|_| self.bars[s.i()].open)).is_some_and(|it| !it.collapsed)
+    }
+
     pub fn remove(&mut self, c: Content) {
         if let Some((s, j)) = self.locate(c) {
             self.bars[s.i()].items.remove(j);

@@ -697,6 +697,10 @@ pub fn places(lang: Lang, id: &str) -> Vec<String> {
             break;
         }
     }
+    if commands::OF_SHAPES.contains(&id) {
+        let c = tr(lang, "cmdref.context");
+        v.push(if id == "shape.card" { c.to_string() } else { format!("{c} › {}", tr(lang, "ctx.props_menu")) });
+    }
     if commands::BACKSTAGE.iter().flatten().any(|b| *b == id) {
         v.push(tr(lang, "cmdref.filepage").to_string());
     }

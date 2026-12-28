@@ -677,7 +677,11 @@ impl ShapeApp {
             });
             ui.label(RichText::new(tr(lang, "lock.hint")).small().weak());
         });
-        if !set.is_empty() {
+        if !set.is_empty() && !self.guard.is_empty() {
+            // With a protection password the change asks for it first, as in the window.
+            let on = (0..n).map(|k| set.iter().find(|(i, _)| *i == k).map(|(_, v)| *v)).collect();
+            self.ask_pw(crate::protect_ui::PwFor::ShapeLocks(ProtectDlg { ids: sel.iter().map(|s| s.id).collect(), on }));
+        } else if !set.is_empty() {
             self.edit_selected(ui, |s| {
                 for (k, f) in s.lock.fields().into_iter().enumerate() {
                     if let Some((_, v)) = set.iter().find(|(i, _)| *i == k) {

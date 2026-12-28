@@ -162,6 +162,13 @@ impl ShapeApp {
         if self.open_groups.len() >= 32 {
             return false;
         }
+        // Drawn from its values: changes to its members would be gone at once.
+        if self.shapes.iter().any(|s| s.id == id && (s.card.is_some() || s.is_pipe())) {
+            if explicit {
+                self.set_status(self.t("grp.drawn"));
+            }
+            return false;
+        }
         let Some(at) = self.shapes.iter().position(|s| s.id == id && s.kind == Kind::Group && !s.children.is_empty()) else {
             return false;
         };

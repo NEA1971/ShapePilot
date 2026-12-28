@@ -168,6 +168,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("insert.drawio", "file-input"),
     c("view.views", "scan-search"),
     c("insert.cad", "drafting-compass"),
+    c("shape.card", "pencil-line"),
     c("insert.crop", "crop"),
     c("insert.textbox", "text-cursor-input"),
     c("insert.field", "brackets"),
@@ -457,6 +458,7 @@ pub fn is_active(id: &str) -> bool {
                 | "insert.viewport"
                 | "insert.drawio"
                 | "insert.cad"
+                | "shape.card"
                 | "view.views"
                 | "insert.crop"
                 | "page.frame"
@@ -685,7 +687,7 @@ pub const TABS: &[Tab] = &[
             Group { title: "grp.layers", items: &[Small(&["shape.layer", "edit.layers"])] },
             Group {
                 title: "grp.behavior_protection",
-                items: &[Small(&["format.behavior", "format.double_click"]), Small(&["format.protection", "format.special"])],
+                items: &[Small(&["window.props"])],
             },
             Group {
                 title: "grp.rotate_flip",
@@ -756,7 +758,7 @@ pub const TABS: &[Tab] = &[
                     Large("dim.settings"),
                 ],
             },
-            Group { title: "grp.cad", items: &[Small(&["view.cmdline", "cmdline.focus"]), Small(&["insert.cad", "file.export_cad", "tools.open_cad"])] },
+            Group { title: "grp.cad", items: &[Small(&["view.cmdline", "cmdline.focus"]), Small(&["file.export_cad", "tools.open_cad"])] },
         ],
     },
 ];
@@ -954,7 +956,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
                 "grp.dims",
                 &[M("dim.linear"), M("dim.aligned"), M("dim.angle"), M("dim.radius"), M("dim.diameter"), M("dim.chain"), M("dim.baseline"), S, M("dim.settings")],
             ),
-            Sub("grp.cad", &[M("view.cmdline"), M("cmdline.focus"), S, M("insert.cad"), M("file.export_cad"), S, M("tools.open_cad")]),
+            Sub("grp.cad", &[M("view.cmdline"), M("cmdline.focus"), S, M("file.export_cad"), M("tools.open_cad")]),
         ],
     ),
     (
@@ -968,10 +970,7 @@ pub const MENUS: &[(&str, &[MenuEntry])] = &[
             M("shape.remove_from_group"),
             S,
             M("shape.layer"),
-            M("format.behavior"),
-            M("format.double_click"),
-            M("format.protection"),
-            M("format.special"),
+            M("window.props"),
             S,
             Sub("grp.order", &[M("shape.front"), M("shape.back"), M("shape.forward"), M("shape.backward")]),
             Sub(
@@ -1098,6 +1097,10 @@ pub const CLASSIC_TOOLBAR: &[Option<&str>] = &[
 /// The Quick Access Toolbar's commands until the user changes them.
 pub const QAT_DEFAULT: &[&str] = &["file.save", "edit.undo", "edit.redo"];
 
+/// Commands that are only in the context menu of the shapes and (the first four) the sidebar's
+/// object properties.
+pub const OF_SHAPES: &[&str] = &["format.behavior", "format.double_click", "format.protection", "format.special", "shape.card"];
+
 /// Commands offered in the Quick Access Toolbar's own menu.
 pub const QAT_OFFER: &[&str] = &["file.new", "file.open", "file.save", "file.print", "edit.undo", "edit.redo", "view.zoom_in", "view.zoom_out"];
 
@@ -1176,6 +1179,8 @@ mod tests {
         elsewhere.extend_from_slice(&["page.prev", "page.next"]);
         // The frame: double-click on its band, Object Properties › Frame and the classic menu.
         elsewhere.push("page.frame");
+        // Reached in the object properties and the context menu of the shapes.
+        elsewhere.extend_from_slice(OF_SHAPES);
         // Reached through the status bar: its switches, their menus and the cog wheel.
         elsewhere.extend_from_slice(STATUS_TOGGLES);
         for t in STATUS_TOGGLES {
@@ -1202,6 +1207,7 @@ mod menu_tests {
         // Reached through the status bar switches' menus and the Datei page in the classic menu too.
         // "Ausrichten" and "Verteilen" are submenus there.
         let mut elsewhere: Vec<&str> = vec!["tools.language", "tools.snap", "tools.ruler_grid", "view.ribbon_collapse", "edit.paste_here", "shape.align", "shape.distribute", "edit.select", "format.fill_color", "format.line_color"];
+        elsewhere.extend_from_slice(OF_SHAPES);
         elsewhere.extend_from_slice(STATUS_TOGGLES);
         for t in STATUS_TOGGLES {
             elsewhere.extend_from_slice(toggle_options(t));

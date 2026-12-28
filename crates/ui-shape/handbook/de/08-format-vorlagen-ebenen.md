@@ -132,6 +132,6 @@ Ist unter **Datei › Schützen…** ein **Kennwort zum Schützen** gesetzt, bra
 
 **Objekteigenschaften › Schutz** schützt einzelne Eigenschaften der markierten Shapes: **Breite**, **Höhe**, **Seitenverhältnis**, **X-Position**, **Y-Position**, **Drehung**, **Anfangspunkt**, **Endpunkt**, **Text**, **Format**, **Löschen** und **Auswahl**. Geschützte Eigenschaften lassen sich nicht ändern; ein Versuch wird zurückgenommen und in der Statuszeile gemeldet.
 
-Ist **Auswahl** geschützt, lässt sich das Shape nicht mehr anklicken. Um den Schutz wieder aufzuheben, öffnest du **Objekteigenschaften › Schutz**, ohne etwas zu markieren: Dann zeigt das Fenster alle so geschützten Shapes der Seite.
+Ist **Auswahl** geschützt, lässt sich das Shape nicht mehr anklicken. Um den Schutz wieder aufzuheben, öffnest du die **Objekteigenschaften**, ohne etwas zu markieren, und klickst auf **Ihren Schutz ändern…**. Das Fenster gilt dann für alle so geschützten Shapes der Seite. Ein Rechtsklick auf ein einzelnes geschütztes Shape geht auch.
 
 Mit einem Kennwort zum Schützen fragt ShapePilot vor dem Übernehmen geänderter Schutzeinstellungen nach dem Kennwort.

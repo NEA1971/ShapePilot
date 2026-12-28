@@ -338,6 +338,22 @@ pub fn builtin(english: bool) -> Vec<Stencil> {
         name: t("Architektur und Blöcke", "Architecture and blocks").into(),
         masters: arch_masters.iter().filter(|m| !to_basic(m)).cloned().collect(),
     };
-    vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english)]
+    let org = Stencil {
+        name: t("Org-Charts", "Org charts").into(),
+        masters: [
+            (crate::card::Card::TagsBelow, "below", t("Org-Box, Tags unten", "Org box, tags below")),
+            (crate::card::Card::TagsBeside, "beside", t("Org-Box, Tags rechts", "Org box, tags beside")),
+            (crate::card::Card::TagsHanging, "hanging", t("Org-Box, Tags angehängt", "Org box, tags hanging")),
+            (crate::card::Card::TitleBeside, "title", t("Org-Box, Titel links", "Org box, title beside")),
+        ]
+        .into_iter()
+        .map(|(k, id, name)| master(&format!("sp.org.{id}"), name, crate::card::make(k, english)))
+        .collect(),
+    };
+    let rack = Stencil {
+        name: t("19-Zoll-Shapes", "19-inch shapes").into(),
+        masters: crate::rack::stencil(english).into_iter().map(|(id, name, s)| master(&format!("sp.rack.{id}"), name, s)).collect(),
+    };
+    vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english), org, rack]
 }
 

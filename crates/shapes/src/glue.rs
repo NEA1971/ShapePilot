@@ -911,6 +911,8 @@ pub fn followers(shapes: &[Shape], ids: &[u64]) -> Vec<u64> {
         }
         set.extend(more);
     }
+    let inside = crate::rack::built_in(shapes, &set);
+    set.extend(inside);
     let links: Vec<u64> = shapes
         .iter()
         .filter(|s| !set.contains(&s.id))

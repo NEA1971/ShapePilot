@@ -14,6 +14,8 @@ ShapePilot bringt diese Schablonen mit:
 | Kommunikation und Sicherheit | Sprechstellen, Notruf, Telefon, Lautsprecher, Kamera, Funk, Brandmelder, Zutrittskontrolle, Türsteuerung |
 | SCADA und Leittechnik | Bedienplatz, Leitwarte, SCADA- und Archiv-Server, Gateway, Zeitserver, SPS, RTU, Schaltschrank, Feldgeräte |
 | Architektur und Blöcke | Ebenen, Systemblöcke, Zonen, Standorte, Redundanzpaar, 3D-Kasten, Zylinder |
+| Org-Charts | vier Org-Boxen mit Titel, Name, Abteilung und Tags |
+| 19-Zoll-Shapes | Schränke mit 21 und 42 HE, Switches, Patchpanels, Server, Blind-Panel, KVM-Konsole |
 | Rahmen und Zeichnungsköpfe | Rahmen nach ISO 5457, Druckrand, Zeichnungskopf einfach und nach ISO 7200 (Kapitel 10) |
 
 Ist die Oberfläche auf Englisch eingestellt, erscheinen die englischen Fassungen dieser Schablonen.
@@ -119,3 +121,39 @@ Verschiebst du das Gerät oder den Balken, gleitet die Linie am Balken entlang u
 ## Steuergriffe
 
 Eigene gelbe Griffe kannst du jedem Shape geben. Ein solcher Steuergriff ändert für sich nichts; erst Formeln machen aus seiner Lage eine Farbe, einen Text oder einen Platz. Beispiele sind das Rechteck mit verschiebbarer Beschriftung und der Wertregler in den Standardformen. Steuergriffe legst du in **Objekteigenschaften › Steuergriffe** an: mit Name, Bewegungsrichtung (frei, nur waagerecht, nur senkrecht), Grenzen und einem Hinweistext. Formeln lesen die Lage eines Griffs mit HANDLE("Name"; "x") bzw. "y" in Millimetern ab der linken unteren Ecke des Shapes (Kapitel 11). Beim Ziehen mit [Alt] fängt der Griff nicht.
+
+## Org-Charts zeichnen
+
+Die Schablone **Org-Charts** enthält vier Boxen mit denselben Angaben in anderer Anordnung: Tags unten, Tags rechts, Tags unter dem Rahmen angehängt, Titel links. Jede zeigt einen Organisationstitel, einen Namen, eine Abteilung und bis zu vier farbige Tags mit höchstens vier Zeichen.
+
+### So geht's: eine Org-Box ausfüllen
+
+1. Ziehe eine Box auf die Seite und doppelklicke sie. Das Fenster **Org-Box** öffnet sich.
+2. Trage Titel, Name und Abteilung ein und wähle die Farben von Titel und Rahmen.
+3. Schalte mit den Häkchen die Tags ein, die du brauchst, und gib ihnen Text und Farbe. Die übrigen teilen sich den Platz; ohne Tags entfällt die Leiste.
+4. **OK** übernimmt alles in einem Schritt.
+
+Für mehrere Boxen auf einmal markierst du sie und wählst im Kontextmenü **Org-Box bearbeiten…**. Geänderte Farben, Häkchen und Tag-Texte gelten dann für alle, Titel, Namen und Abteilungen bleiben. Hintergrund, Rahmenfarbe, Linienstärke und Schrift änderst du auch im Fenster **Format**. Zu lange Texte werden kleiner dargestellt.
+
+Die Linien dazwischen sind gewöhnliche Verbinder (Kapitel 6); jede Box hat vier Verbindungspunkte.
+
+### Org-Boxen aus einer Tabelle füllen
+
+Alle Angaben stehen auch in den Shape-Daten: `Titel`, `Name`, `Abteilung`, `Rahmenfarbe`, `Titelfarbe` und je Tag `Tag1`, `Tag1_Farbe`, `Tag1_An` bis `Tag4`. Eine verknüpfte Tabelle (Kapitel 11) kann sie füllen. Farben schreibst du als `#RRGGBB`, `Tag1_An` ist 1 oder 0.
+
+## 19-Zoll-Schränke bestücken
+
+Die Schablone **19-Zoll-Shapes** ist im Maßstab 1:10 gezeichnet. Ein Schrank mit 42 HE ist auf dem Papier 60 mm breit und 200 mm hoch; auf ein A3-Blatt im Querformat passen sechs nebeneinander.
+
+### So geht's: ein Gerät einbauen
+
+1. Ziehe einen Schrank auf die Seite.
+2. Ziehe ein Gerät darüber. Es rastet an der nächsten freien Höheneinheit ein. Ist sie belegt, nimmt es die nächste freie.
+3. Verschiebst du den Schrank, wandern die Einbauten mit.
+4. Ziehst du ein Gerät aus dem Schrank heraus, ist es wieder frei.
+
+Gezählt wird von unten, HE 1 ist die unterste. Löschst du einen Schrank, bleiben die Geräte stehen. Zum Kopieren eines bestückten Schranks markierst du ihn samt Einbauten, am einfachsten mit einem Auswahlrechteck.
+
+### Bezeichnung und Datenfelder
+
+Der Text auf einem Schrank oder Gerät ist sein Datenfeld **Bezeichnung**: Änderst du das eine, ändert sich das andere. Mit der gelben Raute verschiebst du ihn. Weitere Felder sind schon angelegt: Hersteller, Typ, Seriennummer, Höhe in HE, Position im Schrank und Bemerkung, bei Switch und Server IP-Adresse und Leistung, bei Switch und Patchpanel die Portanzahl, beim Schrank der Standort. Die **Position im Schrank** füllt ShapePilot selbst aus. Änderst du **Höhe in HE**, ändert sich die Höhe des Geräts oder Schranks. Ein Bericht (Kapitel 12) macht aus den Feldern eine Geräteliste.
