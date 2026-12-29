@@ -737,6 +737,9 @@ impl ShapeApp {
                     // its protection holds back (1.22.12).
                     if s.dock.is_some() {
                         w.pin = s.pin;
+                        if w.fit != s.fit {
+                            (w.w, w.h) = (s.w, s.h);
+                        }
                     }
                     // So does the frame itself: it covers the page, whatever its format (1.22.24).
                     if s.frame.is_some() {

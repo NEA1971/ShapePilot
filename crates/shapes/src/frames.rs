@@ -1195,6 +1195,7 @@ pub fn fit_layout(shapes: &mut Vec<crate::shapes::Shape>, size: (f32, f32)) -> b
         if s.frame.is_some() {
             continue;
         }
+        changed |= crate::head::fit_head(s, (area.2 - area.0, area.3 - area.1));
         let m = dock_shift(d, s.bounds(), area);
         if m.0.abs() > 1e-6 || m.1.abs() > 1e-6 {
             s.shift(m);

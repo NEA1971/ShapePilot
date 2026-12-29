@@ -29,7 +29,7 @@ const MEASURE: f32 = 8.0;
 
 /// Shape `s` as it is shown: a title block with its texts fitted into their cells.
 pub(crate) fn fitted(ctx: &egui::Context, fonts: &crate::fonts::FontStore, s: &mut Shape) {
-    if s.kind != Kind::Group || (s.dock.is_none() && s.card.is_none() && s.unit.is_none()) {
+    if s.kind != Kind::Group || (s.dock.is_none() && s.card.is_none() && s.unit.is_none() && s.fit.is_none()) {
         return;
     }
     let painter = egui::Painter::new(ctx.clone(), egui::LayerId::new(egui::Order::Background, egui::Id::new("sp_head_fit")), Rect::NOTHING);
@@ -41,6 +41,10 @@ pub(crate) fn fitted(ctx: &egui::Context, fonts: &crate::fonts::FontStore, s: &m
     });
     if let Some((kind, children)) = own {
         (s.kind, s.children) = (kind, children);
+    }
+    // A head made smaller for its page.
+    if let Some(f) = s.fit {
+        head::shrink_texts(s, f.k);
     }
 }
 

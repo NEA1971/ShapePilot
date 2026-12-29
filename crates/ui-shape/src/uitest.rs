@@ -1691,3 +1691,32 @@ fn the_whole_page_stays_whole_while_the_window_grows_after_the_start() {
     }
     assert_eq!(h.app.canvas.view.zoom, big);
 }
+
+#[test]
+fn the_a3_head_fits_a4_and_gets_its_size_back() {
+    use crate::page::PaperFormat;
+    let masters = crate::stencil::builtin(false)[6].masters.clone();
+    for m in [&masters[3], &masters[4]] {
+        let mut h = H::new();
+        (h.app.page.format, h.app.page.landscape) = (PaperFormat::A3, true);
+        h.app.place_master(&masters[0], (100.0, 100.0));
+        h.app.place_master(m, (100.0, 100.0));
+        h.frame(vec![]);
+        let own = h.app.shapes.iter().find(|s| s.dock.is_some()).cloned().expect("head");
+        for (f, wide, w) in [(PaperFormat::A4, true, 287.0), (PaperFormat::A4, false, 200.0), (PaperFormat::A3, true, 295.0)] {
+            (h.app.page.format, h.app.page.landscape) = (f, wide);
+            for _ in 0..2 {
+                h.frame(vec![]);
+            }
+            let s = h.app.shapes.iter().find(|s| s.dock.is_some()).cloned().expect("head");
+            assert!((s.w - w).abs() < 1e-6 && (s.w / s.h - own.w / own.h).abs() < 1e-6, "{} {f:?} {}", m.id, s.w);
+            assert!((s.bounds().1 - 5.0).abs() < 1e-6);
+            let size = |s: &Shape| s.leaves().iter().map(|l| l.style.text.size_pt).fold(0.0, f64::max);
+            let (mut a, mut b) = (own.clone(), s.clone());
+            crate::headui::fitted(&h.ctx, &h.app.fonts, &mut a);
+            crate::headui::fitted(&h.ctx, &h.app.fonts, &mut b);
+            assert!((size(&b) / size(&a) - w / 295.0).abs() < 1e-3, "texts go along");
+        }
+        assert_eq!(h.app.shapes.iter().find(|s| s.dock.is_some()).cloned(), Some(own));
+    }
+}

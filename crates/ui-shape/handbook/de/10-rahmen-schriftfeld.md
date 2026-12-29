@@ -141,7 +141,7 @@ Ist ein Text zu lang oder zu hoch für sein Feld, zeigt und druckt ShapePilot ih
 2. Er dockt sich an die Ecke unten rechts des Rahmens an. Die Ecke stellst du in **Objekteigenschaften › Verhalten › An Rahmenecke andocken** ein: aus, unten rechts, unten links, oben rechts oder oben links.
 3. Wähle im Kontextmenü des Zeichnungskopfs **Kopf auf alle Seiten**. Alle anderen Seiten bekommen eine Kopie an derselben Ecke.
 
-Ein angedockter Zeichnungskopf bleibt an seiner Ecke, wenn sich Format oder Ausrichtung der Seite ändern, und neue Seiten übernehmen ihn.
+Ein angedockter Zeichnungskopf bleibt an seiner Ecke, wenn sich Format oder Ausrichtung der Seite ändern, und neue Seiten übernehmen ihn. Ist er zu breit für die Seite, etwa der Kopf für A3 auf A4, zeigt ShapePilot ihn samt seinen Texten so viel kleiner, dass er in den Rahmen passt. Auf größerem Papier hat er wieder seine eigene Größe. Auf A4 hoch werden die Texte des A3-Kopfs etwa ein Drittel kleiner; der Kopf nach ISO 7200 passt dort ohne Verkleinern.
 
 ### Eigene Zeichnungsköpfe
 

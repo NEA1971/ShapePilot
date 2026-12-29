@@ -181,6 +181,9 @@ pub struct Shape {
     /// Whose owner is IFO and IFC of an interface (1.22.23).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owners: Option<crate::iface::Owners>,
+    /// A title block made smaller because the page is too narrow for it (1.22.25).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fit: Option<crate::head::Fit>,
 }
 
 /// How a control handle may be dragged.
@@ -587,6 +590,7 @@ impl Shape {
                 iface: None,
                 marked: None,
                 owners: None,
+                fit: None,
             },
         }
     }
@@ -646,6 +650,7 @@ impl Shape {
                 iface: None,
                 marked: None,
                 owners: None,
+                fit: None,
         }
     }
 

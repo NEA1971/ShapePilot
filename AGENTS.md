@@ -130,5 +130,7 @@ and order; requirements per version live outside this repository.
   `owners` (1.22.23): IFO and IFC are chosen from the field Owner of the two systems, `Shape::owners` remembers which end each one follows.
 - Frame and start (1.22.24): `hold_locks` lets the frame itself follow the page (its own locks used to put it back after `fit_layout`).
   `Canvas::fresh_fit` fits the page again while the window still changes its size, until the first click, key or wheel.
+- Heads on small pages (1.22.25): `head::fit_head` (called by `fit_layout`) makes a docked head as small as the frame needs and keeps its own size
+  in `Shape::fit`; its texts are only shown smaller (`headui::fitted`), never changed in the drawing.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

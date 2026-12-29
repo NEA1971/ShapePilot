@@ -369,6 +369,53 @@ pub fn logo_room(s: &mut Shape) {
     }
 }
 
+/// The own size of a docked head and how much smaller it is on its page. Its texts keep their
+/// size in the drawing and are only shown smaller ([`shrink_texts`]).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Fit {
+    pub size: P,
+    pub k: f64,
+}
+
+/// Make docked head `s` as small as needed to fit into `room` (width, height), or give it back
+/// its own size where there is room again. Whether anything changed.
+pub fn fit_head(s: &mut Shape, room: P) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    // Somebody gave it another size meanwhile: that is its own now.
+    let own = s.fit.filter(|f| near(s.w, f.size.0 * f.k) && near(s.h, f.size.1 * f.k));
+    let now = own.map_or(1.0, |f| f.k);
+    let b = s.bounds();
+    let (w, h) = ((b.2 - b.0) / now, (b.3 - b.1) / now);
+    let mut k = 1.0;
+    if w > room.0 + 1e-6 && room.0 > 1.0 {
+        k = room.0 / w;
+    }
+    if h * k > room.1 + 1e-6 && room.1 > 1.0 {
+        k = room.1 / h;
+    }
+    if !k.is_finite() || near(k, now) && own.is_some() == s.fit.is_some() {
+        return false;
+    }
+    let size = own.map_or((s.w, s.h), |f| f.size);
+    s.fit = (k < 1.0).then_some(Fit { size, k });
+    (s.w, s.h) = if k < 1.0 { (size.0 * k, size.1 * k) } else { size };
+    true
+}
+
+/// All texts in `s` at `k` times their size.
+pub fn shrink_texts(s: &mut Shape, k: f64) {
+    s.style.text.size_pt *= k;
+    s.style.text.margin *= k;
+    for r in &mut s.rich.runs {
+        if let Some(v) = &mut r.f.size_pt {
+            *v *= k;
+        }
+    }
+    for c in &mut s.children {
+        shrink_texts(c, k);
+    }
+}
+
 /// Room kept free beside a fitted text, mm on each side.
 const FIT_GAP: f64 = 0.5;
 /// Fitted letters are at least this high, pt.
@@ -762,6 +809,28 @@ mod tests {
         let p = find(&h, &|s| lines_of(s) == [Show::Prop("organisation".into())]);
         assert!(choose(&mut h, &p, &[Show::Text(String::new())]));
         assert_eq!(filled(&h, "Musterfirma"), (35.0, 13.0), "left empty on purpose");
+    }
+
+    #[test]
+    fn a_head_too_wide_for_the_page_gets_smaller_and_its_own_size_back() {
+        let own = title_block_a3();
+        let mut h = own.clone();
+        assert!(!fit_head(&mut h, (410.0, 287.0)) && h == own);
+        assert!(fit_head(&mut h, (287.0, 200.0)) && !fit_head(&mut h, (287.0, 200.0)));
+        assert!((h.w - 287.0).abs() < 1e-9 && (h.h - 15.0 * 287.0 / 295.0).abs() < 1e-9);
+        assert!(fit_head(&mut h, (200.0, 287.0)) && (h.w - 200.0).abs() < 1e-9);
+        assert_eq!(h.children, own.children, "nothing in it changes");
+        assert!(fit_head(&mut h, (410.0, 287.0)));
+        assert_eq!((h.w, h.h, h.fit), (own.w, own.h, None));
+        // Made larger by hand while small: the new own size.
+        fit_head(&mut h, (200.0, 287.0));
+        (h.w, h.h) = (250.0, 12.0);
+        assert!(!fit_head(&mut h, (260.0, 287.0)) || h.fit.is_none());
+        fit_head(&mut h, (410.0, 287.0));
+        assert_eq!((h.w, h.h, h.fit), (250.0, 12.0, None));
+        let before = h.children.iter().map(|c| c.style.text.size_pt).fold(0.0, f64::max);
+        shrink_texts(&mut h, 0.5);
+        assert!((h.children.iter().map(|c| c.style.text.size_pt).fold(0.0, f64::max) - before / 2.0).abs() < 1e-9);
     }
 
     #[test]
