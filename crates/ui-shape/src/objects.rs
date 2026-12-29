@@ -1378,6 +1378,7 @@ impl ShapeApp {
             // Logo placeholders show the drawing's logo; without one a dashed box on screen. The
             // texts of a title block fit into their cells.
             let with_logo;
+            let mut dashed = None;
             let s = if (s.card.is_some() || s.unit.is_some()) && seen(s) {
                 let mut c = s.clone();
                 if self.text_edit.as_ref().is_none_or(|t| t.0 != s.id) {
@@ -1389,7 +1390,7 @@ impl ShapeApp {
                 let mut c = s.clone();
                 crate::head::logo_room(&mut c);
                 if self.doc.logo.is_empty() {
-                    self.paint_logo_boxes(painter, &c, &to);
+                    dashed = Some(c.clone());
                 }
                 crate::frames::put_logo(&mut c, &self.doc.logo, self.doc.logo_px);
                 if self.text_edit.as_ref().is_none_or(|t| t.0 != s.id) {
@@ -1408,6 +1409,10 @@ impl ShapeApp {
             let coloured = self.layer_colored(s);
             let shown = coloured.as_ref().unwrap_or(s);
             crate::format::paint_shape_jumping(painter, shown, &to, zoom, &self.fonts, editing, false, j);
+            // On top: a filled title block would hide them.
+            if let Some(c) = &dashed {
+                self.paint_logo_boxes(painter, c, &to);
+            }
             // A number that is also used between other systems: framed in red, on the screen only.
             if self.cards.is_double(s) {
                 for b in crate::iface::tags(s) {
@@ -1440,7 +1445,8 @@ impl ShapeApp {
 
     /// The logo placeholders in `s` as dashed boxes with "Logo" (screen only, never printed).
     fn paint_logo_boxes(&self, painter: &egui::Painter, s: &Shape, to: &impl Fn(shapes::P) -> Pos2) {
-        for c in &s.children {
+        // Where they are on the page, not in the group's own coordinates (1.22.25).
+        for c in &s.members_full() {
             self.paint_logo_boxes(painter, c, to);
         }
         if !s.logo {
