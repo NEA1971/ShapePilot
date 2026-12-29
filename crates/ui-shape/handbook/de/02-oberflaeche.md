@@ -90,6 +90,8 @@ Ist ein schwebendes Fenster außer Sicht geraten, etwa nach dem Abziehen eines z
 | Seitenbreite, 100 % | **Ansicht › Zoom** |
 | Schrittweise | **Vergrößern** und **Verkleinern** oder der Regler in der Statusleiste |
 
+Beim Start und bei einer neuen Zeichnung zeigt ShapePilot die ganze Seite, passend zur Größe des Fensters. Sobald du klickst, tippst oder zoomst, bleibt der Zoom, wie du ihn einstellst.
+
 Das Verhalten des Mausrads lässt sich unter **Datei › Einstellungen… › Allgemein** umstellen: **Wie CAD** (das Rad zoomt am Mauszeiger, Vorgabe) oder **Wie Visio** (das Rad blättert, [Umschalt]+Rad blättert seitwärts, [Strg]+Rad zoomt). Die mittlere Maustaste verschiebt in beiden Fällen.
 
 Das Fenster **Schwenken und Zoomen** zeigt die ganze Seite verkleinert mit einem Rahmen um den sichtbaren Ausschnitt. Klicken oder Ziehen verschiebt den Ausschnitt, das Mausrad zoomt.

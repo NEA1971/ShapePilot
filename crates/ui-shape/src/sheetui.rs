@@ -738,6 +738,10 @@ impl ShapeApp {
                     if s.dock.is_some() {
                         w.pin = s.pin;
                     }
+                    // So does the frame itself: it covers the page, whatever its format (1.22.24).
+                    if s.frame.is_some() {
+                        (w.pin, w.w, w.h, w.angle) = (s.pin, s.w, s.h, s.angle);
+                    }
                     held |= sheet::hold(w, s);
                 }
             }

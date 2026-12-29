@@ -22,7 +22,11 @@ impl H {
     }
 
     fn frame(&mut self, events: Vec<Event>) {
-        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 900.0))), time: Some(self.t), events, ..Default::default() };
+        self.frame_in((1400.0, 900.0), events);
+    }
+
+    fn frame_in(&mut self, size: (f32, f32), events: Vec<Event>) {
+        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(size.0, size.1))), time: Some(self.t), events, ..Default::default() };
         self.t += 0.03;
         let app = &mut self.app;
         self.ctx.run_ui(raw, |ui| app.ui(ui)).textures_delta.clear();
@@ -1630,4 +1634,60 @@ fn the_colour_of_safety_related_interfaces_is_kept_with_the_drawing() {
     b.cards.safety = None;
     b.drawn_frame();
     assert_eq!(b.shapes[0].style.line, own);
+}
+
+#[test]
+fn a_frame_from_the_stencil_follows_the_page() {
+    use crate::page::PaperFormat;
+    let masters = crate::stencil::builtin(false)[6].masters.clone();
+    for m in &masters[..2] {
+        let mut h = H::new();
+        (h.app.page.format, h.app.page.landscape) = (PaperFormat::A3, true);
+        h.app.place_master(m, (100.0, 100.0));
+        h.app.place_master(&masters[2], (100.0, 100.0));
+        for (f, turn) in [(PaperFormat::A3, false), (PaperFormat::A4, false), (PaperFormat::A4, true), (PaperFormat::A1, false), (PaperFormat::A1, true)] {
+            h.app.page.format = f;
+            if turn {
+                h.app.run("page.orientation");
+            }
+            h.frame(vec![]);
+            let (w, x) = h.app.page.size_mm();
+            let frame = h.app.shapes.iter().find(|s| s.frame.is_some()).cloned();
+            assert_eq!(frame.as_ref().map(Shape::bounds), Some((0.0, 0.0, f64::from(w), f64::from(x))), "{} {f:?}", m.id);
+            let area = crate::frames::dock_area(frame.as_ref().and_then(|s| s.frame.as_deref()), (w, x));
+            let head = h.app.shapes.iter().find(|s| s.dock.is_some()).map(Shape::bounds).unwrap_or_default();
+            assert!((head.2 - area.2).abs() < 1e-6 && (head.1 - area.1).abs() < 1e-6);
+        }
+        // Its protection still holds against the user.
+        if let Some(s) = h.app.shapes.iter_mut().find(|s| s.frame.is_some()) {
+            s.shift((20.0, 0.0));
+        }
+        h.frame(vec![]);
+        assert!(h.app.shapes.iter().any(|s| s.frame.is_some() && s.bounds().0.abs() < 1e-9));
+    }
+}
+
+#[test]
+fn the_whole_page_stays_whole_while_the_window_grows_after_the_start() {
+    let whole = |h: &H| {
+        let v = crate::page::View::fit_turned(h.app.canvas.size, h.app.page.size_mm(), 24.0, false, 0);
+        (h.app.canvas.view.zoom / v.zoom - 1.0).abs()
+    };
+    let mut h = H { ctx: egui::Context::default(), app: ShapeApp::new("ui", crate::Lang::De), t: 1.0, mods: Modifiers::NONE };
+    for _ in 0..3 {
+        h.frame_in((700.0, 500.0), vec![]);
+    }
+    let small = h.app.canvas.view.zoom;
+    for _ in 0..3 {
+        h.frame_in((1900.0, 1000.0), vec![]);
+    }
+    let big = h.app.canvas.view.zoom;
+    assert!(big > small * 1.5 && whole(&h) < 0.1, "{small} {big}");
+    // Once the user works, the view is theirs.
+    h.click(pos2(900.0, 500.0));
+    let big = h.app.canvas.view.zoom;
+    for _ in 0..3 {
+        h.frame_in((1200.0, 700.0), vec![]);
+    }
+    assert_eq!(h.app.canvas.view.zoom, big);
 }

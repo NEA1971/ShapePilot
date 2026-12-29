@@ -79,6 +79,9 @@ pub struct Canvas {
     pub size: (f32, f32),
     /// Page size the view was last fitted to.
     fitted_size: (f32, f32),
+    /// The last fit with the view it gave and the room it had, until the user does something: a
+    /// window still growing after the start (maximised, side bars) is fitted again (1.22.24).
+    fresh_fit: Option<(Fit, View, (f32, f32))>,
     /// Guide under the pointer when the context menu opened.
     menu_guide: Option<usize>,
     /// Construction line under the pointer when the context menu opened.
@@ -114,6 +117,7 @@ impl Default for Canvas {
             center: (0.0, 0.0),
             size: (800.0, 600.0),
             fitted_size: (0.0, 0.0),
+            fresh_fit: None,
             menu_guide: None,
             menu_cline: None,
             menu_cross: None,
@@ -162,9 +166,18 @@ impl ShapeApp {
             if self.canvas.fitted_size != size && self.canvas.fit.is_none() {
                 self.canvas.fit = Some(Fit::WholePage);
             }
+            if let Some((fit, view, room)) = self.canvas.fresh_fit {
+                let busy = ui.input(|i| i.pointer.any_down() || i.events.iter().any(|e| matches!(e, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::MouseWheel { .. } | egui::Event::PointerButton { .. } | egui::Event::Zoom(_))));
+                if busy || self.canvas.view != view {
+                    self.canvas.fresh_fit = None;
+                } else if room != self.canvas.size && self.canvas.fit.is_none() {
+                    self.canvas.fit = Some(fit);
+                }
+            }
             if let Some(fit) = self.canvas.fit.take() {
                 self.canvas.view = View::fit_turned(self.canvas.size, size, FIT_MARGIN, fit == Fit::PageWidth, self.canvas.view.turn);
                 self.canvas.fitted_size = size;
+                self.canvas.fresh_fit = Some((fit, self.canvas.view, self.canvas.size));
             }
 
             let resp = ui.interact(canvas, ui.id().with("sp_canvas"), Sense::click_and_drag());
