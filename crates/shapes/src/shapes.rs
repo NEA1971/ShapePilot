@@ -178,6 +178,9 @@ pub struct Shape {
     /// The colour given to a safety related interface (1.22.22).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub marked: Option<crate::iface::Mark>,
+    /// Whose owner is IFO and IFC of an interface (1.22.23).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owners: Option<crate::iface::Owners>,
 }
 
 /// How a control handle may be dragged.
@@ -583,6 +586,7 @@ impl Shape {
                 solid: None,
                 iface: None,
                 marked: None,
+                owners: None,
             },
         }
     }
@@ -641,6 +645,7 @@ impl Shape {
                 solid: None,
                 iface: None,
                 marked: None,
+                owners: None,
         }
     }
 

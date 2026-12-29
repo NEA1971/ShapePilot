@@ -30,14 +30,19 @@ pub const NUMBER: &str = "Interface_ID";
 const NUMBER_OLD: [&str; 2] = ["Schnittstelle", "Interface"];
 /// The field that says whether an interface is safety related.
 pub const SAFETY: &str = "Safety_related";
+/// The field of a system with who is responsible for it.
+pub const OWNER: &str = "Owner";
+/// The fields of a line with its owner and its contributor.
+pub const ROLES: [&str; 2] = ["IFO", "IFC"];
+const STATUS: &str = "Identified;Defined;Resolved;Implemented;Closed";
 /// The other fields: name, caption (as the columns of an interface register), kind and choices.
 const MORE: [(&str, &str, i32, &str); 10] = [
     ("Interface_Name", "Interface Name", 0, ""),
     ("Interface_Category", "Interface Category", 4, "Functional/Logical;Physical;Organizational"),
     ("Interface_Type", "Interface Type", 4, "0;1;2"),
-    ("Status", "Status", 4, "Identified"),
-    ("IFO", "IFO", 0, ""),
-    ("IFC", "IFC", 0, ""),
+    ("Status", "Status", 4, STATUS),
+    (ROLES[0], "IFO", 4, ""),
+    (ROLES[1], "IFC", 4, ""),
     (SAFETY, "Safety related", 1, "yes;no"),
     ("EMC_related", "EMC related", 1, "yes;no"),
     ("Document_Code_Number", "Document Code Number", 0, ""),
@@ -53,6 +58,16 @@ pub struct Mark {
     pub is: Rgb,
 }
 
+/// Which system's owner is IFO and IFC of a line, so that both follow it (1.22.23).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Owners {
+    /// The owners at beginning and end when the line was last looked at.
+    pub seen: [String; 2],
+    /// For IFO and IFC: the end whose owner it is; none for nobody yet or a name typed in.
+    pub end: [Option<bool>; 2],
+}
+
 fn field(name: &str, label: &str, value: &str) -> DataField {
     DataField { name: name.into(), label: label.into(), value: value.into(), ..Default::default() }
 }
@@ -62,7 +77,7 @@ pub fn system() -> Shape {
     let mut s = Shape::from_drag(0, Kind::Rect, (-25.0, -25.0), (25.0, 25.0));
     s.style.text.size_pt = 14.0;
     s.text = SYSTEM.into();
-    s.data = vec![field(SYSTEM, SYSTEM, SYSTEM)];
+    s.data = vec![field(SYSTEM, SYSTEM, SYSTEM), field(OWNER, OWNER, "")];
     s.text_field = Some(SYSTEM.into());
     s.iface = Some(Iface::System);
     s.conn = Some(points(s.w, s.h));
@@ -101,6 +116,62 @@ fn renew(s: &mut Shape) -> bool {
         }
     }
     true
+}
+
+/// IFO and IFC of line `s` with the owners `now` at its ends: both to choose from; who chooses one
+/// gets the other for the other field; names of nobody here stay. Whether anything changed.
+fn owners(s: &mut Shape, now: [String; 2]) -> bool {
+    let mut any = false;
+    // What can be chosen, and the choices of 1.22.22 brought up to date.
+    let mut list: Vec<&str> = now.iter().map(String::as_str).filter(|o| !o.is_empty()).collect();
+    list.dedup();
+    let list = list.join(";");
+    for d in &mut s.data {
+        if ROLES.contains(&d.name.as_str()) && (d.kind == 4 && d.format != list || d.kind == 0 && d.format.is_empty()) {
+            (d.kind, d.format) = (4, list.clone());
+            any = true;
+        } else if d.name == "Status" && d.kind == 4 && d.format == "Identified" {
+            d.format = STATUS.into();
+            any = true;
+        }
+    }
+    let was = s.owners.clone().unwrap_or_default();
+    let mut end = was.end;
+    let at = |o: &[String; 2], e: bool| o[usize::from(e)].clone();
+    let have = ROLES.map(|r| value(s, r).trim().to_string());
+    let edited: Vec<usize> = (0..2)
+        .filter(|i| match end[*i] {
+            Some(e) => have[*i] != at(&was.seen, e),
+            None => !have[*i].is_empty() && now.contains(&have[*i]),
+        })
+        .collect();
+    // Beginning and end changed places.
+    if was.seen[0] != was.seen[1] && now[0] == was.seen[1] && now[1] == was.seen[0] {
+        end = end.map(|e| e.map(|e| !e));
+    }
+    for &i in &edited {
+        let other = 1 - i;
+        let fits: Vec<bool> = [false, true].into_iter().filter(|e| !have[i].is_empty() && at(&now, *e) == have[i]).collect();
+        // The same owner at both ends: not the end the other field has.
+        end[i] = fits.iter().copied().find(|e| fits.len() == 1 || end[other].map_or(*e == (i == 1), |o| o != *e));
+        if let Some(e) = end[i] && !edited.contains(&other) && (end[other] == Some(e) || end[other].is_none() && have[other].is_empty()) {
+            end[other] = Some(!e);
+        }
+    }
+    for (i, r) in ROLES.iter().enumerate() {
+        let Some(e) = end[i] else { continue };
+        let v = at(&now, e);
+        for d in s.data.iter_mut().filter(|d| d.name == *r && d.value != v) {
+            d.value = v.clone();
+            any = true;
+        }
+    }
+    let new = end.iter().any(Option::is_some).then_some(Owners { seen: now, end });
+    if s.owners != new {
+        s.owners = new;
+        any = true;
+    }
+    any
 }
 
 /// Whether line `s` is safety related.
@@ -234,6 +305,11 @@ pub fn follow(shapes: &mut [Shape]) -> bool {
     for s in shapes.iter_mut().filter(|s| s.iface == Some(Iface::Line)) {
         any |= renew(s);
     }
+    for s in shapes.iter_mut().filter(|s| s.iface == Some(Iface::System) && !s.data.iter().any(|d| d.name.eq_ignore_ascii_case(OWNER))) {
+        let k = s.data.iter().position(|d| d.name == SYSTEM).map_or(s.data.len(), |k| k + 1);
+        s.data.insert(k, field(OWNER, OWNER, ""));
+        any = true;
+    }
     let near = |a: &[P], b: &[P]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9);
     let changed: Vec<(usize, Vec<P>)> = shapes
         .iter()
@@ -262,9 +338,12 @@ pub fn follow(shapes: &mut [Shape]) -> bool {
         any = true;
     }
     let names: BTreeMap<u64, String> = shapes.iter().filter(|s| s.link.is_none()).map(|s| (s.id, value(s, SYSTEM).to_string())).filter(|n| !n.1.is_empty()).collect();
+    let people: BTreeMap<u64, String> = shapes.iter().filter(|s| s.link.is_none()).map(|s| (s.id, value(s, OWNER).trim().to_string())).filter(|n| !n.1.is_empty()).collect();
     for s in shapes.iter_mut().filter(|s| s.iface == Some(Iface::Line)) {
         let Some(l) = &s.link else { continue };
-        let name = |g: &Option<Glue>| g.as_ref().filter(|g| g.line.is_none()).and_then(|g| names.get(&g.shape)).cloned().unwrap_or_default();
+        let of = |m: &BTreeMap<u64, String>, g: &Option<Glue>| g.as_ref().filter(|g| g.line.is_none()).and_then(|g| m.get(&g.shape)).cloned().unwrap_or_default();
+        let name = |g: &Option<Glue>| of(&names, g);
+        let now = [of(&people, &l.begin), of(&people, &l.end)];
         for (f, v) in ENDS.iter().zip([name(&l.begin), name(&l.end)]) {
             match s.data.iter_mut().find(|d| d.name == *f) {
                 Some(d) if d.value == v => {}
@@ -278,6 +357,7 @@ pub fn follow(shapes: &mut [Shape]) -> bool {
                 }
             }
         }
+        any |= owners(s, now);
     }
     any
 }
@@ -498,6 +578,87 @@ mod tests {
         let s = v[0].clone();
         let (k, p) = free_point(&v, &s, (125.0, 0.0), 99).unwrap_or_default();
         assert!((p.0 - 40.0).abs() < 1e-9 && (p.1.abs() - 5.0).abs() < 1e-9, "the next free one: {k} {p:?}");
+    }
+
+    fn put(v: &mut [Shape], i: usize, name: &str, t: &str) {
+        v[i].data.iter_mut().filter(|d| d.name == name).for_each(|d| d.value = t.into());
+        follow(v);
+        assert!(!follow(v), "comes to rest");
+    }
+    fn roles(v: &[Shape]) -> (&str, &str) {
+        (value(&v[2], "IFO"), value(&v[2], "IFC"))
+    }
+
+    #[test]
+    fn owner_and_contributor_are_chosen_from_the_two_systems() {
+        let mut v = pair();
+        put(&mut v, 0, OWNER, "Ada");
+        put(&mut v, 1, OWNER, "Bo");
+        assert_eq!(roles(&v), ("", ""), "nobody is chosen by itself");
+        assert!(v[2].data.iter().filter(|d| ROLES.contains(&d.name.as_str())).all(|d| d.kind == 4 && d.format == "Ada;Bo"));
+        put(&mut v, 2, "IFO", "Bo");
+        assert_eq!(roles(&v), ("Bo", "Ada"));
+        put(&mut v, 2, "IFC", "Bo");
+        assert_eq!(roles(&v), ("Ada", "Bo"));
+        // Another owner of the system, or none for a while.
+        put(&mut v, 0, OWNER, "Cy");
+        assert_eq!(roles(&v), ("Cy", "Bo"));
+        put(&mut v, 0, OWNER, "");
+        assert_eq!(roles(&v), ("", "Bo"));
+        put(&mut v, 0, OWNER, "Ada");
+        assert_eq!(roles(&v), ("Ada", "Bo"));
+        // Somebody else stays, whatever the systems do.
+        put(&mut v, 2, "IFC", "Dee");
+        put(&mut v, 1, OWNER, "Eve");
+        assert_eq!(roles(&v), ("Ada", "Dee"));
+        put(&mut v, 2, "IFO", "Eve");
+        assert_eq!(roles(&v), ("Eve", "Dee"));
+        // Emptied stays empty.
+        put(&mut v, 2, "IFC", "");
+        assert_eq!(roles(&v), ("Eve", ""));
+    }
+
+    #[test]
+    fn owner_and_contributor_with_changed_ends_and_one_owner_for_both() {
+        let mut v = pair();
+        put(&mut v, 0, OWNER, "Ada");
+        put(&mut v, 1, OWNER, "Bo");
+        put(&mut v, 2, "IFO", "Ada");
+        if let Some(l) = v[2].link.as_mut() {
+            std::mem::swap(&mut l.begin, &mut l.end);
+        }
+        follow(&mut v);
+        assert_eq!((roles(&v), value(&v[2], ENDS[0])), (("Ada", "Bo"), "PIDS"));
+        put(&mut v, 0, OWNER, "Cy");
+        assert_eq!(roles(&v), ("Cy", "Bo"));
+        // One for both, then two again.
+        put(&mut v, 0, OWNER, "Bo");
+        assert_eq!(roles(&v), ("Bo", "Bo"));
+        put(&mut v, 1, OWNER, "Ada");
+        assert_eq!(roles(&v), ("Bo", "Ada"));
+        // Both at once, as from a table.
+        v[2].data.iter_mut().filter(|d| d.name == "IFO").for_each(|d| d.value = "Ada".into());
+        put(&mut v, 2, "IFC", "Dee");
+        assert_eq!(roles(&v), ("Ada", "Dee"));
+    }
+
+    #[test]
+    fn lines_and_boxes_of_1_22_22_get_owner_and_the_states() {
+        let mut v = pair();
+        v[0].data.truncate(1);
+        for d in &mut v[2].data {
+            match d.name.as_str() {
+                "IFO" => (d.kind, d.value) = (0, "Xi".into()),
+                "IFC" => d.kind = 0,
+                "Status" => (d.format, d.value) = ("Identified".into(), "Identified".into()),
+                _ => {}
+            }
+        }
+        assert!(follow(&mut v) && !follow(&mut v));
+        assert_eq!(v[0].data[1].name, OWNER);
+        assert_eq!((roles(&v), value(&v[2], "Status")), (("Xi", ""), "Identified"));
+        assert!(v[2].data.iter().any(|d| d.name == "Status" && d.format == STATUS));
+        assert!(v[2].data.iter().any(|d| d.name == "IFO" && d.kind == 4));
     }
 
     #[test]

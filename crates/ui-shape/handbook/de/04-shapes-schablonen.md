@@ -211,8 +211,8 @@ Rund um eine Systembox liegt alle 5 mm ein Verbindungspunkt. Machst du die Box g
 | Interface Name | Bezeichnung |
 | Interface Category | Auswahl: Functional/Logical, Physical, Organizational |
 | Interface Type | Auswahl: 0, 1, 2 |
-| Status | Auswahl: Identified; andere Werte tippst du ein |
-| IFO, IFC | Verantwortlicher und Beitragender (Interface Owner, Interface Contributor) |
+| Status | Auswahl: Identified, Defined, Resolved, Implemented, Closed |
+| IFO, IFC | Verantwortlicher und Beitragender (Interface Owner, Interface Contributor); Auswahl aus den Ownern der beiden Systeme |
 | Safety related, EMC related | Auswahl: yes, no |
 | Document Code Number, Version | Dokument zur Schnittstelle |
 
@@ -223,6 +223,13 @@ System A und System B füllt ShapePilot aus dem Feld **System** der verbundenen 
 Verwendest du eine Nummer auch zwischen anderen Systemen, meldet das die Statuszeile, und die Boxen dieser Nummer sind auf dem Bildschirm rot umrandet, auf allen Seiten der Zeichnung. Gesperrt wird nichts.
 
 Sonst verhält sich eine Schnittstelle wie jeder Verbinder (Kapitel 6): Sie läuft um Shapes herum und springt über kreuzende Linien. Zusätzlich rücken Schnittstellen auseinander, wenn ihre mittleren Stücke übereinander liegen würden. Hast du den Weg einer Linie von Hand geändert, bleibt er so.
+
+### So geht's: IFO und IFC festlegen
+
+1. Markiere eine Systembox und trage im Fenster **Shape-Daten** unter **Owner** ein, wer für das System verantwortlich ist. Mache das auch beim zweiten System.
+2. Markiere die Schnittstelle und wähle bei **IFO** einen der beiden Owner. Der andere wird von selbst IFC; umgekehrt geht es genauso.
+
+Solange du nichts wählst, bleiben beide Felder leer. Ändert sich später der Owner eines Systems, ändern sich seine Schnittstellen mit. Du kannst auch einen anderen Namen eintippen, der bleibt dann stehen.
 
 ### So geht's: Safety-relevante Schnittstellen hervorheben
 

@@ -127,5 +127,6 @@ and order; requirements per version live outside this repository.
   it must compare everything drawn, points included. The fields of a line are those of an interface register (1.22.22, `MORE`; Excel leads);
   `renew` brings older lines to them once. `Meta::safety` is the colour of safety related lines: `colour_safety` sets the real line colour and
   keeps the own one in `Shape::marked`. A real register of the owner never goes into the repository.
+  `owners` (1.22.23): IFO and IFC are chosen from the field Owner of the two systems, `Shape::owners` remembers which end each one follows.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.
