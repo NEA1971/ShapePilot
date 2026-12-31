@@ -132,7 +132,7 @@ Die Schablonen **Elektroinstallation** und **Stromlaufplan** enthalten Schaltzei
 
 - **Größe:** Die Schaltzeichen sind in jedem Maßstab auf dem Papier gleich groß, anders als Wände und Möbel. Ziehst du sie größer oder kleiner, bleiben ihre Texte gleich groß.
 - **Bezeichnung:** Doppelklicke das Schaltzeichen und tippe zum Beispiel „-K1“. Der Text steht im Stromlaufplan links, bei der Installation über dem Zeichen und ist zugleich das Datenfeld **Bezeichnung**. Am gelben Griff verschiebst du ihn. Weitere Felder sind **Typ** und **Bemerkung**.
-- **Anschlüsse:** Verbindungspunkte sitzen dort, wo die Leitungen ankommen. Im Stromlaufplan haben sie untereinander Abstände im Raster von 2,5 mm. Verbinder und weitere Schaltzeichen rasten daran ein.
+- **Anschlüsse:** Verbindungspunkte sitzen dort, wo die Leitungen ankommen. Im Stromlaufplan haben sie untereinander Abstände im Raster von 2,5 mm. Verbinder und weitere Schaltzeichen rasten daran ein. Beim Ablegen und Verschieben kommt der erste Anschluss auf das Raster, nicht die Mitte des Zeichens.
 - **An der Wand:** Steckdosen und Dosen zeigen mit dem Anschluss nach unten zur Wand. Für andere Wände drehst du sie mit [Strg]+[L] oder [Strg]+[R].
 
 ## Org-Charts zeichnen

@@ -60,7 +60,7 @@ mod dbwrite;
 pub use cadcraft_shapes::doc;
 pub use cadcraft_shapes::drawio;
 pub use cadcraft_shapes::emf;
-pub use cadcraft_shapes::{card, form, formula, iface, label, plan, rack, solid};
+pub use cadcraft_shapes::{card, form, formula, iface, label, norm, plan, rack, solid};
 mod cardui;
 pub use cadcraft_shapes::frames;
 pub use cadcraft_shapes::head;

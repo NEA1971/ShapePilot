@@ -184,6 +184,9 @@ pub struct Shape {
     /// A title block made smaller because the page is too narrow for it (1.22.25).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fit: Option<crate::head::Fit>,
+    /// A symbol of a circuit diagram: its first connection point is what goes onto the grid (1.23.0).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wired: bool,
 }
 
 /// How a control handle may be dragged.
@@ -591,6 +594,7 @@ impl Shape {
                 marked: None,
                 owners: None,
                 fit: None,
+                wired: false,
             },
         }
     }
@@ -651,6 +655,7 @@ impl Shape {
                 marked: None,
                 owners: None,
                 fit: None,
+                wired: false,
         }
     }
 

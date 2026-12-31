@@ -526,6 +526,7 @@ impl ShapeApp {
                 self.set_status(self.t("plan.no_scale"));
             }
         }
+        crate::norm::onto_grid(&mut s);
         let mut next = self.next_id + 1;
         s.renumber(&mut next);
         self.next_id = next - 1;

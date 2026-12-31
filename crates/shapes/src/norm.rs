@@ -55,6 +55,7 @@ pub fn symbol(list: &str, beside: Beside, english: bool) -> Shape {
     g.set_text_frame(&TextFrame { c, w: 15.0, h: 5.0, angle: 0.0 });
     g.set_conn_page(&points(list));
     g.form = Some(crate::form::Form::Label);
+    g.wired = beside == Beside::Left;
     let names = if english { ["Designation", "Type", "Remark"] } else { ["Bezeichnung", "Typ", "Bemerkung"] };
     g.text_field = Some(names[0].into());
     g.data = names.iter().map(|n| DataField { name: (*n).into(), label: (*n).into(), ..Default::default() }).collect();
@@ -198,6 +199,24 @@ pub const CIRCUIT: &[Picto] = &[
     ("hours", "Betriebsstundenzähler", "Hour counter", "l 0 5 0 3; l 0 -3 0 -5; r -3 -3 3 3; l -3 1.2 3 1.2; t 0 -0.9 9 h; n 0 5; n 0 -5; n -3 0; n 3 0"),
 ];
 
+/// The grid of circuit diagrams, mm.
+const STEP: f64 = 2.5;
+
+/// What of `s` snaps while it is moved: its first terminal for a symbol of a circuit diagram.
+pub fn anchor(s: &Shape) -> P {
+    if s.wired && let Some(c) = s.conn_points().first() { *c } else { s.ref_point() }
+}
+
+/// A symbol of a circuit diagram just put at a point on the grid: its terminals go onto the grid.
+pub fn onto_grid(s: &mut Shape) {
+    if !s.wired {
+        return;
+    }
+    let (a, p) = (anchor(s), s.pin);
+    let off = |d: f64| (d / STEP).round() * STEP - d;
+    s.shift((off(a.0 - p.0), off(a.1 - p.1)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,6 +237,11 @@ mod tests {
                 }
                 assert!(b.2 - b.0 <= 26.0 && b.3 - b.1 <= 16.0, "{id}: {b:?}");
                 assert_eq!(s.data.len(), 3);
+                let mut s = s;
+                s.shift((100.0 - s.pin.0, 50.0 - s.pin.1));
+                onto_grid(&mut s);
+                let on = |v: f64| (v / STEP - (v / STEP).round()).abs() < 1e-6;
+                assert!(!s.wired || on(anchor(&s).0) && on(anchor(&s).1), "{id}");
             }
         }
         // Circuit diagrams: the ends above and below are on the grid.
