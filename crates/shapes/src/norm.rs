@@ -1,5 +1,7 @@
 //! Symbols after the usual standards, drawn here for ShapePilot from their commonly known look:
-//! electrical installation and circuit diagrams (after DIN EN 60617, 1.23.0). Black lines, the
+//! electrical installation and circuit diagrams (after DIN EN 60617, 1.23.0), water and drainage
+//! (after DIN EN 806 and DIN 1986-100), heating and ventilation (after DIN EN 12792 and the usual
+//! scheme symbols, 1.23.1). Black lines, the
 //! same size on paper at every scale of the page, connection points where the wires go.
 //!
 //! The drawing lists are those of [`crate::pictos`] in mm, as line drawings; `n x y …` are the
@@ -14,6 +16,8 @@ use crate::style::HAlign;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Beside {
     Above,
+    /// Above, and the ends go onto the grid (pipes and ducts).
+    Pipe,
     Left,
 }
 
@@ -46,7 +50,7 @@ pub fn symbol(list: &str, beside: Beside, english: bool) -> Shape {
     g.style.text.wrap = false;
     g.style.text.margin = 0.0;
     let c = match beside {
-        Beside::Above => ((b.0 + b.2) / 2.0, b.3 + 2.5),
+        Beside::Above | Beside::Pipe => ((b.0 + b.2) / 2.0, b.3 + 2.5),
         Beside::Left => {
             g.style.text.halign = HAlign::Right;
             (b.0 - 8.5, (b.1 + b.3) / 2.0)
@@ -55,7 +59,7 @@ pub fn symbol(list: &str, beside: Beside, english: bool) -> Shape {
     g.set_text_frame(&TextFrame { c, w: 15.0, h: 5.0, angle: 0.0 });
     g.set_conn_page(&points(list));
     g.form = Some(crate::form::Form::Label);
-    g.wired = beside == Beside::Left;
+    g.wired = beside != Beside::Above;
     let names = if english { ["Designation", "Type", "Remark"] } else { ["Bezeichnung", "Typ", "Bemerkung"] };
     g.text_field = Some(names[0].into());
     g.data = names.iter().map(|n| DataField { name: (*n).into(), label: (*n).into(), ..Default::default() }).collect();
@@ -199,6 +203,110 @@ pub const CIRCUIT: &[Picto] = &[
     ("hours", "Betriebsstundenzähler", "Hour counter", "l 0 5 0 3; l 0 -3 0 -5; r -3 -3 3 3; l -3 1.2 3 1.2; t 0 -0.9 9 h; n 0 5; n 0 -5; n -3 0; n 3 0"),
 ];
 
+/// Symbols of drinking water and drainage schemes.
+pub const WATER: &[Picto] = &[
+    ("valve", "Absperrarmatur, allgemein", "Shut-off valve, general", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; n -5 0; n 5 0"),
+    ("valve_gate", "Absperrschieber", "Gate valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; l 0 -1.5 0 1.5; n -5 0; n 5 0"),
+    ("valve_globe", "Absperrventil", "Globe valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; ck 0 0 0.7; n -5 0; n 5 0"),
+    ("valve_ball", "Kugelhahn", "Ball valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; c 0 0 0.9; n -5 0; n 5 0"),
+    ("valve_butterfly", "Absperrklappe", "Butterfly valve", "l -5 0 -1.5 0; l 1.5 0 5 0; l -1.5 -1.6 -1.5 1.6; l 1.5 -1.6 1.5 1.6; l -1.5 -1.2 1.5 1.2; ck 0 0 0.45; n -5 0; n 5 0"),
+    ("valve_3way", "Dreiwegeventil", "Three-way valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; p -1.5 -2.5 1.5 -2.5 0 0; l 0 -2.5 0 -5; n -5 0; n 5 0; n 0 -5"),
+    ("valve_check", "Rückschlagventil", "Check valve", "l -5 0 -1.7 0; l 1.7 0 5 0; p -1.7 -1.6 -1.7 1.6 1.7 0; l 1.7 -1.6 1.7 1.6; n -5 0; n 5 0"),
+    ("valve_safety", "Sicherheitsventil", "Safety valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; l 0 0 0 1 -0.9 1.4 0.9 2.1 -0.9 2.8 0.9 3.5 0 3.9; n -5 0; n 5 0"),
+    ("valve_motor", "Ventil mit Stellmotor", "Motorized valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; l 0 0 0 2; c 0 3.8 1.8; t 0 3.8 7 M; n -5 0; n 5 0"),
+    ("pump", "Pumpe", "Pump", "l -5 0 -2.5 0; l 2.5 0 5 0; c 0 0 2.5; pk -1.25 2.165 -1.25 -2.165 2.5 0; n -5 0; n 5 0"),
+    ("strainer", "Schmutzfänger, Filter", "Strainer, filter", "l -5 0 -2 0; l 2 0 5 0; p -2 0 0 2 2 0 0 -2; l 0 2 0 1; l 0 0.4 0 -0.4; l 0 -1 0 -2; n -5 0; n 5 0"),
+    ("expansion", "Ausdehnungsgefäß", "Expansion vessel", "l 0 -5 0 -2.5; c 0 0 2.5; a 0 1.6 2.7 2.7 220 320; n 0 -5"),
+    ("thermometer", "Thermometer", "Thermometer", "l 0 -5 0 -2.5; c 0 0 2.5; l 0 -1.2 0 1.5; ck 0 -1.2 0.5; n 0 -5"),
+    ("gauge", "Druckmesser", "Pressure gauge", "l 0 -5 0 -2.5; c 0 0 2.5; l -1.2 -1.2 0.8 0.8; pk 1.4 1.4 0.4101 0.9757 0.9757 0.4101; n 0 -5"),
+    ("valve_angle", "Eckventil", "Angle valve", "p -2.5 -1.5 -2.5 1.5 0 0; p -1.5 -2.5 1.5 -2.5 0 0; l -5 0 -2.5 0; l 0 -2.5 0 -5; n -5 0; n 0 -5"),
+    ("reducer_valve", "Druckminderer", "Pressure reducing valve", "l -5 0 -2.5 0; l 2.5 0 5 0; r -2.5 -1.5 2.5 1.5; p -1.9 -1.1 -1.9 1.1 1.9 0; n -5 0; n 5 0"),
+    ("water_meter", "Wasserzähler", "Water meter", "l -5 0 -2.5 0; l 2.5 0 5 0; r -2.5 -2 2.5 2; t 0 0 7 m³; n -5 0; n 5 0"),
+    ("backflow", "Systemtrenner", "Backflow preventer", "l -5 0 -3 0; l 3 0 5 0; r -3 -1.7 3 1.7; t 0 0 7 BA; l 0 -1.7 0 -3.4; pk 0 -3.6 0.45 -2.4 -0.45 -2.4; n -5 0; n 5 0"),
+    ("tap", "Auslaufventil", "Draw-off tap", "l -5 0 -2 0; p -2 -1.4 -2 1.4 0.6 0; l -0.7 0.7 -0.7 2.6; l -1.7 2.6 0.3 2.6; l 0.6 0 1.8 0 1.8 -2.5; n -5 0"),
+    ("tap_hose", "Auslaufventil mit Schlauchverschraubung", "Tap with hose union", "l -5 0 -2 0; p -2 -1.4 -2 1.4 0.6 0; l -0.7 0.7 -0.7 2.6; l -1.7 2.6 0.3 2.6; l 0.6 0 1.8 0 1.8 -2.5; l 1 -2.5 2.6 -2.5; l 1 -3.1 2.6 -3.1; n -5 0"),
+    ("mixer", "Mischbatterie", "Mixing tap", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; l 0 0 0 -3; pk 0 -4 0.45 -2.8 -0.45 -2.8; n -5 0; n 5 0"),
+    ("shower", "Brause", "Shower head", "l 0 5 0 1.5; p -2 0 2 0 0.6 1.5 -0.6 1.5; l -1.5 -0.8 -1.95 -2.4 w=0.25; l -0.5 -0.8 -0.65 -2.4 w=0.25; l 0.5 -0.8 0.65 -2.4 w=0.25; l 1.5 -0.8 1.95 -2.4 w=0.25; n 0 5"),
+    ("aerator", "Rohrbelüfter", "Pipe aerator", "l 0 -5 0 -0.5; a 0 -0.5 2 2 0 180; l -2 -0.5 2 -0.5; l 0 4.4 0 3; pk 0 1.8 0.45 3 -0.45 3; n 0 -5"),
+    ("booster", "Druckerhöhungsanlage", "Booster set", "r -4 -3.5 4 3.5; c 0 0 2.5; pk -1.25 2.165 -1.25 -2.165 2.5 0; l -7.5 0 -2.5 0; l 2.5 0 7.5 0; n -7.5 0; n 7.5 0"),
+    ("tank_coil", "Warmwasserspeicher mit Heizschlange", "Hot water cylinder with coil", "r -3 -5 3 5; l 3 -1 -1.2 -1 1.2 -1.9 -1.2 -2.8 1.2 -3.7 3 -3.7; n 0 5; n 0 -5; n 3 -1; n 3 -3.7; n -3 0"),
+    ("tank_el", "Warmwasserspeicher, elektrisch", "Electric hot water cylinder", "r -3 -5 3 5; pk 0.5 1.5 -1.4 -0.4 0 -0.4 -0.6 -2.4 1.5 0.2 0.1 0.2; n 0 5; n 0 -5; n -3 0; n 3 0"),
+    ("softener", "Enthärtungsanlage", "Water softener", "l -5 0 -2.5 0; l 2.5 0 5 0; r -2.5 -2.5 2.5 2.5; t 0 0 6 °dH; n -5 0; n 5 0"),
+    ("cap", "Rohrabschluss", "Pipe end cap", "l -5 0 0 0; l 0 -1.2 0 1.2; l 0 1.2 -0.8 1.2; l 0 -1.2 -0.8 -1.2; n -5 0"),
+    ("reducer", "Reduzierung", "Reducer", "l -5 0 -1.5 0; l 1.5 0 5 0; p -1.5 -1.4 -1.5 1.4 1.5 0.7 1.5 -0.7; n -5 0; n 5 0"),
+    ("flow", "Fließrichtung", "Flow direction", "l -5 0 5 0; pk 1.2 0 -1 0.9 -1 -0.9; n -5 0; n 5 0"),
+    ("gully", "Bodenablauf", "Floor gully", "r -2.5 -2.5 2.5 2.5; c 0 0 1.6; l -0.9 0.5 0.9 0.5; l -1.1 0 1.1 0; l -0.9 -0.5 0.9 -0.5; n 0 -2.5; n 0 2.5; n -2.5 0; n 2.5 0"),
+    ("gully_trap", "Bodenablauf mit Geruchverschluss", "Floor gully with trap", "r -2.5 -2.5 2.5 2.5; c 0 0 1.6; ck 0 0 0.7; n 0 -2.5; n 0 2.5; n -2.5 0; n 2.5 0"),
+    ("roof_drain", "Dachablauf", "Roof drain", "c 0 0 2.5; c 0 0 1.2; l 0.85 0.85 1.77 1.77; l -0.85 0.85 -1.77 1.77; l 0.85 -0.85 1.77 -1.77; l -0.85 -0.85 -1.77 -1.77; n 0 -2.5; n 0 2.5; n -2.5 0; n 2.5 0"),
+    ("trap", "Geruchverschluss", "Trap", "l -1.5 5 -1.5 0; a 0 0 1.5 1.5 180 360; l 1.5 0 1.5 1; a 2.5 1 1 1 90 180; l 2.5 2 5 2; n -1.5 5; n 5 2"),
+    ("cleaning", "Reinigungsöffnung", "Cleaning eye", "l -5 0 5 0; r -1.5 -1.5 1.5 1.5; l -1.5 -1.5 1.5 1.5; l -1.5 1.5 1.5 -1.5; n -5 0; n 5 0"),
+    ("manhole", "Schacht, rund", "Manhole, round", "c 0 0 4; c 0 0 3; n 0 -4; n 0 4; n -4 0; n 4 0"),
+    ("manhole_sq", "Schacht, eckig", "Manhole, square", "r -4 -4 4 4; r -3 -3 3 3; n 0 -4; n 0 4; n -4 0; n 4 0"),
+    ("backwater", "Rückstauverschluss", "Backwater valve", "l -5 0 -2.5 0; l 2.5 0 5 0; r -2.5 -1.8 2.5 1.8; l -1.4 1.8 0.6 -1.8; ck -1.4 1.8 0.45; n -5 0; n 5 0"),
+    ("lifting", "Abwasserhebeanlage", "Sewage lifting unit", "r -4 -3.5 4 3.5; c 0 -0.6 2; pk -1.73 -1.6 1.73 -1.6 0 1.4; l 0 1.4 0 5; l -7.5 0 -4 0; n -7.5 0; n 0 5"),
+    ("sep_grease", "Fettabscheider", "Grease separator", "l -7.5 0 -4 0; l 4 0 7.5 0; r -4 -2.5 4 2.5; l -2 2.5 -2 -1; l 2 2.5 2 -1; t 0 0 7 F; n -7.5 0; n 7.5 0"),
+    ("sep_oil", "Leichtflüssigkeitsabscheider", "Light liquid separator", "l -7.5 0 -4 0; l 4 0 7.5 0; r -4 -2.5 4 2.5; l -2 2.5 -2 -1; l 2 2.5 2 -1; t 0 0 7 B; n -7.5 0; n 7.5 0"),
+    ("sep_sludge", "Schlammfang", "Sludge trap", "l -7.5 0 -4 0; l 4 0 7.5 0; r -4 -2.5 4 2.5; l -2 2.5 -2 -1; l 2 2.5 2 -1; t 0 0 7 S; n -7.5 0; n 7.5 0"),
+    ("stack_down", "Fallleitung", "Discharge stack", "c 0 0 2; l 1.41 1.41 3 3; pk 1.6 1.6 2.7667 2.1303 2.1303 2.7667; n 0 -2; n 0 2; n -2 0; n 2 0"),
+    ("vent", "Lüftung über Dach", "Vent through roof", "l 0 -5 0 1; l -1.6 1.4 0 3 1.6 1.4; l -1.3 1 1.3 1; n 0 -5"),
+];
+
+/// Symbols of heating, cooling and ventilation schemes.
+pub const HVAC: &[Picto] = &[
+    ("valve", "Absperrarmatur, allgemein", "Shut-off valve, general", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; n -5 0; n 5 0"),
+    ("valve_gate", "Absperrschieber", "Gate valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; l 0 -1.5 0 1.5; n -5 0; n 5 0"),
+    ("valve_globe", "Absperrventil", "Globe valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; ck 0 0 0.7; n -5 0; n 5 0"),
+    ("valve_ball", "Kugelhahn", "Ball valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; c 0 0 0.9; n -5 0; n 5 0"),
+    ("valve_butterfly", "Absperrklappe", "Butterfly valve", "l -5 0 -1.5 0; l 1.5 0 5 0; l -1.5 -1.6 -1.5 1.6; l 1.5 -1.6 1.5 1.6; l -1.5 -1.2 1.5 1.2; ck 0 0 0.45; n -5 0; n 5 0"),
+    ("valve_3way", "Dreiwegeventil", "Three-way valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; p -1.5 -2.5 1.5 -2.5 0 0; l 0 -2.5 0 -5; n -5 0; n 5 0; n 0 -5"),
+    ("valve_check", "Rückschlagventil", "Check valve", "l -5 0 -1.7 0; l 1.7 0 5 0; p -1.7 -1.6 -1.7 1.6 1.7 0; l 1.7 -1.6 1.7 1.6; n -5 0; n 5 0"),
+    ("valve_safety", "Sicherheitsventil", "Safety valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; l 0 0 0 1 -0.9 1.4 0.9 2.1 -0.9 2.8 0.9 3.5 0 3.9; n -5 0; n 5 0"),
+    ("valve_motor", "Ventil mit Stellmotor", "Motorized valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; l 0 0 0 2; c 0 3.8 1.8; t 0 3.8 7 M; n -5 0; n 5 0"),
+    ("pump", "Pumpe", "Pump", "l -5 0 -2.5 0; l 2.5 0 5 0; c 0 0 2.5; pk -1.25 2.165 -1.25 -2.165 2.5 0; n -5 0; n 5 0"),
+    ("strainer", "Schmutzfänger, Filter", "Strainer, filter", "l -5 0 -2 0; l 2 0 5 0; p -2 0 0 2 2 0 0 -2; l 0 2 0 1; l 0 0.4 0 -0.4; l 0 -1 0 -2; n -5 0; n 5 0"),
+    ("expansion", "Ausdehnungsgefäß", "Expansion vessel", "l 0 -5 0 -2.5; c 0 0 2.5; a 0 1.6 2.7 2.7 220 320; n 0 -5"),
+    ("thermometer", "Thermometer", "Thermometer", "l 0 -5 0 -2.5; c 0 0 2.5; l 0 -1.2 0 1.5; ck 0 -1.2 0.5; n 0 -5"),
+    ("gauge", "Druckmesser", "Pressure gauge", "l 0 -5 0 -2.5; c 0 0 2.5; l -1.2 -1.2 0.8 0.8; pk 1.4 1.4 0.4101 0.9757 0.9757 0.4101; n 0 -5"),
+    ("valve_balance", "Strangregulierventil", "Balancing valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; l -2.2 -2.2 1.6 1.6; pk 2.3 2.3 1.1333 1.7697 1.7697 1.1333; n -5 0; n 5 0"),
+    ("valve_thermostat", "Thermostatventil", "Thermostatic valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; l 0 0 0 1.8; r -1.3 1.8 1.3 4; t 0 2.9 6 T; n -5 0; n 5 0"),
+    ("valve_3way_motor", "Dreiwegemischer mit Stellmotor", "Motorized three-way mixing valve", "p -2.5 -1.5 -2.5 1.5 0 0; p 2.5 -1.5 2.5 1.5 0 0; l -5 0 -2.5 0; l 2.5 0 5 0; p -1.5 -2.5 1.5 -2.5 0 0; l 0 -2.5 0 -5; l 0 0 0 2; c 0 3.8 1.8; t 0 3.8 7 M; n -5 0; n 5 0; n 0 -5"),
+    ("air_vent", "Schnellentlüfter", "Automatic air vent", "l 0 -5 0 -1.5; r -1.2 -1.5 1.2 1.5; l 0 1.5 0 2.8; pk 0 4 -0.45 2.8 0.45 2.8; n 0 -5"),
+    ("radiator", "Heizkörper", "Radiator", "r -7.5 -1.2 7.5 1.2; l -6 -1.2 -6 1.2 w=0.2; l -4.5 -1.2 -4.5 1.2 w=0.2; l -3 -1.2 -3 1.2 w=0.2; l -1.5 -1.2 -1.5 1.2 w=0.2; l 0 -1.2 0 1.2 w=0.2; l 1.5 -1.2 1.5 1.2 w=0.2; l 3 -1.2 3 1.2 w=0.2; l 4.5 -1.2 4.5 1.2 w=0.2; l 6 -1.2 6 1.2 w=0.2; n -7.5 0; n 7.5 0; n -6 -1.2; n 6 -1.2"),
+    ("towel", "Handtuchheizkörper", "Towel radiator", "l -2 -4 -2 4; l 2 -4 2 4; l -2 -3.2 2 -3.2; l -2 -2.2 2 -2.2; l -2 -1.2 2 -1.2; l -2 0.4 2 0.4; l -2 1.4 2 1.4; l -2 2.8 2 2.8; l -2 3.6 2 3.6; n -2 -4; n 2 -4"),
+    ("floor_heating", "Fußbodenheizung", "Underfloor heating", "r -5 -4 5 4; l -4 -5 -4 3 -2.4 3 -2.4 -3 -0.8 -3 -0.8 3 0.8 3 0.8 -3 2.4 -3 2.4 3 4 3 4 -5; n -4 -5; n 4 -5"),
+    ("boiler", "Heizkessel", "Boiler", "r -3.5 -4 3.5 4; pk 0 2.4 1.5 0 1.1 -1.6 0 -2.2 -1.1 -1.6 -1.5 0; n -3.5 2.5; n 3.5 2.5; n -3.5 -2.5; n 3.5 -2.5; n 0 4"),
+    ("heat_pump", "Wärmepumpe", "Heat pump", "r -4 -4 4 4; c 0 0.6 2; l -1.2 2.2 -0.6 -1.3; l 1.2 2.2 0.6 -1.3; t 0 -2.8 6 WP; n -4 2.5; n 4 2.5; n -4 -2.5; n 4 -2.5"),
+    ("exchanger", "Wärmeübertrager", "Heat exchanger", "r -3 -3 3 3; l -3 -3 3 3; l -5 2.5 -3 2.5; l 3 2.5 5 2.5; l -5 -2.5 -3 -2.5; l 3 -2.5 5 -2.5; n -5 2.5; n 5 2.5; n -5 -2.5; n 5 -2.5"),
+    ("buffer", "Pufferspeicher", "Buffer tank", "r -3 -5 3 5; l -3 1.6 3 1.6 w=0.2; l -3 -1.6 3 -1.6 w=0.2; n -3 4; n -3 -4; n 3 4; n 3 -4; n 0 5; n 0 -5"),
+    ("cylinder", "Warmwasserspeicher", "Hot water cylinder", "r -3 -5 3 5; l 3 -1 -1.2 -1 1.2 -1.9 -1.2 -2.8 1.2 -3.7 3 -3.7; n 0 5; n 0 -5; n 3 -1; n 3 -3.7; n -3 0"),
+    ("manifold", "Heizkreisverteiler", "Manifold", "r -7.5 -1 7.5 1; l -5 1 -5 2.5; l -2.5 1 -2.5 2.5; l 0 1 0 2.5; l 2.5 1 2.5 2.5; l 5 1 5 2.5; n -5 2.5; n -2.5 2.5; n 0 2.5; n 2.5 2.5; n 5 2.5; n -7.5 0; n 7.5 0"),
+    ("solar", "Solarkollektor", "Solar collector", "p -4 -2.5 2 -2.5 4 2.5 -2 2.5; l -1.9 -1.5 2.2 -1.5; l -2.2 0 2.2 0; l -1.6 1.5 2.4 1.5; n -3 0; n 3 0"),
+    ("sensor_t", "Temperaturfühler", "Temperature sensor", "c 0 0 2; t 0 0 8 T; l 0 -2 0 -5; n 0 -5"),
+    ("sensor_p", "Druckfühler", "Pressure sensor", "c 0 0 2; t 0 0 8 p; l 0 -2 0 -5; n 0 -5"),
+    ("sensor_h", "Feuchtefühler", "Humidity sensor", "c 0 0 2; t 0 0 7 rF; l 0 -2 0 -5; n 0 -5"),
+    ("thermostat", "Raumthermostat", "Room thermostat", "r -2.5 -2.5 2.5 2.5; t 0 0 9 T; n 0 -2.5; n 0 2.5; n -2.5 0; n 2.5 0"),
+    ("fan", "Ventilator", "Fan", "l -5 0 -3 0; l 3 0 5 0; c 0 0 3; l -1.8 2.4 2.9 0.7; l -1.8 -2.4 2.9 -0.7; n -5 0; n 5 0"),
+    ("air_filter", "Luftfilter", "Air filter", "l -5 0 -3 0; l 3 0 5 0; r -3 -3 3 3; l -3 -3 3 0 -3 3; n -5 0; n 5 0"),
+    ("heater_coil", "Lufterhitzer", "Air heater", "l -5 0 -3 0; l 3 0 5 0; r -3 -3 3 3; l -3 -3 3 3; l -2.4 1.7 -0.8 1.7; l -1.6 0.9 -1.6 2.5; n -5 0; n 5 0"),
+    ("cooler_coil", "Luftkühler", "Air cooler", "l -5 0 -3 0; l 3 0 5 0; r -3 -3 3 3; l -3 -3 3 3; l -2.4 1.7 -0.8 1.7; n -5 0; n 5 0"),
+    ("humidifier", "Luftbefeuchter", "Humidifier", "l -5 0 -3 0; l 3 0 5 0; r -3 -3 3 3; l -1.8 1.5 0.2 2.4; l -1.8 1.5 0.2 0.6; l -1.8 1.5 0.6 1.5; l -1.8 -1.5 0.2 -0.6; l -1.8 -1.5 0.2 -2.4; l -1.8 -1.5 0.6 -1.5; n -5 0; n 5 0"),
+    ("recovery", "Wärmerückgewinnung", "Heat recovery", "r -4 -4 4 4; l -4 -4 4 4; l -4 4 4 -4; l -6.5 2.5 -4 2.5; l 4 2.5 6.5 2.5; l -6.5 -2.5 -4 -2.5; l 4 -2.5 6.5 -2.5; n -6.5 2.5; n 6.5 2.5; n -6.5 -2.5; n 6.5 -2.5"),
+    ("damper", "Drosselklappe", "Damper", "l -5 2 5 2; l -5 -2 5 -2; l -1.3 -1.7 1.3 1.7; ck 0 0 0.45; n -5 0; n 5 0"),
+    ("damper_louvre", "Jalousieklappe", "Louvre damper", "l -5 2.5 5 2.5; l -5 -2.5 5 -2.5; l -0.7 -2.3 0.7 -0.9; ck 0 -1.6 0.3; l -0.7 -0.7 0.7 0.7; ck 0 0 0.3; l -0.7 0.9 0.7 2.3; ck 0 1.6 0.3; n -5 0; n 5 0"),
+    ("damper_fire", "Brandschutzklappe", "Fire damper", "l -5 2 5 2; l -5 -2 5 -2; r -1.8 -2 1.8 2; l -1.2 -1.7 1.2 1.7; ck 0 0 0.45; t 0 3.2 5 BSK; n -5 0; n 5 0"),
+    ("silencer", "Schalldämpfer", "Silencer", "r -5 -2.5 5 2.5; rk -4 0.9 4 1.7; rk -4 -1.7 4 -0.9; n -5 0; n 5 0"),
+    ("vav", "Volumenstromregler", "Volume flow controller", "l -5 0 -3 0; l 3 0 5 0; r -3 -3 3 3; t 0 0 7 VSR; n -5 0; n 5 0"),
+    ("supply", "Zuluftauslass", "Supply air terminal", "r -2.5 -2.5 2.5 2.5; c 0 0 0.8; l 0.8 0 1.4 0; pk 2.3 0 1.3 0.45 1.3 -0.45; l 0 0.8 0 1.4; pk 0 2.3 -0.45 1.3 0.45 1.3; l -0.8 0 -1.4 0; pk -2.3 0 -1.3 -0.45 -1.3 0.45; l 0 -0.8 0 -1.4; pk 0 -2.3 0.45 -1.3 -0.45 -1.3; n 0 0; n 0 -2.5; n 0 2.5; n -2.5 0; n 2.5 0"),
+    ("extract", "Abluftdurchlass", "Extract air terminal", "r -2.5 -2.5 2.5 2.5; c 0 0 0.6; l 2.3 0 1.5 0; pk 0.7 0 1.7 -0.45 1.7 0.45; l 0 2.3 0 1.5; pk 0 0.7 0.45 1.7 -0.45 1.7; l -2.3 0 -1.5 0; pk -0.7 0 -1.7 0.45 -1.7 -0.45; l 0 -2.3 0 -1.5; pk 0 -0.7 -0.45 -1.7 0.45 -1.7; n 0 0; n 0 -2.5; n 0 2.5; n -2.5 0; n 2.5 0"),
+    ("swirl", "Drallauslass", "Swirl diffuser", "r -2.5 -2.5 2.5 2.5; c 0 0 2; l 0.6 0 1.722 0.803; l 0.4243 0.4243 0.6498 1.7854; l 0 0.6 -0.803 1.722; l -0.4243 0.4243 -1.7854 0.6498; l -0.6 0 -1.722 -0.803; l -0.4243 -0.4243 -0.6498 -1.7854; l 0 -0.6 0.803 -1.722; l 0.4243 -0.4243 1.7854 -0.6498; n 0 0; n 0 -2.5; n 0 2.5; n -2.5 0; n 2.5 0"),
+    ("grille", "Wetterschutzgitter", "Weather louvre", "r -0.9 -3 0.9 3; l -0.9 -2.6 0.9 -1.6; l -0.9 -1.4 0.9 -0.4; l -0.9 -0.2 0.9 0.8; l -0.9 1 0.9 2; l 0.9 0 5 0; n 5 0; n -0.9 0"),
+    ("duct_supply", "Luftkanal, Zuluft (Schnitt)", "Duct section, supply air", "r -4 -2.5 4 2.5; l -4 -2.5 4 2.5; l -4 2.5 4 -2.5; n 0 -2.5; n 0 2.5; n -4 0; n 4 0"),
+    ("duct_extract", "Luftkanal, Abluft (Schnitt)", "Duct section, extract air", "r -4 -2.5 4 2.5; l -4 -2.5 4 2.5; n 0 -2.5; n 0 2.5; n -4 0; n 4 0"),
+    ("ac_indoor", "Klimagerät, innen", "Air conditioner, indoor unit", "r -5 -1.5 5 1.5; l -4 -0.7 4 -0.7; l -3 -1.5 -3 -2.4; pk -3 -3.3 -2.6 -2.3 -3.4 -2.3; l 0 -1.5 0 -2.4; pk 0 -3.3 0.4 -2.3 -0.4 -2.3; l 3 -1.5 3 -2.4; pk 3 -3.3 3.4 -2.3 2.6 -2.3; n -5 0; n 5 0; n 0 1.5"),
+    ("ac_outdoor", "Klimagerät, außen", "Air conditioner, outdoor unit", "r -4.5 -3 4.5 3; c -1 0 2.2; eo -2.05 0 0.9 0.5; eo 0.05 0 0.9 0.5; l 2.3 -2 2.3 2; l 3.3 -2 3.3 2; n -4.5 0; n 4.5 0; n 0 -3; n 0 3"),
+    ("fan_coil", "Gebläsekonvektor", "Fan coil unit", "r -5 -2 5 2; c -2.6 0 1.4; eo -3.25 0 0.6 0.35; eo -1.95 0 0.6 0.35; l 0.3 0 1 1.2 2 -1.2 3 1.2 3.7 0; n -5 0; n 5 0; n 0 -2; n 0 2"),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,7 +314,7 @@ mod tests {
 
     #[test]
     fn every_symbol_reads_completely_and_can_be_wired() {
-        for (list, beside) in [(INSTALLATION, Beside::Above), (CIRCUIT, Beside::Left)] {
+        for (list, beside) in [(INSTALLATION, Beside::Above), (CIRCUIT, Beside::Left), (WATER, Beside::Pipe), (HVAC, Beside::Pipe)] {
             for (id, de, en, d) in list.iter() {
                 let parts: Vec<&str> = d.split(';').map(str::trim).collect();
                 let drawn = parts.iter().filter(|p| !p.starts_with("n ")).count();

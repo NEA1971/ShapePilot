@@ -16,6 +16,8 @@ ShapePilot bringt diese Schablonen mit:
 | Architektur | Wände, Fenster, Türen, Treppe, Aufzug, Stützen, Sanitärobjekte, Tisch und Stuhl in wirklicher Größe |
 | Elektroinstallation | Steckdosen, Datendosen, Schalter, Taster, Leuchten, Verteiler, Zähler, Leitungsführung, Erdung, Klingelanlage und Geräte für den Grundriss |
 | Stromlaufplan | Kontakte, Taster, Schütze, Schutzschalter, Sicherungen, Relais, Meldegeräte, Motoren, Umrichter, Bauteile, Klemmen und Messgeräte |
+| Wasser und Abwasser | Armaturen, Pumpen, Filter, Behälter, Zapfstellen, Zähler und Messgeräte, Abläufe, Schächte und Abscheider |
+| Heizung, Klima, Lüftung | Heizkörper, Kessel, Wärmepumpen, Mischer und Regelventile, Speicher, Ventilatoren, Klappen, Filter, Luftauslässe und Fühler |
 | 3D-Blöcke | Würfel, Platte, Zylinder, Rohr, Kegel, Pyramide, Prisma, Kugel |
 | Org-Charts | vier Org-Boxen mit Titel, Name, Abteilung und Tags |
 | 19-Zoll-Shapes | Schränke mit 21 und 42 HE, Switches, Patchpanels, Server, Blind-Panel, KVM-Konsole |
@@ -134,6 +136,14 @@ Die Schablonen **Elektroinstallation** und **Stromlaufplan** enthalten Schaltzei
 - **Bezeichnung:** Doppelklicke das Schaltzeichen und tippe zum Beispiel „-K1“. Der Text steht im Stromlaufplan links, bei der Installation über dem Zeichen und ist zugleich das Datenfeld **Bezeichnung**. Am gelben Griff verschiebst du ihn. Weitere Felder sind **Typ** und **Bemerkung**.
 - **Anschlüsse:** Verbindungspunkte sitzen dort, wo die Leitungen ankommen. Im Stromlaufplan haben sie untereinander Abstände im Raster von 2,5 mm. Verbinder und weitere Schaltzeichen rasten daran ein. Beim Ablegen und Verschieben kommt der erste Anschluss auf das Raster, nicht die Mitte des Zeichens.
 - **An der Wand:** Steckdosen und Dosen zeigen mit dem Anschluss nach unten zur Wand. Für andere Wände drehst du sie mit [Strg]+[L] oder [Strg]+[R].
+
+## Rohr- und Lüftungsschemas zeichnen
+
+Die Schablonen **Wasser und Abwasser** sowie **Heizung, Klima, Lüftung** arbeiten wie die Elektropläne: feste Größe auf dem Papier, Verbindungspunkte an den Anschlüssen und die Felder **Bezeichnung**, **Typ** und **Bemerkung**. Die Zeichen folgen dem Vorbild gebräuchlicher Schemapläne und ersetzen keine Norm.
+
+- **Rohrleitungen:** Verbinde die Zeichen mit Verbindern, von Anschluss zu Anschluss. Die Leitungsachse liegt beim Ablegen auf dem Raster von 2,5 mm, so stehen Armaturen in einer Flucht.
+- **Senkrechte Leitungen:** Drehe das Zeichen mit **Strg+R** um 90°.
+- **Bezeichnung:** Sie steht über dem Zeichen und lässt sich am gelben Griff verschieben.
 
 ## Org-Charts zeichnen
 

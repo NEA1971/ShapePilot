@@ -136,5 +136,6 @@ and order; requirements per version live outside this repository.
   connection points) and `symbol`, which adds the text as designation and the fields. Drawn from their commonly known look, never copied
   from a standard or another program; texts say "after" a standard, not "according to". They keep their size at every page scale.
   `Shape::wired` (circuit symbols): the first connection point snaps to the grid instead of the middle (`wired.rs`: `anchor`, `onto_grid`; `norm.rs` itself is only built for tests, build the program before pushing).
+  1.23.1 adds water and heating/ventilation (`Beside::Pipe`: the first connection point is on the pipe's axis).
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.

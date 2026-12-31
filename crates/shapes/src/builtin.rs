@@ -373,6 +373,14 @@ pub fn builtin(english: bool) -> Vec<Stencil> {
         name: t("Stromlaufplan", "Circuit diagram").into(),
         masters: norm("circuit", crate::norm::CIRCUIT, crate::norm::Beside::Left),
     };
-    vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english), org, rack, solid, iface, installation, circuit]
+    let water = Stencil {
+        name: t("Wasser und Abwasser", "Water and drainage").into(),
+        masters: norm("water", crate::norm::WATER, crate::norm::Beside::Pipe),
+    };
+    let hvac = Stencil {
+        name: t("Heizung, Klima, Lüftung", "Heating, cooling, ventilation").into(),
+        masters: norm("hvac", crate::norm::HVAC, crate::norm::Beside::Pipe),
+    };
+    vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english), org, rack, solid, iface, installation, circuit, water, hvac]
 }
 
