@@ -1075,7 +1075,7 @@ impl ShapeApp {
                 }
                 self.drop_line_selection(mods.shift || mods.ctrl || mods.command);
                 // The grabbed shape's reference point is what snaps while moving.
-                let base = self.shapes.iter().find(|s| s.id == id).map_or(start_raw, crate::norm::anchor);
+                let base = self.shapes.iter().find(|s| s.id == id).map_or(start_raw, crate::wired::anchor);
                 self.obj_drag = Some(ObjDrag::Move { grab: start_raw, base, at: base, orig: self.shapes.clone(), copy: mods.command || mods.ctrl });
             } else {
                 self.obj_drag = Some(ObjDrag::Rubber { a: start_raw, b: r });

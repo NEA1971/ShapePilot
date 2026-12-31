@@ -27,7 +27,9 @@ pub mod solid;
 pub mod pattern;
 #[cfg(any(test, feature = "builtin-stencils"))]
 pub mod norm;
+#[cfg(any(test, feature = "builtin-stencils"))]
 pub mod pictos;
+pub mod wired;
 pub mod rich;
 pub mod sheet;
 pub mod route;
