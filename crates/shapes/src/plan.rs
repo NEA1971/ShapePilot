@@ -245,7 +245,7 @@ fn made(what: What, w: f64, h: f64, st: Style) -> Shape {
     s
 }
 
-fn object(parts: Vec<Shape>) -> Shape {
+pub(crate) fn object(parts: Vec<Shape>) -> Shape {
     let mut s = Shape::group(0, parts);
     for c in &mut s.children {
         c.conn = Some(Vec::new());

@@ -381,6 +381,18 @@ pub fn builtin(english: bool) -> Vec<Stencil> {
         name: t("Heizung, Klima, Lüftung", "Heating, cooling, ventilation").into(),
         masters: norm("hvac", crate::norm::HVAC, crate::norm::Beside::Pipe),
     };
-    vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english), org, rack, solid, iface, installation, circuit, water, hvac]
+    let furniture = Stencil {
+        name: t("Einbauten und Möbel", "Fittings and furniture").into(),
+        masters: crate::norm::furniture(english).into_iter().map(|(id, name, s)| master(&format!("sp.furniture.{id}"), name, s)).collect(),
+    };
+    let fire = Stencil {
+        name: t("Brandschutz und Rettung", "Fire protection and escape").into(),
+        masters: crate::norm::signs(english)
+            .into_iter()
+            .chain(crate::norm::FIRE.iter().map(|(id, de, en, d)| (*id, t(de, en), crate::norm::plan_symbol(id, d, english))))
+            .map(|(id, name, s)| master(&format!("sp.fire.{id}"), name, s))
+            .collect(),
+    };
+    vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english), org, rack, solid, iface, installation, circuit, water, hvac, furniture, fire]
 }
 

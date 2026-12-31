@@ -18,6 +18,8 @@ ShapePilot bringt diese Schablonen mit:
 | Stromlaufplan | Kontakte, Taster, Schütze, Schutzschalter, Sicherungen, Relais, Meldegeräte, Motoren, Umrichter, Bauteile, Klemmen und Messgeräte |
 | Wasser und Abwasser | Armaturen, Pumpen, Filter, Behälter, Zapfstellen, Zähler und Messgeräte, Abläufe, Schächte und Abscheider |
 | Heizung, Klima, Lüftung | Heizkörper, Kessel, Wärmepumpen, Mischer und Regelventile, Speicher, Ventilatoren, Klappen, Filter, Luftauslässe und Fühler |
+| Einbauten und Möbel | Küche, Bad, Schlafzimmer, Wohnzimmer, Esstische, Büro, Bedienplatz, Server- und Schaltschrank in echter Größe |
+| Brandschutz und Rettung | Schilder für Rettungswege, Erste Hilfe und Löschgeräte sowie Planzeichen für Melder, Zentralen, Hydranten, Löschanlagen, Rauchabzug und Türen |
 | 3D-Blöcke | Würfel, Platte, Zylinder, Rohr, Kegel, Pyramide, Prisma, Kugel |
 | Org-Charts | vier Org-Boxen mit Titel, Name, Abteilung und Tags |
 | 19-Zoll-Shapes | Schränke mit 21 und 42 HE, Switches, Patchpanels, Server, Blind-Panel, KVM-Konsole |
@@ -144,6 +146,21 @@ Die Schablonen **Wasser und Abwasser** sowie **Heizung, Klima, Lüftung** arbeit
 - **Rohrleitungen:** Verbinde die Zeichen mit Verbindern, von Anschluss zu Anschluss. Die Leitungsachse liegt beim Ablegen auf dem Raster von 2,5 mm, so stehen Armaturen in einer Flucht.
 - **Senkrechte Leitungen:** Drehe das Zeichen mit **Strg+R** um 90°.
 - **Bezeichnung:** Sie steht über dem Zeichen und lässt sich am gelben Griff verschieben.
+
+## Räume einrichten
+
+Die Shapes der Schablone **Einbauten und Möbel** kommen in echter Größe nach dem Maßstab der Seite auf das Blatt: Ein Doppelbett ist bei 1:50 auf dem Papier 36 mm breit, bei 1:100 18 mm. Stelle den Maßstab der Seite deshalb ein, bevor du sie ablegst (siehe Kapitel 9).
+
+- **Größe:** Die Maße sind übliche Werte. Ziehe an den Griffen oder gib Breite und Höhe ein, wenn dein Möbel andere hat.
+- **Ausrichtung:** Die Wandseite liegt oben. Drehe mit [Strg]+[R] oder [Strg]+[L]. Möbel rasten nicht an Wänden ein.
+- **Bezeichnung:** Sie steht unter dem Möbel und lässt sich am gelben Griff verschieben. Weitere Felder sind **Typ** und **Bemerkung**.
+
+## Brandschutz und Rettungswege einzeichnen
+
+Die Schablone **Brandschutz und Rettung** enthält Schilder in Grün und Rot (10 × 10 mm) und Planzeichen in roten Linien. Sie sind in jedem Maßstab auf dem Papier gleich groß. Schilder und Planzeichen sind nach dem Vorbild von DIN EN ISO 7010 und DIN 14034-6 neu gezeichnet und ersetzen die Normen nicht: Vergleiche sie mit deiner Normausgabe und den Vorgaben der Feuerwehr, bevor du einen Plan aushängst oder einreichst.
+
+- **Rettungsweg:** Der grüne Pfeil lässt sich an den Griffen verlängern und drehen.
+- **Bezeichnung:** Doppelklicke das Zeichen und tippe zum Beispiel die Nummer des Melders. Der Text steht über dem Zeichen und ist zugleich das Datenfeld **Bezeichnung**.
 
 ## Org-Charts zeichnen
 

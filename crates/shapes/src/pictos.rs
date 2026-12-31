@@ -79,6 +79,8 @@ use crate::style::{Dash, HAlign, Rgb, Style, VAlign, WHITE};
 /// The colours of the subject stencils.
 pub const TEAL: Rgb = [75, 172, 198];
 pub const ORANGE: Rgb = [255, 192, 0];
+/// `g` in line drawings.
+pub const LIGHT_GREY: Rgb = [215, 215, 215];
 const LIGHT: Rgb = [218, 238, 243];
 /// Half the size of a tile, mm.
 const HALF: f64 = 5.0;
@@ -96,7 +98,7 @@ fn look_in(lines: bool, colour: &str) -> Style {
             "w" => filled(WHITE),
             "o" => Style { fill: None, line: black, line_w: 0.35, ..Style::default() },
             "k" => filled(crate::style::BLACK),
-            "g" => Style { fill: Some([215, 215, 215]), line: black, line_w: 0.35, ..Style::default() },
+            "g" => Style { fill: Some(LIGHT_GREY), line: black, line_w: 0.35, ..Style::default() },
             _ => Style { fill: Some(WHITE), line: black, line_w: 0.35, ..Style::default() },
         };
     }
