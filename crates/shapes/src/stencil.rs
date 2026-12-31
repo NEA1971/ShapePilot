@@ -292,7 +292,7 @@ mod tests {
     fn builtin_stencils_are_sound() {
         for english in [false, true] {
             let b = builtin(english);
-            assert_eq!(b.len(), 11);
+            assert_eq!(b.len(), 13);
             let mut ids = Vec::new();
             for st in &b {
                 for m in &st.masters {

@@ -362,6 +362,17 @@ pub fn builtin(english: bool) -> Vec<Stencil> {
         name: t("Schnittstellen-Management", "Interface management").into(),
         masters: vec![master("sp.iface.system", "System", crate::iface::system()), master("sp.iface.line", t("Schnittstelle", "Interface"), crate::iface::line())],
     };
-    vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english), org, rack, solid, iface]
+    let norm = |prefix: &str, list: &[crate::pictos::Picto], beside| -> Vec<Master> {
+        list.iter().map(|(id, de, en, d)| master(&format!("sp.{prefix}.{id}"), t(de, en), crate::norm::symbol(d, beside, english))).collect()
+    };
+    let installation = Stencil {
+        name: t("Elektroinstallation", "Electrical installation").into(),
+        masters: norm("elinst", crate::norm::INSTALLATION, crate::norm::Beside::Above),
+    };
+    let circuit = Stencil {
+        name: t("Stromlaufplan", "Circuit diagram").into(),
+        masters: norm("circuit", crate::norm::CIRCUIT, crate::norm::Beside::Left),
+    };
+    vec![basic, flow, net, scada, comm, arch, crate::frames::frame_stencil(english), org, rack, solid, iface, installation, circuit]
 }
 

@@ -14,6 +14,8 @@ ShapePilot bringt diese Schablonen mit:
 | Kommunikation und Sicherheit | Sprechstellen, Notruf, Telefon, Lautsprecher, Kamera, Funk, Brandmelder, Zutrittskontrolle, Türsteuerung |
 | SCADA und Leittechnik | Bedienplatz, Leitwarte, SCADA- und Archiv-Server, Gateway, Zeitserver, SPS, RTU, Schaltschrank, Feldgeräte |
 | Architektur | Wände, Fenster, Türen, Treppe, Aufzug, Stützen, Sanitärobjekte, Tisch und Stuhl in wirklicher Größe |
+| Elektroinstallation | Steckdosen, Datendosen, Schalter, Taster, Leuchten, Verteiler, Zähler, Leitungsführung, Erdung, Klingelanlage und Geräte für den Grundriss |
+| Stromlaufplan | Kontakte, Taster, Schütze, Schutzschalter, Sicherungen, Relais, Meldegeräte, Motoren, Umrichter, Bauteile, Klemmen und Messgeräte |
 | 3D-Blöcke | Würfel, Platte, Zylinder, Rohr, Kegel, Pyramide, Prisma, Kugel |
 | Org-Charts | vier Org-Boxen mit Titel, Name, Abteilung und Tags |
 | 19-Zoll-Shapes | Schränke mit 21 und 42 HE, Switches, Patchpanels, Server, Blind-Panel, KVM-Konsole |
@@ -123,6 +125,15 @@ Verschiebst du das Gerät oder den Balken, gleitet die Linie am Balken entlang u
 ## Steuergriffe
 
 Eigene gelbe Griffe kannst du jedem Shape geben. Ein solcher Steuergriff ändert für sich nichts; erst Formeln machen aus seiner Lage eine Farbe, einen Text oder einen Platz. Beispiele sind das Rechteck mit verschiebbarer Beschriftung und der Wertregler in den Standardformen. Steuergriffe legst du in **Objekteigenschaften › Steuergriffe** an: mit Name, Bewegungsrichtung (frei, nur waagerecht, nur senkrecht), Grenzen und einem Hinweistext. Formeln lesen die Lage eines Griffs mit HANDLE("Name"; "x") bzw. "y" in Millimetern ab der linken unteren Ecke des Shapes (Kapitel 11). Beim Ziehen mit [Alt] fängt der Griff nicht.
+
+## Elektropläne zeichnen
+
+Die Schablonen **Elektroinstallation** und **Stromlaufplan** enthalten Schaltzeichen nach dem Vorbild von DIN EN 60617. Sie sind für ShapePilot neu gezeichnet und ersetzen die Norm nicht: Für verbindliche Unterlagen vergleichst du sie mit deiner Normausgabe.
+
+- **Größe:** Die Schaltzeichen sind in jedem Maßstab auf dem Papier gleich groß, anders als Wände und Möbel. Ziehst du sie größer oder kleiner, bleiben ihre Texte gleich groß.
+- **Bezeichnung:** Doppelklicke das Schaltzeichen und tippe zum Beispiel „-K1“. Der Text steht im Stromlaufplan links, bei der Installation über dem Zeichen und ist zugleich das Datenfeld **Bezeichnung**. Am gelben Griff verschiebst du ihn. Weitere Felder sind **Typ** und **Bemerkung**.
+- **Anschlüsse:** Verbindungspunkte sitzen dort, wo die Leitungen ankommen. Im Stromlaufplan haben sie untereinander Abstände im Raster von 2,5 mm. Verbinder und weitere Schaltzeichen rasten daran ein.
+- **An der Wand:** Steckdosen und Dosen zeigen mit dem Anschluss nach unten zur Wand. Für andere Wände drehst du sie mit [Strg]+[L] oder [Strg]+[R].
 
 ## Org-Charts zeichnen
 

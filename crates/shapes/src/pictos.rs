@@ -88,15 +88,16 @@ fn filled(c: Rgb) -> Style {
 }
 
 /// Fill and line of a drawing part by its colour letter (pictograms: one colour; line
-/// drawings: black lines on white, `g` light grey).
+/// drawings: black lines on white, `g` light grey, `k` black).
 fn look_in(lines: bool, colour: &str) -> Style {
     if lines {
         let black = Some(crate::style::BLACK);
         return match colour {
             "w" => filled(WHITE),
-            "o" => Style { fill: None, line: black, line_w: 0.25, ..Style::default() },
-            "g" => Style { fill: Some([215, 215, 215]), line: black, line_w: 0.25, ..Style::default() },
-            _ => Style { fill: Some(WHITE), line: black, line_w: 0.25, ..Style::default() },
+            "o" => Style { fill: None, line: black, line_w: 0.35, ..Style::default() },
+            "k" => filled(crate::style::BLACK),
+            "g" => Style { fill: Some([215, 215, 215]), line: black, line_w: 0.35, ..Style::default() },
+            _ => Style { fill: Some(WHITE), line: black, line_w: 0.35, ..Style::default() },
         };
     }
     look(colour)
@@ -158,7 +159,7 @@ fn draw_in(list: &str, lines: bool) -> Vec<Shape> {
         if kind == "t" {
             let n: Vec<f64> = rest.iter().take(3).filter_map(|w| w.parse().ok()).collect();
             if n.len() == 3 && rest.len() > 3 {
-                out.push(text_part((n[0], n[1]), n[2], &rest[3..].join(" "), if colour == "w" { WHITE } else { TEAL }));
+                out.push(text_part((n[0], n[1]), n[2], &rest[3..].join(" "), if colour == "w" { WHITE } else { ink }));
             }
             continue;
         }

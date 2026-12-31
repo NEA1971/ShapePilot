@@ -132,5 +132,8 @@ and order; requirements per version live outside this repository.
   `Canvas::fresh_fit` fits the page again while the window still changes its size, until the first click, key or wheel.
 - Heads on small pages (1.22.25): `head::fit_head` (called by `fit_layout`) makes a docked head as small as the frame needs and keeps its own size
   in `Shape::fit`; its texts are only shown smaller (`headui::fitted`), never changed in the drawing.
+- Standard symbols (1.23.0): `crates/shapes/src/norm.rs`, tables of short drawing lists (those of `pictos.rs` as line drawings, `n x y` are the
+  connection points) and `symbol`, which adds the text as designation and the fields. Drawn from their commonly known look, never copied
+  from a standard or another program; texts say "after" a standard, not "according to". They keep their size at every page scale.
 - The update check is switched off (`crates/ui-egui/src/updates_ui.rs`, `UPDATES_ENABLED`).
 - The original CADCraft agent instructions are kept for reference in `docs/AGENTS-CADCraft.md`; their contribution process (pull requests to storytold, shared CI) does not apply here.
